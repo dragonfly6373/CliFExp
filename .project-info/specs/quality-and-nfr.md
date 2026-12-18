@@ -29,7 +29,7 @@ Rules that make the budgets reachable:
 | Windows 10/11 | Windows Terminal (PowerShell), Command Prompt / conhost (**required**, adr/0014) | sixel (WT ≥ 1.22), halfblocks (UTF-8 CP) / ascii (legacy CP) |
 
 Smoke checklist: launch, navigate 10k dir, filter, `cp/mv/rm` round-trip, open md/pdf/code tabs, the image modal with n/p,
-resize the terminal, kill via panic test flag (`CLIFEXP_TEST_PANIC=1` → panics after the first frame; the terminal must be restored), quit.
+resize the terminal, kill via panic test flag (`CLIFEXP_TEST_PANIC=1` → panics after the first frame; the terminal must be restored. Debug builds only, T010), quit.
 
 ## 3. Test Strategy (adr/0013)
 

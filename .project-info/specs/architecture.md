@@ -95,6 +95,19 @@ in the relevant sub-state. This is what keeps fast typing and navigation race-fr
    and console close on Windows go through `signal-hook` / `ctrlc` and set `should_quit`, which leads to a normal teardown.
 5. Graphics protocol detection (`ratatui_image::picker::Picker::from_query_stdio`) runs after step 1 and
    before the input thread starts, because it reads stdin.
+6. Verified behavior (T010, `crates/clifexp/src/terminal.rs`):
+   - `enter()` refuses to start when stdout is not a terminal, before any terminal I/O (exit code 1, message on stderr).
+   - Raw mode and the alternate screen are required: if either fails, the steps already applied are undone and the error is returned.
+     Bracketed paste, cursor hiding and keyboard flags are optional: if one fails (bracketed paste on the legacy Windows console), it is skipped.
+   - Restore undoes exactly the applied steps, in reverse. The record is process-wide (`static`), so the panic hook and `Drop` share it and
+     the second one does nothing. The panic hook restores only for panics on the thread that entered (the UI owner). Panics on other threads
+     go straight to the previous hook and leave the UI running.
+   - The keyboard-protocol query blocks for up to 2 s on a terminal that never answers it (crossterm). Real terminals answer within a few ms.
+   - crossterm 0.29 `event::read`/`poll` spin at 100% CPU and ignore their timeout once the tty hangs up (EOF/EIO). So input is never read
+     on the main thread, and the input thread is detached on quit, never joined. SIGHUP then ends the main loop normally.
+   - ratatui's `Drop for Terminal` `eprintln!`s when it cannot show the cursor, which panics after a hang-up. The binary keeps the ratatui
+     `Terminal` in `ManuallyDrop` and leaves the cursor to the guard.
+   - `scripts/check-terminal-restore.py` checks all of the above on a pty (Linux/macOS).
 
 ## 5. Concurrency & Jobs
 
