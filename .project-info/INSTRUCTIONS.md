@@ -180,3 +180,9 @@ When instructed to analyze, design, or plan:
 - **Phase 1 Exit Criteria:** [e.g., Test suite passing, dry-fit verified]
 - **Phase 2 Exit Criteria:** [e.g., End-to-end integration complete]
 ```
+
+---
+
+## 7. Coding Rules
+
+* **No Comments:** Write code only; do not add comments to code.
