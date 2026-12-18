@@ -1,0 +1,16 @@
+[package]
+name = "clifexp-platform"
+description = "Internal crate of clifexp: filesystem access (VirtualFs), paths, hidden files, metadata, trash and clipboard shims"
+keywords = ["clifexp", "filesystem", "vfs", "trash"]
+categories = ["filesystem"]
+readme = "README.md"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[dependencies]
+
+[lints]
+workspace = true

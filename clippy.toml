@@ -1,0 +1,5 @@
+# Thresholds and allowances for the lints selected in Cargo.toml [workspace.lints.clippy].
+# The MSRV comes from `rust-version` in Cargo.toml.
+
+# Product and protocol names that `doc_markdown` would otherwise want in backticks. ".." keeps clippy's defaults.
+doc-valid-idents = ["..", "iTerm2", "WezTerm", "GitHub", "VirtualFs", "StyledDoc"]

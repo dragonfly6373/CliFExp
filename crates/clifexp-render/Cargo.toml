@@ -1,0 +1,17 @@
+[package]
+name = "clifexp-render"
+description = "Internal crate of clifexp: converts Markdown, HTML, PDF, source code and text into a styled document model"
+keywords = ["clifexp", "markdown", "pdf", "syntax-highlighting"]
+categories = ["text-processing"]
+readme = "README.md"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[dependencies]
+clifexp-platform.workspace = true
+
+[lints]
+workspace = true

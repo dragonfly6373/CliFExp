@@ -21,6 +21,7 @@ flags (when supported). Add a chained panic hook and Drop-based restore, and rou
 
 ## Implementation Steps
 - [ ] Implement the guard in `clifexp/src/terminal.rs`
+- [ ] (from T002) Remove the `use crossterm as _;` / `use ratatui as _;` placeholders in `clifexp/src/main.rs` once these crates are used
 - [ ] Install the panic hook before entering; chain the previous hook
 - [ ] Add the signal handling thread that sends `AppEvent::Quit`-equivalent
 - [ ] Add the `CLIFEXP_TEST_PANIC` hook (debug and test builds plus the env var)

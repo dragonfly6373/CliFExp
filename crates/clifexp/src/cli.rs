@@ -1,0 +1,54 @@
+//! Command-line arguments of the `clifexp` binary.
+
+use std::path::PathBuf;
+
+use clap::Parser;
+
+/// A fast, keyboard-only terminal file explorer.
+#[derive(Debug, Parser)]
+#[command(name = "clifexp", version, about)]
+pub struct Args {
+    /// Directory to open at startup. Defaults to the current directory.
+    pub path: Option<PathBuf>,
+}
+
+impl Args {
+    /// The directory to open at startup: `PATH` if given, otherwise `.`.
+    pub fn start_dir(&self) -> PathBuf {
+        self.path.clone().unwrap_or_else(|| PathBuf::from("."))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use clap::CommandFactory;
+
+    use super::*;
+
+    #[test]
+    fn clap_definition_is_valid() {
+        Args::command().debug_assert();
+    }
+
+    #[test]
+    fn start_dir_defaults_to_current_dir() {
+        let args = Args::try_parse_from(["clifexp"]).unwrap();
+        assert_eq!(args.start_dir(), PathBuf::from("."));
+    }
+
+    #[test]
+    fn start_dir_uses_positional_path() {
+        let args = Args::try_parse_from(["clifexp", "/tmp/some dir"]).unwrap();
+        assert_eq!(args.start_dir(), PathBuf::from("/tmp/some dir"));
+    }
+
+    #[test]
+    fn version_flag_reports_name_and_version() {
+        let err = Args::try_parse_from(["clifexp", "--version"]).unwrap_err();
+        assert_eq!(err.kind(), clap::error::ErrorKind::DisplayVersion);
+        assert_eq!(
+            err.to_string().trim(),
+            format!("clifexp {}", env!("CARGO_PKG_VERSION"))
+        );
+    }
+}

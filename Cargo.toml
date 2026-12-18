@@ -1,0 +1,63 @@
+[workspace]
+members = ["crates/*"]
+resolver = "3"
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+# Matches the pinned toolchain (rust-toolchain.toml). Only this version is tested.
+rust-version = "1.100"
+license = "MIT OR Apache-2.0"
+repository = "https://github.com/dragonfly6373/clifexp"
+readme = "README.md"
+
+# Versions are declared once here. Member crates use `dep.workspace = true` (adr/0002).
+[workspace.dependencies]
+# Internal crates. `version` is required for `cargo publish` (adr/0018).
+clifexp-platform = { path = "crates/clifexp-platform", version = "0.1.0" }
+clifexp-engine = { path = "crates/clifexp-engine", version = "0.1.0" }
+clifexp-render = { path = "crates/clifexp-render", version = "0.1.0" }
+
+# External crates
+clap = { version = "4.6.10", features = ["derive"] }
+crossterm = "0.29.0"
+ratatui = "0.30.2"
+
+[workspace.lints.rust]
+# `deny` (not `forbid`) so that clifexp-platform's Windows shim module can `#[allow]` it (adr/0002).
+unsafe_code = "deny"
+unused_qualifications = "warn"
+
+# Selected pedantic and restriction lints (adr/0002). CI runs clippy with `-D warnings` (T003).
+[workspace.lints.clippy]
+# Terminal geometry is u16 and file sizes are u64, so unchecked casts are a real bug source.
+cast_lossless = "warn"
+cast_possible_truncation = "warn"
+cast_possible_wrap = "warn"
+cast_sign_loss = "warn"
+# Style and idioms
+cloned_instead_of_copied = "warn"
+doc_markdown = "warn"
+explicit_iter_loop = "warn"
+if_not_else = "warn"
+implicit_clone = "warn"
+inefficient_to_string = "warn"
+manual_let_else = "warn"
+map_unwrap_or = "warn"
+needless_pass_by_value = "warn"
+redundant_closure_for_method_calls = "warn"
+semicolon_if_nothing_returned = "warn"
+uninlined_format_args = "warn"
+unnested_or_patterns = "warn"
+# Leftovers that must not reach main
+dbg_macro = "warn"
+todo = "warn"
+
+# specs/quality-and-nfr.md §4
+[profile.release]
+opt-level = 3
+lto = "fat"
+codegen-units = 1
+strip = true
+# Unwind, not abort, so the panic hook restores the terminal reliably (architecture.md §4).
+panic = "unwind"

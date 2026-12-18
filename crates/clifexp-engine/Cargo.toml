@@ -1,0 +1,17 @@
+[package]
+name = "clifexp-engine"
+description = "Internal crate of clifexp: in-process command language (lexer, parser, expansion, builtins, file-operation journal)"
+keywords = ["clifexp", "shell", "parser", "commands"]
+categories = ["command-line-interface"]
+readme = "README.md"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[dependencies]
+clifexp-platform.workspace = true
+
+[lints]
+workspace = true

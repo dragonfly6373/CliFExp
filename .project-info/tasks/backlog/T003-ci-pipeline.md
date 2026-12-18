@@ -23,6 +23,8 @@ Requires a remote repository; if none exists yet, write the workflow and verify 
 ## Implementation Steps
 - [ ] Write ci.yml with jobs: lint (ubuntu), test (matrix), deny (ubuntu)
 - [ ] Write deny.toml; run `cargo deny check` locally
+- [ ] (from T002) Add a dependency direction step (adr/0002): `cargo tree -e normal -i ratatui` and `-i crossterm` may list only `clifexp` and `ratatui-crossterm`
+- [ ] (from T002) In `deny.toml`, allow the duplicate `syn` 2.x/3.x (proc-macro, build time only), or skip it in `[bans] skip`
 - [ ] Ask the user for the remote repo URL before pushing (outward-facing action)
 - [ ] Record the run URL in Session Notes
 

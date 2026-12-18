@@ -1,0 +1,4 @@
+max_width = 110
+style_edition = "2024"
+# `imports_granularity = "Crate"` (T002 plan) is a nightly-only option: stable rustfmt 1.100 prints a warning on
+# every run and ignores it. Imports are merged per crate by convention until the option is stabilized.

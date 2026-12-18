@@ -1,0 +1,23 @@
+[package]
+name = "clifexp"
+description = "A fast, keyboard-only terminal file explorer with a built-in command line, image previews and document tabs"
+keywords = ["file-manager", "file-explorer", "tui", "terminal", "cli"]
+categories = ["command-line-utilities", "filesystem"]
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+readme.workspace = true
+
+[dependencies]
+clifexp-engine.workspace = true
+clifexp-platform.workspace = true
+clifexp-render.workspace = true
+
+clap.workspace = true
+crossterm.workspace = true
+ratatui.workspace = true
+
+[lints]
+workspace = true
