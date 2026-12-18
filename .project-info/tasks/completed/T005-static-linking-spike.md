@@ -7,7 +7,7 @@
 - **Canonical KB Docs:** EvolusKB: none applicable (no Rust/TUI coverage, searched 2026-12-18). Upstream: docs.rs/git2, docs.rs/syntect, docs.rs/trash, docs.rs/arboard, docs.rs/ratatui-image, docs.rs/pdf-extract
 - **Local Specs & ADRs:** .project-info/specs/quality-and-nfr.md, .project-info/specs/filesystem-platform.md; .project-info/adr/0011-static-binary-dependency-policy.md, .project-info/adr/0019-static-link-spike-results.md (written by this task)
 - **Depends on:** T002
-- **Status:** Active (awaiting user review)
+- **Status:** Completed (approved by user 2026-12-18)
 
 ## Objective
 De-risk NFR-4 early. Build a throwaway binary (`spikes/linkcheck`, not part of the workspace default members) that links
