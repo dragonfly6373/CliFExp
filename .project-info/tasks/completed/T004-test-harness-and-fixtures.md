@@ -7,7 +7,7 @@
 - **Canonical KB Docs:** EvolusKB: none applicable (no Rust/TUI coverage, searched 2026-12-18). Upstream: docs.rs/insta, docs.rs/assert_fs, docs.rs/proptest, docs.rs/criterion
 - **Local Specs & ADRs:** .project-info/specs/quality-and-nfr.md; .project-info/adr/0013-testing-strategy.md
 - **Depends on:** T002
-- **Status:** Active (awaiting user review)
+- **Status:** Completed (approved by user 2026-12-18)
 
 ## Objective
 Wire in the testing toolchain from adr/0013 and create the fixture assets every later task will reuse: a small sample tree,
