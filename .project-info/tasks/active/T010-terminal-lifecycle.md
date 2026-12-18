@@ -75,4 +75,6 @@ flags (when supported). Add a chained panic hook and Drop-based restore, and rou
 - **KB Consulted:** none (no EvolusKB Rust coverage). Sources in `~/.cargo/registry`: crossterm 0.29.0 (`event.rs`, `event/read.rs`,
   `event/source/unix/mio.rs`, `terminal/sys/{unix,windows}.rs`), ratatui 0.30.2 (`lib.rs`, `init.rs`); `cargo info` for signal-hook/ctrlc.
 - **Not done:** macOS/Windows runtime checks (deferred to T062 per the acceptance criteria). CI is still deferred (T003).
+- **Review (2026-12-18):** the user approved all three decisions: SIGINT handled like SIGTERM/SIGHUP; the stdout TTY gate (exit 1,
+  message on stderr); `CLIFEXP_TEST_PANIC` limited to debug builds, so T062 uses a debug build for the panic step.
 - **Next:** user reviews T010. After approval: retire it, tick T010 in plans/v1.0-mvp.md, then T012 (T011 depends on T010 and T012).
