@@ -7,7 +7,7 @@
 - **Canonical KB Docs:** EvolusKB: none applicable (no Rust/TUI coverage, searched 2026-12-18). Upstream: doc.rust-lang.org/cargo/reference/workspaces.html
 - **Local Specs & ADRs:** .project-info/specs/architecture.md, .project-info/specs/quality-and-nfr.md; .project-info/adr/0002-cargo-workspace-crate-boundaries.md, .project-info/adr/0011-static-binary-dependency-policy.md, .project-info/adr/0018-identity-license-distribution-paths.md
 - **Depends on:** T001
-- **Status:** Active (awaiting user review)
+- **Status:** Completed (approved by the user 2026-12-18)
 
 ## Objective
 Create the workspace layout from specs/architecture.md §1: `clifexp-platform`, `clifexp-engine`, `clifexp-render` and the `clifexp` binary.
@@ -62,3 +62,4 @@ Add the license files and crates.io-ready package metadata (`MIT OR Apache-2.0`,
     `cargo tree -d` shows `syn` 2.0.119 and 3.0.10 (proc-macros only, build time). Allow them in `cargo-deny`'s `multiple-versions` config.
   - T010: remove the `use crossterm as _; use ratatui as _;` placeholders in `main.rs` once they are used.
 - **Next:** the user reviews T002 (including the MIT copyright line). Then T003 CI pipeline.
+- **Retired 2026-12-18:** approved by the user. The MIT copyright line was not changed ("The clifexp contributors"); this is still open for the user to confirm before the first publish (T063).
