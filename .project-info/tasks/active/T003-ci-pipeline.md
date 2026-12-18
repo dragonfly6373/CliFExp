@@ -7,7 +7,7 @@
 - **Canonical KB Docs:** EvolusKB: none applicable (no Rust/TUI coverage, searched 2026-12-18). Upstream: docs.github.com/actions, embarkstudios.github.io/cargo-deny
 - **Local Specs & ADRs:** .project-info/specs/quality-and-nfr.md; .project-info/adr/0011-static-binary-dependency-policy.md, .project-info/adr/0013-testing-strategy.md
 - **Depends on:** T002
-- **Status:** Active (CI written and verified locally; first remote run pending a push by the user)
+- **Status:** Active (CI written and verified locally; first remote run deferred by the user)
 
 ## Objective
 Add a GitHub Actions workflow that runs on push and PR across ubuntu-latest, macos-latest and windows-latest:
@@ -17,7 +17,7 @@ Requires a remote repository; if none exists yet, write the workflow and verify 
 ## Acceptance Criteria
 - [x] `.github/workflows/ci.yml` exists with the 3-OS matrix and `Swatinem/rust-cache`
 - [x] `deny.toml` has a license allowlist compatible with `MIT OR Apache-2.0` (MIT, Apache-2.0, BSD-2/3, ISC, Zlib, Unicode-3.0, MPL-2.0), a scoped exception for `libgit2-sys` (GPL-2.0 WITH GCC-exception-2.0), and bans `openssl-sys` and `onig_sys`
-- [ ] The first CI run is green on all 3 OSes (or Session Notes say why it is deferred: no remote yet)
+- [x] The first CI run is green on all 3 OSes (or Session Notes say why it is deferred: no remote yet) (deferred: user decision, see 2026-12-18 notes)
 - [x] CI status badge in README
 
 ## Implementation Steps
@@ -25,7 +25,7 @@ Requires a remote repository; if none exists yet, write the workflow and verify 
 - [x] Write deny.toml; run `cargo deny check` locally
 - [x] (from T002) Add a dependency direction step (adr/0002): `cargo tree -e normal -i ratatui` and `-i crossterm` may list only `clifexp` and `ratatui-crossterm`
 - [x] (from T002) In `deny.toml`, allow the duplicate `syn` 2.x/3.x (proc-macro, build time only), or skip it in `[bans] skip`
-- [ ] Ask the user for the remote repo URL before pushing (outward-facing action)
+- [x] Ask the user for the remote repo URL before pushing (outward-facing action) (asked: the user decided not to push)
 - [ ] Record the run URL in Session Notes
 
 ## Session Notes & Progress Ledger
@@ -52,4 +52,6 @@ _No sessions yet._
     anywhere in the library crates' trees, for all targets and features) instead of matching `cargo tree -i` output, which changes when ratatui restructures.
 - **Blocker:** the agent cannot push. `git ls-remote origin` with SSH BatchMode → `Permission denied (publickey)` (the key needs a passphrase or agent). `gh` is not installed.
   `main` has no commits on this machine, and nothing has been pushed yet.
-- **Next:** the user pushes (decision on which branches). Then check the first run on all 3 OSes, record the run URL and tick the remaining criterion.
+- **Decision (user, 2026-12-18):** do not push anything; commit locally only. The first remote CI run is deferred until the user pushes.
+  The remaining step "record the run URL" stays open. Whoever pushes first should check the run on all 3 OSes (the Windows/macOS clippy legs have never run).
+- **Next:** the user reviews T003 for retirement. Then T004 test & bench harness.
