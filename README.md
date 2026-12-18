@@ -1,5 +1,7 @@
 # clifexp
 
+[![CI](https://github.com/dragonfly6373/CliFExp/actions/workflows/ci.yml/badge.svg)](https://github.com/dragonfly6373/CliFExp/actions/workflows/ci.yml)
+
 **clifexp** (CLI File Explorer) is a fast, zero-mouse terminal file explorer for Linux, macOS and Windows, written in Rust.
 
 - Linux-style commands (`ls`, `cp`, `mv`, `rm`, `grep`, …) typed into a persistent bottom command bar, executed natively in-process — no shell, no WSL.

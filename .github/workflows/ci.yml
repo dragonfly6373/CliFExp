@@ -1,0 +1,75 @@
+# CI for clifexp (T003, specs/quality-and-nfr.md §3, adr/0013).
+# The toolchain comes from rust-toolchain.toml, so CI and local builds use the same pinned version.
+name: CI
+
+on:
+  push:
+    branches: ["**"]
+    tags-ignore: ["**"]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# A newer push to the same branch or PR cancels the older run.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: "0"
+  RUST_BACKTRACE: short
+
+jobs:
+  # Formatting and the crate dependency direction are OS-independent: run them once.
+  lint:
+    name: fmt + dependency direction
+    # Pull requests from branches of this repository already run on `push`.
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name != github.repository
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - name: Install pinned toolchain
+        run: rustup toolchain install --no-self-update && rustc --version
+      - name: rustfmt
+        run: cargo fmt --all --check
+      - name: Dependency direction (adr/0002)
+        run: scripts/check-dep-direction.sh
+
+  # Clippy runs per OS so that cfg(windows) / cfg(target_os = "macos") code is linted too.
+  test:
+    name: clippy + test (${{ matrix.os }})
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name != github.repository
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v7
+      - name: Install pinned toolchain
+        run: rustup toolchain install --no-self-update && rustc --version
+      - uses: Swatinem/rust-cache@v2
+      - name: clippy
+        run: cargo clippy --workspace --all-targets --all-features --locked -- -D warnings
+      - name: test
+        run: cargo test --workspace --all-features --locked
+
+  # Licenses, bans and sources block merges. New advisories are reported without blocking
+  # unrelated changes; they are fixed in a dedicated change.
+  deny:
+    name: cargo-deny (${{ matrix.checks }})
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name != github.repository
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        checks: [advisories, bans licenses sources]
+    continue-on-error: ${{ matrix.checks == 'advisories' }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: EmbarkStudios/cargo-deny-action@v2
+        with:
+          command: check ${{ matrix.checks }}

@@ -1,0 +1,67 @@
+# cargo-deny configuration (T003, adr/0011, adr/0018). Run locally with `cargo deny check`.
+# Reference: https://embarkstudios.github.io/cargo-deny/
+
+[graph]
+# Evaluate the dependency graph of all six release targets (adr/0018), not only the host.
+targets = [
+    "x86_64-unknown-linux-musl",
+    "aarch64-unknown-linux-musl",
+    "x86_64-apple-darwin",
+    "aarch64-apple-darwin",
+    "x86_64-pc-windows-msvc",
+    "aarch64-pc-windows-msvc",
+]
+# Optional features (perf-hud, remote, ...) must pass the same policy.
+all-features = true
+
+[advisories]
+# Security vulnerabilities always fail. Unmaintained crates fail only when they are direct dependencies.
+unmaintained = "workspace"
+yanked = "deny"
+ignore = []
+
+[licenses]
+# Compatible with the project's own `MIT OR Apache-2.0` (adr/0018).
+allow = [
+    "MIT",
+    "Apache-2.0",
+    "BSD-2-Clause",
+    "BSD-3-Clause",
+    "ISC",
+    "Zlib",
+    "Unicode-3.0",
+    "MPL-2.0",
+]
+confidence-threshold = 0.9
+# The allowlist is declared up front for dependencies that arrive in later tasks.
+unused-allowed-license = "allow"
+exceptions = [
+    # libgit2's license has a linking exception, so static linking is fine (adr/0011, adr/0018). Arrives with git2 in T027.
+    { crate = "libgit2-sys", allow = ["GPL-2.0 WITH GCC-exception-2.0"] },
+]
+
+[licenses.private]
+ignore = false
+
+[bans]
+# Duplicates bloat the static binary (size target < 15 MB). Reported, not fatal: most come from the ecosystem.
+multiple-versions = "warn"
+wildcards = "deny"
+# Internal path dependencies carry a version, but path-only dev-dependencies may be added later.
+allow-wildcard-paths = true
+highlight = "all"
+deny = [
+    # adr/0011: no C libraries that break single static binaries.
+    { crate = "openssl-sys", reason = "OpenSSL is not statically portable; git2 is built without https/ssh (adr/0011)" },
+    { crate = "onig_sys", reason = "syntect must use fancy-regex, not oniguruma (adr/0011)" },
+]
+skip = [
+    # syn 2 and syn 3 coexist while the ecosystem migrates. Proc-macro only: build time, not in the binary.
+    { crate = "syn@2", reason = "proc-macro dependency (derive_more, strum, clap_derive); not linked into the binary" },
+]
+
+[sources]
+unknown-registry = "deny"
+unknown-git = "deny"
+allow-registry = ["https://github.com/rust-lang/crates.io-index"]
+allow-git = []
