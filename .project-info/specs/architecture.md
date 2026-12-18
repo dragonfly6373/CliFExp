@@ -14,8 +14,9 @@ CliFExp/
 │   ├── clifexp-engine/         # lexer, parser, AST, expansion, builtins, FsOp journal. No terminal deps.
 │   ├── clifexp-render/         # format → StyledDoc converters (md, html, pdf, code, text; later csv/json)
 │   └── clifexp/                # binary: terminal lifecycle, AppState, update loop, widgets, image modal
-├── tests/fixtures/             # sample trees, docs, images (small, committed)
-└── benches/                    # criterion benches (dir listing, render frame)
+└── tests/fixtures/             # sample trees, docs, images (small, committed; see its README.md)
+# Benches live in the crate that owns the code (crates/<crate>/benches/, e.g. clifexp-platform/benches/smoke.rs),
+# because the root is a virtual workspace (T004).
 ```
 
 Dependency direction (strict, enforced by review):

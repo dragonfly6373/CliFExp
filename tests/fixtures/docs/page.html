@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Sample Page</title>
+  <style>body { font-family: sans-serif; } .hidden { display: none; }</style>
+  <script>console.log("scripts must not appear in the rendered text");</script>
+</head>
+<body>
+  <h1>Sample Page</h1>
+  <p>An HTML fixture for the renderer (T055), with <b>bold</b>, <i>italic</i>, <code>code</code>
+     and a <a href="README.md">link to the Markdown fixture</a>.</p>
+
+  <h2>List</h2>
+  <ul>
+    <li>First item</li>
+    <li>Second item
+      <ol><li>Nested numbered item</li></ol>
+    </li>
+  </ul>
+
+  <h2>Table</h2>
+  <table>
+    <thead><tr><th>Name</th><th>Size</th></tr></thead>
+    <tbody>
+      <tr><td>a.txt</td><td>1 KB</td></tr>
+      <tr><td>b.png</td><td>20 KB</td></tr>
+    </tbody>
+  </table>
+
+  <h2>Preformatted</h2>
+  <pre>  keep   these   spaces
+  and line breaks</pre>
+
+  <p>Entities: &amp; &lt;tag&gt; &copy; &#x1F389;</p>
+</body>
+</html>

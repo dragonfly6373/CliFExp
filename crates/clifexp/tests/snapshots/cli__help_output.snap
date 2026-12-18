@@ -1,0 +1,14 @@
+---
+source: crates/clifexp/tests/cli.rs
+expression: "clifexp(&[\"--help\"])"
+---
+A fast, keyboard-only terminal file explorer with a built-in command line, image previews and document tabs
+
+Usage: clifexp [PATH]
+
+Arguments:
+  [PATH]  Directory to open at startup. Defaults to the current directory
+
+Options:
+  -h, --help     Print help
+  -V, --version  Print version

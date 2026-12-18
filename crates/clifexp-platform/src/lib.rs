@@ -11,6 +11,9 @@ pub mod path;
 pub mod trash;
 pub mod vfs;
 
+#[cfg(any(test, feature = "test-support"))]
+pub mod test_support;
+
 // The only module allowed to use `unsafe` (Win32 calls), per adr/0002.
 #[cfg(windows)]
 #[allow(unsafe_code)]

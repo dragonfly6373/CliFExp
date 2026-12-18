@@ -1,0 +1,5 @@
+# Same bytes on every OS: LF in the repo and in working trees (rustfmt, insta snapshots, CI on Windows).
+* text=auto eol=lf
+
+# Fixtures are byte-exact test inputs: never convert line endings (a CRLF fixture may be added on purpose).
+tests/fixtures/** -text

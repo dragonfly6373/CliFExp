@@ -10,7 +10,29 @@ rust-version.workspace = true
 license.workspace = true
 repository.workspace = true
 
+# The library has no #[bench] functions. Without this, `cargo bench -- <criterion flags>` also passes the flags
+# to the library's libtest harness, which rejects them.
+[lib]
+bench = false
+
+[features]
+# Test helpers for the other workspace crates (fixtures, large temp dirs). Never enabled by the binary.
+test-support = ["dep:tempfile"]
+
 [dependencies]
+tempfile = { workspace = true, optional = true }
+
+[dev-dependencies]
+assert_fs.workspace = true
+criterion.workspace = true
+predicates.workspace = true
+proptest.workspace = true
+tempfile.workspace = true
+
+[[bench]]
+name = "smoke"
+harness = false
+required-features = ["test-support"]
 
 [lints]
 workspace = true

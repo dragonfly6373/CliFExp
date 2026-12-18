@@ -1,0 +1,3 @@
+# Hidden directory with a config file
+[ui]
+show_hidden = false

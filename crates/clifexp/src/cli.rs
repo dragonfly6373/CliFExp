@@ -6,7 +6,8 @@ use clap::Parser;
 
 /// A fast, keyboard-only terminal file explorer.
 #[derive(Debug, Parser)]
-#[command(name = "clifexp", version, about)]
+// `bin_name` keeps usage/help text identical on every OS (otherwise clap shows `clifexp.exe` on Windows).
+#[command(name = "clifexp", bin_name = "clifexp", version, about)]
 pub struct Args {
     /// Directory to open at startup. Defaults to the current directory.
     pub path: Option<PathBuf>,

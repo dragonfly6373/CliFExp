@@ -1,0 +1,97 @@
+%PDF-1.4
+%‚„œ”
+1 0 obj
+<< /Type /Catalog /Pages 2 0 R >>
+endobj
+2 0 obj
+<< /Type /Pages /Kids [4 0 R 6 0 R 8 0 R] /Count 3 >>
+endobj
+3 0 obj
+<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>
+endobj
+4 0 obj
+<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 3 0 R >> >> /Contents 5 0 R >>
+endobj
+5 0 obj
+<< /Length 404 >>
+stream
+BT
+/F1 20 Tf
+72 720 Td
+(Sample PDF - Page 1) Tj
+/F1 12 Tf
+0 -36 Td
+(This is a three-page PDF fixture for the PDF renderer \(T056, adr/0010\).) Tj
+0 -18 Td
+(It uses the standard Helvetica font, so no font file is embedded.) Tj
+0 -18 Td
+() Tj
+0 -18 Td
+(The text is plain ASCII and is laid out one line per text operator,) Tj
+0 -18 Td
+(so text extraction should return these lines in order.) Tj
+0 -18 Td
+ET
+endstream
+endobj
+6 0 obj
+<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 3 0 R >> >> /Contents 7 0 R >>
+endobj
+7 0 obj
+<< /Length 321 >>
+stream
+BT
+/F1 20 Tf
+72 720 Td
+(Page 2 - Lists) Tj
+/F1 12 Tf
+0 -36 Td
+(1. First numbered item) Tj
+0 -18 Td
+(2. Second numbered item) Tj
+0 -18 Td
+(- A bullet with \(parentheses\) and a backslash \\ to test escaping) Tj
+0 -18 Td
+() Tj
+0 -18 Td
+(Search target: the word NEEDLE appears exactly once in this document.) Tj
+0 -18 Td
+ET
+endstream
+endobj
+8 0 obj
+<< /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Resources << /Font << /F1 3 0 R >> >> /Contents 9 0 R >>
+endobj
+9 0 obj
+<< /Length 175 >>
+stream
+BT
+/F1 20 Tf
+72 720 Td
+(Page 3 - End) Tj
+/F1 12 Tf
+0 -36 Td
+(Last page. The :page command should be able to jump here directly.) Tj
+0 -18 Td
+(End of document.) Tj
+0 -18 Td
+ET
+endstream
+endobj
+xref
+0 10
+0000000000 65535 f 
+0000000015 00000 n 
+0000000064 00000 n 
+0000000133 00000 n 
+0000000230 00000 n 
+0000000356 00000 n 
+0000000810 00000 n 
+0000000936 00000 n 
+0000001307 00000 n 
+0000001433 00000 n 
+trailer
+<< /Size 10 /Root 1 0 R >>
+startxref
+1658
+%%EOF
