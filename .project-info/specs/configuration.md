@@ -1,0 +1,88 @@
+# Spec: Configuration, Bookmarks & Clipboard
+
+- **Status:** Living
+- **ADRs:** 0012 (config & persistence)
+
+## 1. Config File (`config.toml`, location in filesystem-platform.md §7)
+
+A missing file means defaults. Unknown keys log a warning in `:messages`, not an error. A malformed file shows the
+error in the status line and starts with defaults (it never refuses to start).
+
+```toml
+[general]
+show_hidden = false
+sort = "name"                 # name|size|mtime|ext
+sort_reverse = false
+dirs_first = true
+delete_mode = "trash"         # trash|permanent   (adr/0007)
+trash_fallback = "prompt"     # prompt|permanent|error — when the OS trash is unavailable (adr/0017)
+confirm_quit_with_jobs = true
+
+[preview]
+enabled = true
+min_width = 100               # hide preview pane below this terminal width
+max_text_bytes = 20_971_520
+
+[image]
+protocol = "auto"             # auto|kitty|sixel|iterm2|halfblocks|ascii|none  (adr/0014)
+modal_percent = 80
+
+[ui]
+icons = false                 # nerd-font icons (off by default)
+theme = "terminal"            # terminal (16-color) | truecolor theme name for syntect
+date_format = "%Y-%m-%d %H:%M"
+
+[cache]                       # v2.5
+remote_max_bytes = 1_073_741_824
+
+# Named remotes (v2.5, Q8). `:connect <name>` uses them. SFTP hosts come from ~/.ssh/config aliases instead.
+# [remotes.r2-assets]
+# type = "s3"
+# bucket = "my-assets"
+# endpoint = "https://<account_id>.r2.cloudflarestorage.com"
+# region = "auto"
+# credential_profile = "r2"   # optional: profile looked up in ~/.aws/credentials; secrets are never stored here
+#
+# [remotes.local-minio]
+# type = "s3"
+# bucket = "dev"
+# endpoint = "http://localhost:9000"
+# region = "us-east-1"
+
+[selection]                   # v1.5
+sel_fallback_to_cursor = false
+keep_selection_on_cd = false
+```
+
+Loaded at startup into `Config` (serde + `toml`). `:config reload` re-reads the file (v1.5), and `:config path` prints its location.
+
+## 2. Persisted Data Files (`data_dir`)
+
+| File | Release | Format |
+|---|---|---|
+| `history` | v1.5 | Newline-separated, newest last, at most 1000 |
+| `bookmarks.toml` | v1.5 | `[bookmarks]` `name = "/abs/path"` |
+
+Writes are atomic (write to `*.tmp`, then rename) so a concurrent instance can never corrupt them. Last writer wins.
+
+## 3. Bookmarks (v1.5, FR-5.2)
+
+- `:bookmark <name>` saves the cwd (or `:bookmark <name> <path>`). A name matches `[A-Za-z0-9_-]+`. Overwriting asks for confirmation.
+- `:jump <name>` cds there. A missing path gives the error `bookmark 'x' points to a missing dir`. Palette completion covers bookmark names.
+- `:bookmarks` lists them in the Output tab. `:bookmark -d <name>` deletes one.
+- Paths are stored in native form. A bookmark created on another OS (shared dotfiles) that doesn't resolve is shown with `?` in the list.
+- **Per-OS targets** (BRD v2.1 FR-5.2): a bookmark can be a plain string or a table keyed by OS, so a single synced `bookmarks.toml` works everywhere:
+  ```toml
+  [bookmarks]
+  dl   = "/home/me/Downloads"
+  work = { windows = 'C:\Users\Dev\Projects', macos = "~/projects", linux = "~/projects" }
+  ```
+  `:bookmark work` on the current OS updates only that OS's key (it converts a plain string into a table when the existing string points elsewhere and the user confirms). `:jump work` resolves the current OS key (with `~` expanded). If the key is missing → error `bookmark 'work' has no target for <os>`.
+
+## 4. Clipboard (v1.5, FR-5.3)
+
+- `:yank path` copies the absolute paths of the selection, or of the cursor entry (newline-joined).
+- `:yank name` copies the file names only.
+- `:yank content` copies a text file's content (≤ 10 MB, UTF-8). For an image file it copies the image bitmap (arboard `set_image`). In the image
+  modal it copies the current image, and in a doc tab the rendered plain text.
+- Backend selection and the OSC 52 fallback are in filesystem-platform.md §6. Status: `yanked 3 paths` / `yanked 1.2 KB`.

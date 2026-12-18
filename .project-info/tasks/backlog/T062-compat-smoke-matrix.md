@@ -1,0 +1,27 @@
+# [T062] Terminal/OS compatibility smoke matrix and fixes
+
+## Metadata
+- **Owner:** nguyen.dang@evolus.vn and Claude Code (Opus 5.5)
+- **Branch:** task/T062-compat-smoke-matrix
+- **Parent Plan:** [.project-info/plans/v1.0-mvp.md] (Phase 6: Hardening & Release)
+- **Canonical KB Docs:** EvolusKB: none applicable (no Rust/TUI coverage, searched 2026-12-18). Upstream: —
+- **Local Specs & ADRs:** .project-info/specs/quality-and-nfr.md, .project-info/specs/ui-layout-and-state.md, .project-info/specs/previews-and-renderers.md; .project-info/adr/0001-rust-ratatui-crossterm-stack.md, .project-info/adr/0008-image-rendering-ratatui-image.md
+- **Depends on:** T048, T049, T056, T058
+- **Status:** Backlog
+
+## Objective
+Run the smoke checklist from quality-and-nfr.md §2 on every terminal in the matrix, file and fix the defects (key reporting, glyph widths, image protocols, Windows paths),
+and document the known limitations. Windows Command Prompt (conhost) is a **required** terminal (adr/0014). This needs the user's help for macOS and Windows machines.
+
+## Acceptance Criteria
+- [ ] A matrix table in the Session Notes with pass/fail per terminal × checklist item, with versions
+- [ ] Every fail is either fixed (with a regression test where possible) or documented as a known limitation in the README
+- [ ] The panic-restore check passes on all 3 OSes
+
+## Implementation Steps
+- [ ] Prepare the checklist script and fixtures bundle
+- [ ] Ask the user for access to/time on macOS and Windows machines
+- [ ] Execute, fix, document
+
+## Session Notes & Progress Ledger
+_No sessions yet._

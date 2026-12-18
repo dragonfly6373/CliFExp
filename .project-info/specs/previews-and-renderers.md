@@ -1,0 +1,86 @@
+# Spec: Image Modal, Document Renderers, Archives & Data Tables
+
+- **Status:** Living
+- **ADRs:** 0008 (images), 0009 (doc pipeline), 0010 (PDF)
+
+## 1. File-Type Dispatch
+
+`classify(path) -> OpenTarget`. The extension is checked first (case-insensitive). For unknown extensions, a content sniff
+(`infer` crate on the first 8 KB, then a UTF-8/NUL heuristic) decides.
+
+| Target | Extensions | Opens as |
+|---|---|---|
+| Image | png jpg jpeg gif webp bmp | Floating modal (v1.0) |
+| Markdown | md markdown | Doc tab |
+| HTML | html htm xhtml | Doc tab |
+| PDF | pdf | Doc tab |
+| Code/Text | any syntax `syntect` knows (by extension, then first line / shebang); txt log; extensionless text | Doc tab |
+| Data | csv tsv json, + parquet in v1.5 | v1.0: syntax-highlighted text tab (readable and searchable, PO-approved A16). v1.5: interactive table tab. Parquet is v1.5 only |
+| Archive | zip tar tar.gz tgz 7z (v1.5) | Peek modal (v1.0: info message "archive peek available in v1.5; use `unzip -l` / `tar -tf`") |
+| Binary/other | — | Info message with size/type. `:tab`/`:tabnew` reject it with `cannot open binary in a tab` (FR-1.2b) |
+
+Size guards: text > 20 MB → only the first 20 MB is loaded, and a banner says so. Image > 50 MP → refuse with a message.
+
+## 2. Image Modal (FR-3.1 – 3.4)
+
+### 2.1 Layout
+Centered `Block` with title `<filename>` and footer `< Prev (h/p)   i/n   Next (l/n) >`. The image is fit inside it,
+keeping its aspect ratio, using the font cell size the picker reports (default 8×16 when unknown).
+
+### 2.2 Protocol selection
+- `Picker::from_query_stdio()` runs at startup (after entering the alt screen) and detects Kitty, Sixel and iTerm2 support plus the cell size.
+- Overrides: config `image.protocol = "auto|kitty|sixel|iterm2|halfblocks|ascii|none"` and env `CLIFEXP_IMAGE_PROTOCOL`.
+- **ASCII fallback** (adr/0014): a luminance-ramp renderer with color quantized to the palette. It is auto-selected on Windows when the console output code page isn't UTF-8 (or on undetectable legacy conhost), and on Unix for `TERM=dumb` or a non-UTF-8 locale. Precedence: env > config > tmux rule > ASCII auto rule > picker detection.
+- tmux: if `$TMUX` is set, force `halfblocks` unless the config says otherwise (passthrough is fragile). Document `allow-passthrough on` for users who opt in.
+- Windows Terminal ≥ 1.22 supports Sixel. conhost (Command Prompt) → halfblocks with a UTF-8 code page, otherwise ascii.
+- Images are decoded on a worker (`image` crate with features for png, jpeg, gif (first frame), webp and bmp only) and downscaled
+  to the modal pixel size **before** being handed to `ratatui-image`'s `StatefulProtocol`. The resize is cached per (path, size).
+- When an overlay closes or changes, graphics must be cleared. Kitty needs an explicit delete-image escape, which
+  `ratatui-image` handles when the widget stops rendering. Verify this per protocol in T047.
+
+### 2.3 Gallery
+- `images_in_dir`: image-typed entries of the Explorer cwd in **current sort order, honoring the active filter and hidden toggle**.
+- `n`/`p` wrap around. Neighbor images are prefetched (decode i±1) on a worker.
+- `Esc` closes the modal and moves the Explorer cursor to the last viewed image.
+
+### 2.4 Inspector (v1.5) and Diff (v2.0)
+- Footer line 2: `W×H · <ColorType> · <file size>`, plus EXIF summary (camera, date taken, exposure, GPS present?) via `kamadak-exif`.
+  `i` toggles the full EXIF list in a side panel.
+- Zoom: `+`/`-` in 25% steps, `0` = fit, `:zoom <pct>` (10–800). Pan: `Ctrl+h/j/k/l` or `Ctrl+Arrows` in 10% viewport steps (A17). This crops the
+  source before encoding.
+- `:diffimg` (v2.0): with exactly 2 images selected (or the current one and the next), a split modal with
+  synchronized zoom/pan, and the dimension delta shown in the footer.
+
+## 3. Document Renderers (FR-4.2) → `StyledDoc`
+
+All renderers run on a worker, take `(bytes, width)` and produce a `StyledDoc` (architecture.md §7).
+
+| Format | Crate | Rendering rules |
+|---|---|---|
+| Markdown | `pulldown-cmark` (tables, strikethrough, tasklists, footnotes enabled) | H1 bold+underline+accent, H2 bold+accent, H3+ bold. Emphasis → italic, strong → bold, inline code → reverse/dim bg. Lists with `•`/numbers and nested indent of 2. Tasklist items `☐`/`☑`. Block quotes with `│ ` gutter. Code fences highlighted by `syntect` using the fence language. Tables drawn with box characters, columns shrunk proportionally, cells wrapped. Links shown as `text` underlined and collected in `links` (`:links` lists them in v1.5). Images → `[image: alt]`. Headings → `outline`. |
+| HTML | `html2text` (rich mode → tagged spans) | Map the tags to the same styles as Markdown. Strip `<script>`/`<style>`. Headings → `outline`. Links collected. Never fetch remote resources. |
+| PDF | `pdf-extract` (see adr/0010) | Text per page. A form-feed or page boundary becomes `pages[]` start lines with a dim `── page n ──` separator. `:page n` jumps there. `:export txt [path]` writes the plain text (default `<name>.txt` next to the source; confirm on overwrite). Encrypted or failed PDFs → an error tab body with the reason. |
+| Code/Text | `syntect` (`default-fancy`, bundled syntaxes + themes, `two-face` for extra syntaxes optional) | Gutter of line numbers (width = digits of max + 1, dim). Highlighting is incremental per visible window plus a cache for large files: highlighting state is checkpointed every 1,000 lines. Lines longer than the width are soft-wrapped with a `↪` gutter. Tabs expand to 4. |
+
+Search (`/query` in a doc tab): smart-case literal search over the line texts. Matches are highlighted (reverse) and the current match uses the accent style. Status shows `match i/n`.
+
+TOC (`:toc` / `t`): a left side panel (30% width, max 40 columns) listing `outline` with indentation by level. While it is open,
+`j/k` move in the TOC, `Enter` jumps there, and `Tab` swaps focus between TOC and content.
+
+## 4. Archive Peek (v1.5, FR-3.5)
+
+- Modal tree view of the entries (collapsible dirs). Columns: name, size, compressed size (zip), mtime.
+- Readers: `zip`; `tar` + `flate2` for `.tar` / `.tar.gz` / `.tgz`; `sevenz-rust2` for `.7z` (list + extract). Large `.tar.gz` is
+  listed by streaming. The total entry count is capped at 100k for display, with a "truncated" banner.
+- `:extract [dest]` defaults to `./<archive-stem>/` and runs as a command job with zip-slip/tar-slip guards. It is journaled as `Create`.
+- `Enter` on a text entry streams it (≤ 5 MB) into a read-only doc tab titled `archive.zip:path/in/archive`.
+
+## 5. Data Table Viewer (v1.5, FR-4.3)
+
+- Parquet (BRD v2.1 FR-4.3, T087): read via the `parquet` crate (arrow-rs) with only the pure-Rust or statically linkable codecs (snappy, gzip, lz4_flex, zstd). It goes behind the cargo feature `parquet` (default on, unless T087 measures a binary-size cost > 5 MB). The column types from the schema drive the sort type, and row groups are read lazily.
+- CSV/TSV via `csv` (delimiter sniffed: `,` `;` `\t` `|`; header row assumed, `:header off` toggles). JSON via `serde_json`:
+  an array of objects → columns are the union of keys (first 1,000 rows sampled for order); other JSON shapes → a collapsible tree view.
+- Virtualized rows and columns. Column width = max(header, p95 of a sample of cell widths), capped at 40. `h/l` move across columns, `H/L` jump a page.
+- `:sort <col> [desc]` (by name or 1-based index): a type-aware stable sort (numbers numerically, ISO dates as dates, else natural string order).
+- `/query` filters rows (case-insensitive substring across all cells). `col:value` restricts the match to one column. Status shows `rows m/n`.
+- Files > 200 MB → only the first 1 million rows are loaded, with a banner.

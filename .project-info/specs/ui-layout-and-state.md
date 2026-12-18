@@ -1,0 +1,137 @@
+# Spec: UI Layout, Modes & Keymap
+
+- **Status:** Living — source: `input/wireframe.md` §1–4
+- **ADRs:** 0004 (state machine), 0006 (output routing), 0008 (images)
+
+## 1. Screen Layout
+
+Vertical `Layout` from top to bottom:
+
+| Region | Height | Content |
+|---|---|---|
+| Tab bar | 1 | `1: Explorer <cwd~>` then `2: <name>` … The active tab is reverse-video in `[ ]`. ` *` marks a tab still loading. The bar truncates with `‹ ›` scroll markers when it overflows. |
+| Main viewport | `Min(0)` | The Explorer, or the active document tab |
+| Status line | 1 | Context segments separated by ` │ ` (see §5) |
+| CLI line | 1 | Prompt `: ` / `/ `, or an idle hint `Press : for commands, / to filter` |
+
+Overlays (the image modal, confirm dialog, and in v1.5 the palette and archive peek) are drawn after the base layout
+using `Clear` + `Block`. The image modal is centered at **80% × 80%** of the viewport and at least 20×8 cells.
+Below 40×12 terminal cells the app shows only the message "Terminal too small".
+
+## 2. Focus & Modes (state machine)
+
+```
+                 ┌───────────── Esc / Enter(executed) ─────────────┐
+                 ▼                                                 │
+ExplorerNormal ──':'──▶ CliCommand ──Enter──▶ dispatch(script) ────┤
+     │  ▲   └──'/'──▶ CliFilter (live filter as you type) ──Esc────┤  (Esc clears filter; Enter keeps it)
+     │  │
+     │  └── Esc / :close / n,p cycle ── ImageModal (overlay, viewport focus)
+     │
+     └── Enter on doc ──▶ DocumentTab(k) ── Alt+1 / :tab 1 / :tabclose ──▶ ExplorerNormal
+```
+
+- `Focus::Cli(_)` captures all printable keys. `Esc` returns to the previous viewport mode without executing.
+- `:` and `/` are available from **every** viewport mode, including the image modal and document tabs (wireframe §3).
+- Only one overlay at a time in v1.0. Opening an image while a doc tab is active switches to tab 1 first.
+  The modal belongs to the Explorer (gallery = images in the Explorer cwd).
+- `ConfirmState` is a modal yes/no prompt (`y`/`n`/`Esc`) used for quit, permanent delete and overwrite.
+
+## 3. Explorer View
+
+Columns: `badge(1) │ name │ size(7, human) │ mtime(16, YYYY-MM-DD HH:MM) │ perms(10)`. Narrow terminals
+drop columns in this order: perms, mtime, size.
+
+- Directories first, then files. Case-insensitive natural sort by name (config `sort`: `name|size|mtime|ext`, `:sort` changes it in v1.0).
+- Hidden entries are shown only when `show_hidden` is set (`ls -a` toggles it persistently for the session; key `.`).
+- Symlinks show `name -> target` in dim style. Broken links are red.
+- Git badge column: `M` modified, `U` untracked, `S` staged, `!` conflicted, blank when clean or outside a repo.
+  A directory gets the "highest" badge of its descendants (S > M > U).
+- Preview pane (40% width, only when the terminal is ≥ 100 columns):
+  - directory → its first N entries;
+  - text/code → the first lines, syntax-highlighted;
+  - image → dimensions and format;
+  - other → metadata.
+  - Preview loads are debounced by 80 ms on cursor movement.
+- Rendering is virtualized: only visible rows are formatted (NFR-2).
+
+## 4. Tabs
+
+- `TabSet { tabs: Vec<Tab>, active: usize }`. `tabs[0]` is the Explorer and cannot be closed.
+- Opening a document that is already open focuses its existing tab (dedup by canonical path).
+- `Ctrl+Tab` / `Ctrl+Shift+Tab`: next/previous tab (wraps). Fallbacks when the terminal can't report them: `gt` / `gT`, `Alt+.` / `Alt+,`.
+- `Alt+1..9`: jump to tab n (9 = last tab). `:tab <n>` does the same and accepts any n.
+- `:tab <file>` and `:tabnew <file>` are aliases (BRD v2.1 FR-1.2b):
+  - A bare `:tabnew` gives the error `Usage: :tabnew <file> (multiple Explorer tabs are not supported)`. A bare `:tab` gives `Usage: :tab <num|file>`.
+  - Supported document/data files (md, html, pdf, csv, tsv, json, parquet, source/text) open in a new tab, or focus the existing tab for that file.
+  - Images open in the **floating image modal**, never in a tab (the gallery is built from the image's directory).
+  - Directories, archives, binaries and other unsupported types give the error `cannot open <kind> in a tab: <file>`.
+- There is exactly one Explorer tab, which is pinned as tab 1 (FR-1.2a).
+- `:tabclose` / `:q` on a doc tab closes it and focuses the tab to its left.
+- Each document tab keeps its own `scroll`, `search` and `toc_visible` state. Switching tabs never reloads.
+- **4.4 (v2.0) `:vsplit [n]` (alias `:split`):** shows the active tab and tab n (default: the previous one) side by side. `Ctrl+W` toggles which pane is focused. `:only` leaves split view.
+
+## 5. Status Line Segments
+
+| Context | Segments |
+|---|---|
+| Explorer | `<cwd>` · `<n> items (<k> hidden)` · `filter: <q>` · ` <branch>` · `<sel n>` (v1.5) · job spinner |
+| Image modal | `<file> (<i>/<n>)` · `<W>×<H>` · `<protocol>` · `n/p: Next/Prev  Esc: Close` |
+| Document | `TAB <i>/<n>` · `<Kind>` · `Line <l>/<total> (<pct>%)` · `[page p/P]` (PDF) · `Ctrl+Tab: Next Tab  :q Close Tab` |
+| Message | Overrides the line for 4 s (info) or until the next key (error). Color shows the level. |
+
+## 6. Keymap (v1.0 defaults; remapping is out of scope until a config ADR adds it)
+
+### Global (any viewport mode)
+| Key | Action |
+|---|---|
+| `:` | Focus CLI, command mode |
+| `/` | Focus CLI, filter/search mode |
+| `Ctrl+Tab` / `Ctrl+Shift+Tab` | Next / previous tab |
+| `Alt+1..9` (`Ctrl+1` alias) | Go to tab n |
+| `Ctrl+C` | Cancel the running job, otherwise clear the message |
+| `?` | Open the help tab (keymap and command list rendered as a StyledDoc) |
+
+### Explorer
+| Key | Action |
+|---|---|
+| `j`/`↓`, `k`/`↑` | Cursor down / up |
+| `g g` / `Home`, `G` / `End` | First / last |
+| `Ctrl+D` / `Ctrl+U`, `PgDn` / `PgUp` | Half page / page |
+| `l`/`→`/`Enter` | Enter directory, or open file (image → modal, doc → tab, other → info message) |
+| `h`/`←`/`Backspace` | Parent directory (the cursor lands on the directory just left) |
+| `.` | Toggle hidden files |
+| `r` / `F5` | Reload |
+| `~` | Home directory |
+| `q` | Quit (with confirm when jobs are running) |
+| `Space` (v1.5) | Toggle selection and move down |
+
+### Image modal
+| Key | Action |
+|---|---|
+| `n`, `→`, `l` | Next image (wraps) |
+| `p`, `←`, `h` | Previous image (wraps) |
+| `Esc`, `q` | Close |
+| `+`/`-`/`0` (v1.5) | Zoom in / out / fit |
+| `Ctrl+h/j/k/l`, `Ctrl+←/↓/↑/→` (v1.5) | Pan when zoomed |
+
+> In v1.0 `h`/`l` mean previous/next, per the wireframe's "< Prev (h)  Next (l) >". In v1.5, panning while zoomed
+> uses `Ctrl+h/j/k/l` / `Ctrl+Arrows`, and plain `h`/`l`, `←`/`→` and `p`/`n` keep previous/next at any zoom level (PO-approved A17).
+
+### Document tab
+| Key | Action |
+|---|---|
+| `j/k`, `↓/↑` | Scroll a line |
+| `Ctrl+D/U`, `PgDn/PgUp`, `Space` | Half page / page |
+| `gg`, `G` | Top / bottom |
+| `n` / `N` | Next / previous search match (after `/query`) |
+| `t` | Toggle TOC (same as `:toc`, Markdown/HTML) |
+| `]` / `[` | Next / previous page (PDF) |
+| `q` | Close tab |
+
+## 7. Visual Defaults
+
+- Use the terminal's 16-color palette by default so it follows user themes. Truecolor is used only for syntax highlighting when `COLORTERM` reports truecolor.
+- Borders: `BorderType::Rounded` for the modal, plain for the preview divider.
+- `NO_COLOR` is honored (styles drop to bold/underline/reverse only).
+- **ASCII mode** (adr/0014): when the charset isn't UTF-8 (a legacy Windows code page, `TERM=dumb`, or a non-UTF-8 locale), borders use `+ - |`, and `↪ • ☐ ☑ │ ‹ ›` become `> * [ ] [x] | < >`. Snapshot variants are required for the main views.

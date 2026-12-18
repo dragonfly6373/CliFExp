@@ -1,0 +1,8 @@
+# Pinned toolchain for clifexp (T001, specs/product-scope.md Q2: latest stable at bootstrap, bumped deliberately).
+# macOS/Windows release targets are added per CI runner in the release workflow (T063), not here,
+# so local machines and CI jobs don't download std libraries they can't use.
+[toolchain]
+channel = "1.100.1"
+components = ["rustfmt", "clippy", "llvm-tools-preview"]
+targets = ["x86_64-unknown-linux-musl", "aarch64-unknown-linux-musl"]
+profile = "minimal"

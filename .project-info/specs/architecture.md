@@ -1,0 +1,162 @@
+# Spec: Application Architecture
+
+- **Status:** Living
+- **ADRs:** 0002 (workspace), 0003 (concurrency), 0004 (state/update), 0005 (command engine), 0009 (doc pipeline), 0015 + 0016 (VirtualFs, remote extension)
+
+## 1. Workspace Layout
+
+```
+CliFExp/
+├── Cargo.toml                  # [workspace], shared lints, profile.release (lto, strip, codegen-units=1)
+├── rust-toolchain.toml
+├── crates/
+│   ├── clifexp-platform/       # VirtualFs trait + LocalFs, path normalization, hidden attrs, metadata formatting, trash, clipboard shims
+│   ├── clifexp-engine/         # lexer, parser, AST, expansion, builtins, FsOp journal. No terminal deps.
+│   ├── clifexp-render/         # format → StyledDoc converters (md, html, pdf, code, text; later csv/json)
+│   └── clifexp/                # binary: terminal lifecycle, AppState, update loop, widgets, image modal
+├── tests/fixtures/             # sample trees, docs, images (small, committed)
+└── benches/                    # criterion benches (dir listing, render frame)
+```
+
+Dependency direction (strict, enforced by review):
+`clifexp` → `clifexp-engine`, `clifexp-render` → `clifexp-platform`. `clifexp-engine` and `clifexp-render` must not
+depend on `ratatui` or `crossterm`. `clifexp-render` may depend on `ratatui::text` types only through a thin
+`StyledDoc` model that it owns (see §7).
+
+## 2. Runtime Topology
+
+```
+ ┌──────────────┐   AppEvent   ┌────────────────────────────┐   Effect    ┌─────────────────┐
+ │ input thread │ ───────────▶ │  main thread (UI owner)    │ ──────────▶ │ worker pool     │
+ │ crossterm    │              │  loop {                    │             │ (std threads)   │
+ │ event::read  │              │   ev = rx.recv_timeout()   │ ◀────────── │ dir scan, git,  │
+ └──────────────┘              │   effects = update(&mut s) │  AppEvent   │ cmd exec, doc   │
+ ┌──────────────┐   Tick       │   spawn(effects)           │             │ render, image   │
+ │ tick timer   │ ───────────▶ │   if dirty { draw(&s) }    │             │ decode          │
+ └──────────────┘              │  }                         │             └─────────────────┘
+                               └────────────────────────────┘
+```
+
+- One `crossbeam_channel::unbounded::<AppEvent>()`. Senders are cloned into the input thread, the tick thread and the workers.
+- The main thread is the **only** owner of `AppState` and the only one that touches the terminal.
+- Rendering happens only when `state.dirty` is set. The tick is 250 ms and exists only for spinners and status-message expiry.
+
+## 3. Core Types (contract)
+
+```rust
+pub enum Focus { Viewport, Cli(CliMode) }          // CliMode::{Command, Filter}
+pub enum Overlay { None, Image(ImageModalState), Confirm(ConfirmState), /* v1.5 */ Archive(..), Palette(..) }
+
+pub struct AppState {
+    pub focus: Focus,
+    pub tabs: TabSet,                 // tabs[0] is always Explorer; active: usize (0-based)
+    pub explorer: ExplorerState,      // cwd, entries, cursor, scroll, filter, selection (v1.5), git badges
+    pub overlay: Overlay,             // modal stack depth 1 in v1.0
+    pub cli: CliState,                // buffer, cursor, history, history_idx
+    pub status: StatusLine,           // transient message (level, text, expires_at), job indicators
+    pub config: Config,
+    pub dirty: bool,
+    pub should_quit: bool,
+}
+
+pub enum AppEvent {
+    Key(KeyEvent), Resize(u16, u16), Tick,
+    DirLoaded { req: ReqId, path: PathBuf, result: Result<Vec<Entry>, FsError> },
+    GitStatus { root: PathBuf, statuses: GitStatusMap, branch: Option<String> },
+    CommandDone { req: ReqId, outcome: CommandOutcome },
+    DocRendered { tab_id: TabId, result: Result<StyledDoc, RenderError> },
+    ImageDecoded { req: ReqId, result: Result<DecodedImage, ImageError> },
+}
+
+pub enum Effect {
+    LoadDir { req: ReqId, path: PathBuf, show_hidden: bool },
+    LoadGit { path: PathBuf },
+    RunCommand { req: ReqId, script: Script, ctx: ExecContext },
+    RenderDoc { tab_id: TabId, path: PathBuf, kind: DocKind, width: u16 },
+    DecodeImage { req: ReqId, path: PathBuf },
+    Quit,
+}
+```
+
+`update(state: &mut AppState, ev: AppEvent) -> Vec<Effect>` is pure with respect to I/O. It is unit-tested
+without a terminal. Stale async results are dropped by comparing `ReqId` with the latest request id stored
+in the relevant sub-state. This is what keeps fast typing and navigation race-free.
+
+## 4. Terminal Lifecycle (NFR-3)
+
+1. `TerminalGuard::enter()` does: enable raw mode, enter the alternate screen, enable bracketed paste,
+   hide the cursor, and push keyboard enhancement flags when supported (needed to tell `Ctrl+Tab` apart on Kitty/WezTerm).
+2. A panic hook is installed **before** entering. It restores the terminal (the inverse of step 1) and
+   then chains to the previous hook, so the panic message prints on a clean screen.
+3. `Drop for TerminalGuard` restores the terminal. `main` returns `Result` and never calls `process::exit`
+   while the guard is alive.
+4. Raw mode turns Ctrl+C into a key event, which maps to "cancel / clear CLI", not quit. SIGTERM/SIGHUP on Unix
+   and console close on Windows go through `signal-hook` / `ctrlc` and set `should_quit`, which leads to a normal teardown.
+5. Graphics protocol detection (`ratatui_image::picker::Picker::from_query_stdio`) runs after step 1 and
+   before the input thread starts, because it reads stdin.
+
+## 5. Concurrency & Jobs
+
+- v1.0: a fixed worker pool (`num_cpus.clamp(2, 8)`) that consumes `Effect`s. Long FS commands show a
+  spinner in the status line. Cancellation goes through a per-job `Arc<AtomicBool>` checked in walk/copy loops.
+  `Ctrl+C` while a job runs cancels it.
+- v2.0: a `JobQueue` with ids, progress (bytes/files done of total), the `:jobs` list and `:kill <id>`.
+  Commands ending in `&` are enqueued instead of awaited. See plan v2.0.
+
+## 6. File-Operation Journal (prepares FR-2.4 undo)
+
+Every mutating builtin produces `FsOp` records **from v1.0 onward**, even before undo exists:
+
+```rust
+pub enum FsOp {
+    Create { path: PathBuf, kind: NodeKind },
+    Copy { from: PathBuf, to: PathBuf },
+    Move { from: PathBuf, to: PathBuf },
+    Trash { original: PathBuf, trash_id: TrashItemId },
+    DeletePermanent { path: PathBuf },             // not reversible
+}
+pub struct Transaction { id: u64, command_line: String, ops: Vec<FsOp>, at: SystemTime }
+```
+
+v1.0 keeps only an in-memory session journal (shown by `:log`). v1.5 adds `:undo` / `:redo`, which apply the inverse
+operations and refuse when the target has changed since (mtime/size check).
+
+## 7. StyledDoc (render model)
+
+```rust
+pub struct StyledDoc { pub lines: Vec<SLine>, pub outline: Vec<OutlineItem>, pub pages: Vec<usize>, pub links: Vec<Link>, pub meta: DocMeta }
+pub struct SLine { pub spans: Vec<SSpan> }
+pub struct SSpan { pub text: String, pub style: SStyle }   // fg/bg (16+rgb), bold, italic, underline, dim, code
+pub struct OutlineItem { pub level: u8, pub title: String, pub line: usize }
+```
+
+Renderers produce a `StyledDoc` for a given wrap width. The viewer maps it to `ratatui::text::Line`.
+A resize re-renders in a worker, and the scroll position is kept by mapping to the nearest source-anchor line.
+
+## 8. Filesystem Access via `VirtualFs` (adr/0015)
+
+```rust
+pub trait VirtualFs: Send + Sync {
+    fn id(&self) -> BackendId;
+    fn capabilities(&self) -> VfsCaps;                         // TRASH | HIDDEN_ATTR | SYMLINKS | PERMS | GIT | SEEK
+    fn read_dir(&self, p: &Path) -> io::Result<Box<dyn Iterator<Item = io::Result<VDirEntry>> + Send>>;
+    fn metadata(&self, p: &Path) -> io::Result<VMetadata>;
+    fn symlink_metadata(&self, p: &Path) -> io::Result<VMetadata>;
+    fn open_read(&self, p: &Path) -> io::Result<Box<dyn ReadSeek + Send>>;
+    fn create_write(&self, p: &Path, opts: WriteOpts) -> io::Result<Box<dyn Write + Send>>;
+    fn rename(&self, from: &Path, to: &Path) -> io::Result<()>;
+    fn copy_file(&self, from: &Path, to: &Path, progress: &dyn Fn(u64)) -> io::Result<u64>;
+    fn remove_file(&self, p: &Path) -> io::Result<()>;
+    fn remove_dir(&self, p: &Path) -> io::Result<()>;
+    fn create_dir(&self, p: &Path) -> io::Result<()>;
+    fn set_times(&self, p: &Path, atime: Option<SystemTime>, mtime: Option<SystemTime>) -> io::Result<()>;
+    fn canonicalize(&self, p: &Path) -> io::Result<PathBuf>;
+}
+pub struct VPath { pub backend: BackendId, pub path: PathBuf }   // v1.0: BackendId::Local only
+```
+
+- v1.0 has one `LocalFs` implementation. A `VfsRegistry` maps `BackendId → Arc<dyn VirtualFs>`. `ExplorerState.cwd` and `ExecContext.cwd` are `VPath`s.
+- Rule: builtins, the directory loader, preview/doc loading and archive listing touch files **only** via `VirtualFs`. The local-only
+  exceptions (image decode, pdf-extract, git2, archive extraction) take a local `Path`. In v2.5, remote sources are first staged to the temp cache (filesystem-platform.md §10).
+- Remote backends (v2.5) live in the crate `clifexp-remote` behind the cargo feature `remote`. They run a contained tokio runtime and bridge to the sync trait with `block_on` on worker threads only (adr/0016).
+- Trash, hidden attributes and git are capability-gated (adr/0015).

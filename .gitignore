@@ -1,0 +1,30 @@
+# Project continuity and local session state
+.project-info/
+
+# Rust build output
+/target/
+**/*.rs.bk
+
+# insta pending snapshots
+*.snap.new
+*.pending-snap
+
+# Coverage / profiling output
+/lcov.info
+*.profraw
+*.profdata
+flamegraph.svg
+perf.data*
+
+# Editors & OS
+*.swp
+*.swo
+*~
+.idea/
+.vscode/
+.DS_Store
+Thumbs.db
+
+# Local env files
+*.env
+.env*

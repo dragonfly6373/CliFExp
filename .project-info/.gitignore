@@ -1,0 +1,3 @@
+# Ignore local machine environment paths and credentials
+local.env
+*.env

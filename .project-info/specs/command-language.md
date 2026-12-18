@@ -1,0 +1,145 @@
+# Spec: Bottom CLI Command Language
+
+- **Status:** Living
+- **ADRs:** 0005 (in-process engine), 0006 (output routing), 0007 (delete safety)
+
+## 1. Input Modes
+
+| Prefix | Mode | Behavior |
+|---|---|---|
+| `:` | Command | The line is a **script**. A leading `:` inside the buffer is optional: `:cp a b` and `cp a b` are equivalent. |
+| `/` | Filter/Search | Context-dependent, see §5. No parsing; the raw text is the query. |
+
+CLI editing keys: `←/→`, `Home/End` (or `Ctrl+A/E`), `Ctrl+W` (delete word), `Ctrl+U` (delete to start),
+`Ctrl+K` (delete to end), `↑/↓` history (prefix-filtered by the current buffer), `Tab` path/command completion
+(v1.0: common-prefix completion; v1.5: fuzzy palette), `Enter` execute, `Esc` cancel.
+History is kept for the session in v1.0. From v1.5 it is persisted to `<data_dir>/history` with at most 1000 entries and no duplicates in a row.
+
+## 2. Grammar (EBNF)
+
+```
+script     = list ;
+list       = and_or { ";" and_or } [ ";" ] [ "&" ] ;          (* ";" v1.5, trailing "&" v2.0 *)
+and_or     = command { "&&" command } ;
+command    = word { word } ;
+word       = { unquoted | single_quoted | double_quoted | escape } ;
+```
+
+- v1.0 accepts exactly **one command** per line. If it finds `&&`, `;` or a trailing `&`, it returns the parse error
+  `chaining is available in v1.5` / `background jobs are available in v2.0`, which points at the offending token.
+- Pipes `|` and redirections `> <` are **not supported**. They return a clear error that names the token (non-goal for now).
+- The lexer tracks byte spans for every token so errors can show a caret under the CLI line.
+
+### Lexing rules
+- Whitespace separates words unless it is quoted or escaped.
+- `'…'` is literal. `"…"` allows `$VAR` expansion and `\"`, `\\`, `\$`.
+- `\` escapes the next character **only on non-Windows, or when followed by space, a quote, `$` or `\`**. On
+  Windows a lone `\` is a path separator, so `cd C:\Users\me` works unquoted.
+- `~` at the start of a word expands to the home directory (`~user` is not supported).
+
+## 3. Expansion (in order)
+
+1. **Variables** (v1.0: `$HOME`, `$PWD`, and environment variables; v1.5 adds `$DIR`, `$SEL`, `$SEL1..n`).
+   `$SEL` expands to **one word per selected path** (array semantics, never re-split). An empty selection
+   gives an error for commands that need operands.
+2. **Tilde** expansion.
+3. **Globbing** (`* ? [abc] **`) against the filesystem relative to the cwd, using the `globset`/`glob` crates.
+   Case-insensitive on Windows and macOS (default APFS), sensitive on Linux. No match → error
+   `no match: <pattern>` (bash `failglob` behavior, which is safer for `rm`).
+4. **Path normalization** of path-typed operands (filesystem-platform.md §2).
+
+## 4. Built-in Commands (v1.0)
+
+Flags are parsed per command with `clap` (`try_parse_from`), so `-rf` is equivalent to `-r -f` and `--help` prints usage in the Output tab.
+"Output" below means command stdout, routed according to §10.
+
+| Command | Supported flags / args | Semantics & notes |
+|---|---|---|
+| `cd [dir]` | `-` (previous dir) | No arg → home. Changes the Explorer cwd and triggers LoadDir. |
+| `pwd` | — | Prints the normalized cwd (status line). |
+| `ls [paths…]` | `-l -a -h -1 -R`(depth ≤ 3) | With no paths and no `-l`/`-R`, `ls` only sets explorer flags (`-a` toggles hidden). Otherwise it prints to Output. |
+| `find [path] [expr]` | `-name <glob> -iname <glob> -type f\|d\|l -maxdepth N -mindepth N -size [+-]N[kMG] -newer <file>` | Uses `walkdir`. Respects no ignore files by default; `--gitignore` enables the `ignore` crate. |
+| `grep <pattern> [paths…]` | `-r -i -n -l -c -v -w -F -E`(default regex) `--include <glob> --exclude <glob> -m N` | Uses `grep-regex` + `grep-searcher`. Binary files are skipped. Output is `path:line:text`. |
+| `du [paths…]` | `-s -h -a -d N` | Apparent size. Hard links are counted once (Unix inode set). |
+| `dd` | `if= of= bs= count= skip= seek= status=none\|progress` | Regular files only (A11). `bs` suffixes `K M G`. |
+| `cp <src…> <dst>` | `-r -n -f -v -p`(preserve mtime/perm) `-i`(default on conflict → prompt) | Uses `fs_extra` / `std::fs::copy`. Records an `FsOp::Copy`. Copying a dir without `-r` is an error. |
+| `mv <src…> <dst>` | `-n -f -v -i` | `rename` first. On a cross-device error it falls back to copy+delete. Records `FsOp::Move`. |
+| `rm <path…>` | `-r -f -v --permanent --trash` | Trash first (`delete_mode`). If the trash is unavailable, `trash_fallback` applies. **`-f` = immediate permanent delete, no prompt, not undoable.** Root guards always apply (adr/0007, adr/0017). Records `FsOp::Trash` / `DeletePermanent`. |
+| `mkdir <dir…>` | `-p -v` | Creating a dotdir on Windows sets the HIDDEN attribute. |
+| `touch <file…>` | `-c` (no create) | Creates the file or updates its mtime (`filetime` crate). Dotfile → HIDDEN on Windows. |
+| `tar` | `-c -x -t -z -f <archive> -C <dir> -v` | `tar` + `flate2`. `-z` is also inferred from `.tar.gz`/`.tgz`. |
+| `zip <archive> <paths…>` | `-r -q` | `zip` crate, deflate. |
+| `unzip <archive>` | `-d <dir> -l -o -n` | Rejects entries that escape the target dir (zip-slip guard; tar gets the same guard). |
+
+Shared conventions:
+- Conflicts without `-f`/`-n` open a `ConfirmState` (overwrite / skip / all / cancel).
+- Every builtin accepts the `ExecContext { cwd, selection, cancel: Arc<AtomicBool>, show_hidden, platform }`.
+- Exit status is modeled as `CommandOutcome { status: Ok | Err(code), stdout: Vec<String>, effects: Vec<UiEffect>, journal: Option<Transaction> }`.
+- Partial failure (some sources failed) still journals the successful ops and reports `n failed` with details in Output.
+
+## 5. UI Commands & Context Matrix
+
+| Command | ExplorerNormal | ImageModal | DocumentTab |
+|---|---|---|---|
+| `:next` / `:n` | cursor down 1 | next image | next tab |
+| `:prev` / `:p` | cursor up 1 | previous image | previous tab |
+| `:open <file>` | image → modal, doc → tab, dir → cd | replace the modal image (non-image → open it as a tab and close the modal) | open in a new tab |
+| `:close` / `:q` | confirm, then quit | close modal | close tab |
+| `:quit` / `:qa` | confirm, then quit | same | same |
+| `:tab <n>` | go to tab n | close modal, go to tab n | go to tab n |
+| `:tab <file>` / `:tabnew <file>` | doc → new tab; image → modal; unsupported → error; bare `:tabnew` → usage error (FR-1.2b) | doc: close modal, open in tab; image: replace modal image | doc → new tab; image → switch to tab 1 + modal |
+| `:tabclose` | error (Explorer can't close) | — | close active tab |
+| FS builtins | run, refresh list | run on a worker, refresh the list behind the modal | run against the **Explorer cwd** |
+| `/<query>` | live fuzzy filter of the list (`nucleo-matcher`) | filter the gallery list (n/p cycle within matches) | search and highlight; `n`/`N` jump |
+
+Other UI commands (v1.0): `:toc`, `:page <n>`, `:export txt [path]`, `:sort <name|size|mtime|ext> [rev]`,
+`:hidden [on|off]`, `:reload`, `:help [cmd]`, `:log` (session journal), `:messages` (message history).
+v1.5: `:mark <glob>`, `:unmark [glob]`, `:undo`, `:redo`, `:bookmark`, `:jump`, `:bookmarks`, `:yank path|content`,
+`:git diff [path]`, `:git log [path]`, `:extract [dest]`, `:zoom <pct>`, `:sort <col>` (table viewer).
+v2.0: `:vsplit [n]` (alias `:split`), `:only`, `:jobs`, `:kill <id>`, `:diffimg`.
+v2.5 (Remote Extension): `:connect <ssh-alias|sftp://…|s3://…>`, `:disconnect [name]`, `:remotes`. URI operands are accepted by `cd` and the file builtins, so `cp ./a.txt sftp://prod-web/srv/` uploads. Password/passphrase prompts appear masked in the CLI bar (FR-6.2, filesystem-platform.md §10).
+
+## 6. Selection (v1.5)
+
+- `Space` toggles the entry under the cursor. `:mark <glob>` adds matches in the cwd. `:unmark` clears everything; `:unmark <glob>` clears matches.
+- The selection is a set of absolute paths, cleared on `cd` (config `keep_selection_on_cd = false`).
+- When the selection is empty, `$SEL` expands to the entry under the cursor only if `sel_fallback_to_cursor = true` (default **false**, which is safer).
+
+## 7. Chaining (v1.5)
+
+`a && b` runs b only if a succeeded. `a ; b` always runs b. UI-affecting builtins (`cd`, `:open`, `:tab`) may appear in a chain. `cd` updates the
+cwd for the **following** commands in the same chain (e.g. `mkdir -p dist && cp *.pdf dist/ && cd dist`). Execution is sequential on one worker, and the
+explorer refreshes once at the end. Every mutating command in a chain is journaled as **one** transaction, so
+`:undo` reverts the whole line.
+
+## 8. Background `&` (v2.0)
+
+`<list> &` enqueues the list as a job and returns at once with `[job 3] started`. Progress is reported per
+job as `(done_bytes, total_bytes)` when the total is knowable via a pre-scan, otherwise as a file counter. See architecture.md §5.
+
+## 9. Fuzzy Palette & Undo (v1.5)
+
+- Palette: a floating list (at most 10 rows) above the CLI line. Candidates are builtins and UI commands first, then
+  flags of the current command, then paths relative to the cwd for path-typed args. Ranking uses `nucleo-matcher`.
+  `Tab`/`↓` move, `Enter` accepts, `Esc` dismisses (the CLI keeps focus).
+- Undo: a `Transaction` stack (session-scoped, at most 100). Inverses: Copy → trash the copy, Move → move back,
+  Create → trash it if still empty/unchanged, Trash → restore from trash (via the `trash` crate's restore API on
+  Linux/Windows; on macOS restore relies on the recorded trash path). `DeletePermanent` cannot be undone, and `:undo` says so. Remote operations (v2.5) are journaled as non-undoable, and `:undo` gives `cannot undo remote operation` (FR-6.4).
+  Before applying an inverse, the engine verifies preconditions (the destination doesn't exist, the source is unchanged). On a mismatch it refuses and leaves the stack intact.
+
+## 10. Output Routing (adr/0006)
+
+| stdout lines | Destination |
+|---|---|
+| 0 | Status line `✓ <command>` (info) |
+| 1 | Status line (info) |
+| ≥ 2 or `--help` | **Output tab**: one reusable tab titled `Output`, content replaced on each run, header `$ <command line>` |
+| errors | Status line (error, sticky until next key); multi-error details are appended to the Output tab |
+
+The Output tab is a normal document tab: it is scrollable, `/` search works, and `:export txt` saves it.
+`grep -n` results are rendered so that `Enter` on a result line opens that file in a tab at that line (T058).
+
+## 11. Error Message Format
+
+`<cmd>: <path>: <reason>`, for example `cp: ./a.txt: permission denied`, following GNU coreutils conventions. Parse errors
+are rendered as `parse error: <msg>` with a caret span in the CLI line until the next keystroke.
