@@ -8,7 +8,7 @@
 - **Scripts:** scripts/check-terminal-restore.py (pty restore check, written by this task)
 - **Local Specs & ADRs:** .project-info/specs/architecture.md, .project-info/specs/quality-and-nfr.md; .project-info/adr/0001-rust-ratatui-crossterm-stack.md
 - **Depends on:** T002
-- **Status:** Active (awaiting user review)
+- **Status:** Completed (approved by user 2026-12-18)
 
 ## Objective
 Implement `TerminalGuard` per architecture.md §4: raw mode, alt screen, bracketed paste, hidden cursor and keyboard enhancement
