@@ -7,7 +7,7 @@
 - **Canonical KB Docs:** EvolusKB: none applicable (no Rust/TUI coverage, searched 2026-12-18). Upstream: docs.github.com/actions, embarkstudios.github.io/cargo-deny
 - **Local Specs & ADRs:** .project-info/specs/quality-and-nfr.md; .project-info/adr/0011-static-binary-dependency-policy.md, .project-info/adr/0013-testing-strategy.md
 - **Depends on:** T002
-- **Status:** Active (CI written and verified locally; first remote run deferred by the user)
+- **Status:** Completed (approved by the user 2026-12-18; first remote CI run deferred)
 
 ## Objective
 Add a GitHub Actions workflow that runs on push and PR across ubuntu-latest, macos-latest and windows-latest:
@@ -55,3 +55,4 @@ _No sessions yet._
 - **Decision (user, 2026-12-18):** do not push anything; commit locally only. The first remote CI run is deferred until the user pushes.
   The remaining step "record the run URL" stays open. Whoever pushes first should check the run on all 3 OSes (the Windows/macOS clippy legs have never run).
 - **Next:** the user reviews T003 for retirement. Then T004 test & bench harness.
+- **Retired 2026-12-18:** approved by the user. Open after retirement: the first remote CI run (no push by user decision).
