@@ -5,7 +5,7 @@
 - **Branch:** task/T036-builtin-rm-trash
 - **Parent Plan:** [.project-info/plans/v1.0-mvp.md] (Phase 3: Command Engine)
 - **Canonical KB Docs:** EvolusKB: none applicable (no Rust/TUI coverage, searched 2026-12-18). Upstream: docs.rs/trash
-- **Local Specs & ADRs:** .project-info/specs/command-language.md, .project-info/specs/filesystem-platform.md, .project-info/specs/configuration.md; .project-info/adr/0007-delete-safety-trash-default.md, .project-info/adr/0017-local-delete-semantics-trash-fallback.md
+- **Local Specs & ADRs:** .project-info/specs/command-language.md, .project-info/specs/filesystem-platform.md, .project-info/specs/configuration.md; .project-info/adr/0007-delete-safety-trash-default.md, .project-info/adr/0017-local-delete-semantics-trash-fallback.md, .project-info/adr/0019-static-link-spike-results.md
 - **Depends on:** T035, T016, T005
 - **Status:** Backlog
 
@@ -24,6 +24,7 @@ Journals `Trash`/`DeletePermanent`.
 - [ ] `rm --trash -f` uses the trash. `rm -r --permanent dir` (no -f) prompts
 - [ ] Guard tests for `/`, `~`, `C:\` and the cwd's parent
 - [ ] Guards still refuse with `-f` (`rm -rf ~` errors)
+- [ ] `trash` is pinned `=5.4.2` and used only behind `TrashBackend` (adr/0019 §4). At activation, re-check RUSTSEC and upstream status; if a fork or own backends are needed, record the choice in a new ADR
 
 ## Implementation Steps
 - [ ] Add `trash_fallback` handling against T016 config

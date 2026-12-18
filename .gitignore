@@ -28,3 +28,6 @@ Thumbs.db
 # Local env files
 *.env
 .env*
+
+# Spikes are standalone packages with their own build output (T005)
+/spikes/*/target/

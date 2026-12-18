@@ -1,7 +1,7 @@
 # Spec: Quality, Performance, Testing & Distribution
 
 - **Status:** Living
-- **ADRs:** 0011 (static binaries), 0013 (testing strategy)
+- **ADRs:** 0011 (static binaries), 0013 (testing strategy), 0019 (static-link spike results)
 
 ## 1. Performance Budgets (NFR-2)
 
@@ -48,11 +48,13 @@ Coverage target: engine and platform crates ≥ 80% line coverage (`cargo llvm-c
 ## 4. Distribution (NFR-4)
 
 - `[profile.release]`: `lto = "fat"`, `codegen-units = 1`, `strip = true`, `panic = "unwind"` (keeps the panic hook restore reliable), `opt-level = 3`.
-- Build matrix of six targets (filesystem-platform.md §1). Linux musl via `cross` or `cargo-zigbuild`; Windows ARM64 is cross-compiled on a windows-latest runner.
+- Build matrix of six targets (filesystem-platform.md §1). Linux musl via `cargo zigbuild` (zig provides the musl C compiler for vendored libgit2/zlib). Windows MSVC with `+crt-static` on both arches, from windows-latest runners or `cargo xwin`. All six were proven in the T005 spike except macOS (adr/0019).
 - Release automation (adr/0018, Q5):
   - GitHub Releases (primary) via GitHub Actions + `cargo-dist`: static archives and SHA256 checksums for the 6 targets.
   - `crates.io` publish of all workspace crates on tagged releases (`cargo install clifexp`).
   - Post-v1.0: Homebrew tap, Scoop, Winget (T095).
 - License: `MIT OR Apache-2.0` (`LICENSE-MIT`, `LICENSE-APACHE`). `cargo deny` enforces a compatible dependency allowlist.
-- Binary size target: < 15 MB stripped (syntect's bundled dumps are the largest contributor).
+- Binary size target: < 15 MB stripped (syntect's bundled dumps are the largest contributor). The T005 spike with every risky dependency measured 6.0–7.0 MiB.
 - Verification: on Linux, `ldd clifexp` → "not a dynamic executable". On Windows, `dumpbin /dependents` shows only system DLLs. On macOS, `otool -L` shows only `/usr/lib` and `/System`.
+  `check-static.sh` (T005, promoted to `scripts/` in T063) automates all three from any host: ELF without `PT_INTERP`/`NEEDED`, PE imports limited to OS DLLs with no CRT DLL (`llvm-readobj --coff-imports`), Mach-O dylibs under `/usr/lib` and `/System`.
+- Dependency feature pins that keep the binary static are listed in adr/0019 §1. Default features of `ratatui-image` (`chafa-dyn`) and a `libz-sys` without `static` both break NFR-4.

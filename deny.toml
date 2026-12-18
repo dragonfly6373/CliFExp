@@ -31,14 +31,16 @@ allow = [
     "Zlib",
     "Unicode-3.0",
     "MPL-2.0",
+    # Boost: permissive, no attribution needed in binaries. clipboard-win and error-code, through arboard on Windows (adr/0019).
+    "BSL-1.0",
 ]
 confidence-threshold = 0.9
 # The allowlist is declared up front for dependencies that arrive in later tasks.
 unused-allowed-license = "allow"
-exceptions = [
-    # libgit2's license has a linking exception, so static linking is fine (adr/0011, adr/0018). Arrives with git2 in T027.
-    { crate = "libgit2-sys", allow = ["GPL-2.0 WITH GCC-exception-2.0"] },
-]
+# No exceptions. libgit2-sys declares `MIT OR Apache-2.0`, so cargo-deny never sees the vendored libgit2 C code's
+# "GPL-2.0 WITH GCC-exception-2.0". The linking exception allows distributing the static binary; the notice ships in
+# the third-party licenses (T064). See adr/0019.
+exceptions = []
 
 [licenses.private]
 ignore = false

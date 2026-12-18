@@ -1,5 +1,7 @@
 [workspace]
 members = ["crates/*"]
+# Throwaway spikes are standalone packages with their own lockfile, kept out of the product graph (T005).
+exclude = ["spikes"]
 resolver = "3"
 
 [workspace.package]
