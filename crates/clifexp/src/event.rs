@@ -2,14 +2,17 @@ use std::any::Any;
 use std::io;
 use std::num::NonZero;
 use std::panic::{self, AssertUnwindSafe};
+use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 
+use clifexp_platform::meta::Entry;
 use crossbeam_channel::{Receiver, RecvTimeoutError, Sender};
 use crossterm::event::{self as term_event, Event, KeyEvent};
 
+use crate::state::ReqId;
 use crate::terminal;
 
 pub const TICK_INTERVAL: Duration = Duration::from_millis(250);
@@ -42,11 +45,25 @@ pub enum AppEvent {
     Tick,
     QuitSignal,
     InputError(String),
-    WorkerError { message: String },
+    WorkerError {
+        message: String,
+    },
+    #[allow(dead_code)]
+    DirLoaded {
+        req: ReqId,
+        path: PathBuf,
+        result: Result<Vec<Entry>, String>,
+    },
+    #[allow(dead_code)]
+    ImageDecoded {
+        req: ReqId,
+        result: Result<(u32, u32), String>,
+    },
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Effect {
+    DecodeImage { req: ReqId, path: PathBuf },
     Quit,
 }
 
