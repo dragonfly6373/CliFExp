@@ -1,7 +1,7 @@
 # Spec: Product Scope & Requirement Catalog
 
 - **Status:** Living — derived from `input/BRD-v2.1.md` (canonical) and `input/wireframe.md`
-- **Last updated:** 2026-12-18 (rev 5: PO sign-off of A13, A16, A17, A18)
+- **Last updated:** 2026-12-21 (rev 6: Desktop GUI pivot per adr/0020 — `egui`/`eframe` primary desktop app + `clifexp-tui` companion binary)
 
 ## 0. Input Documents
 
@@ -16,16 +16,17 @@ interpretations (§3) of points the BRD and wireframe leave open.
 
 ## 1. Product Summary
 
-A single-binary, keyboard-only terminal file explorer written in Rust for Linux, macOS and
-Windows. Its main parts are:
+A fast, cross-platform native **Desktop File Explorer** written in pure Rust (`egui`/`eframe`) for Linux, macOS and
+Windows, with an integrated bottom CLI command bar and a companion terminal binary (`clifexp-tui`) sharing the same Rust core crates. Its main parts are:
 
-- An explorer with file metadata and Git badges.
-- A persistent bottom CLI that runs Linux-style commands through native Rust filesystem APIs. It never starts a shell.
-- A floating image modal with gallery navigation.
-- Document and data reader tabs.
+- A GUI File Explorer with metadata columns, Git badges, resizable preview pane, and full mouse + keyboard navigation.
+- A persistent bottom CLI bar that runs Linux-style commands through native Rust filesystem APIs (`VirtualFs`). It never starts a shell.
+- A floating GPU-rendered image modal with gallery navigation.
+- Rich document and data reader tabs (Markdown, HTML, PDF, syntax-highlighted code/text).
+- A companion TUI binary (`clifexp-tui`) for terminal/SSH environments.
 - From v2.5, the same explorer and CLI over SFTP and S3-compatible storage.
 
-Name: **`clifexp`** (binary, crate prefix, repo slug). License: **MIT OR Apache-2.0** (adr/0018).
+Name: **`clifexp`** (primary desktop binary, crate prefix, repo slug) and **`clifexp-tui`** (companion terminal binary). License: **MIT OR Apache-2.0** (adr/0018, adr/0020).
 
 ## 2. Requirement Catalog (BRD v2.1 IDs)
 
@@ -36,14 +37,14 @@ Name: **`clifexp`** (binary, crate prefix, repo slug). License: **MIT OR Apache-
 | FR-1.2a | Single pinned Explorer tab; no multiple Explorer workspaces | v1.0 | ui-layout-and-state.md §4 |
 | FR-1.2b | `:tabnew`/`:tab <file>` validation: bare → usage error; image → floating modal; unsupported type → error | v1.0 | ui-layout-and-state.md §4, command-language.md §5 |
 | FR-1.3 | Persistent bottom CLI, focus via `:` (command) and `/` (filter/search) | v1.0 | ui-layout-and-state.md §2, command-language.md |
-| FR-1.4 | Zero-mouse: every action reachable by key or CLI | v1.0 | ui-layout-and-state.md §6 (keymap) |
+| FR-1.4 | Keyboard-first + full mouse support in Desktop GUI: every action reachable by keyboard/CLI as well as mouse | v1.0 | ui-layout-and-state.md §6 (keymap), adr/0020 |
 | FR-2.1 | Linux command syntax → AST → native Rust FS ops: `cd pwd ls find grep du dd cp mv rm mkdir touch tar zip unzip`, UI commands, history and Tab completion | v1.0 | command-language.md |
 | FR-2.2 | Path separator / drive-letter normalization; dotfile ↔ `FILE_ATTRIBUTE_HIDDEN` | v1.0 | filesystem-platform.md §2–3 |
 | FR-2.3 | Multi-select (`Space`, `:mark <glob>`), `$SEL` / `$DIR`, `&&` and `;` chaining incl. UI commands (`cd`) | v1.5 | command-language.md §6–7 |
 | FR-2.4 | Fuzzy palette for commands/flags/paths/bookmarks; `:undo` / `:redo` for local `mv cp rename trash` | v1.5 | command-language.md §9, architecture.md §6 |
 | FR-2.5 | Trailing `&` → background task with status-bar progress | v2.0 | command-language.md §8, architecture.md §5 |
 | FR-3.1 | Floating centered image modal (`png jpg jpeg gif webp bmp`) | v1.0 | previews-and-renderers.md §2 |
-| FR-3.2 | Kitty / Sixel / iTerm2 detection; half-block fallback; ASCII fallback on legacy consoles | v1.0 | previews-and-renderers.md §2.2, adr/0014 |
+| FR-3.2 | Desktop GUI: native GPU texture rendering (`egui`); `clifexp-tui`: Kitty / Sixel / iTerm2 + half-block/ASCII fallback | v1.0 | previews-and-renderers.md §2.2, adr/0020, adr/0014 |
 | FR-3.3 | Gallery `n`/`→`/`:next`, `p`/`←`/`:prev`, `Esc`/`:close` | v1.0 | previews-and-renderers.md §2.3 |
 | FR-3.4 | Image info footer (resolution, color type, size, EXIF), zoom/pan (v1.5); `:diffimg` (v2.0) | v1.5 / v2.0 | previews-and-renderers.md §2.4 |
 | FR-3.5 | Archive peek modal (`zip`, `tar.gz`, `7z`) + `:extract` | v1.5 | previews-and-renderers.md §4 |
@@ -87,7 +88,7 @@ Name: **`clifexp`** (binary, crate prefix, repo slug). License: **MIT OR Apache-
 ## 4. Explicit Non-Goals
 
 - No spawning of `sh`, `cmd.exe` or PowerShell for the built-in commands. Pipes `|` and redirections `> <` are unsupported.
-- No mouse support (mouse capture stays disabled so the terminal's native text selection keeps working).
+- No WebView / Electron runtime (100% pure Rust `egui`/`eframe` for Desktop GUI; `clifexp-tui` keeps mouse capture disabled in terminal mode).
 - No multiple Explorer workspaces.
 - No remote filesystems before v2.5. In v2.5, only SFTP and S3-compatible storage: no FTP/FTPS, SMB or WebDAV. No undo of remote mutations.
 - No file editing (no built-in editor, hex editor or WYSIWYG), and no plugin system.

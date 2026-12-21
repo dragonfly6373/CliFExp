@@ -1,7 +1,7 @@
 # Spec: Application Architecture
 
 - **Status:** Living
-- **ADRs:** 0002 (workspace), 0003 (concurrency), 0004 (state/update), 0005 (command engine), 0009 (doc pipeline), 0015 + 0016 (VirtualFs, remote extension)
+- **ADRs:** 0002 (workspace), 0003 (concurrency), 0004 (state/update), 0005 (command engine), 0009 (doc pipeline), 0015 + 0016 (VirtualFs, remote extension), 0020 (Desktop GUI `egui`/`eframe` + `clifexp-tui`)
 
 ## 1. Workspace Layout
 
@@ -11,20 +11,24 @@ CliFExp/
 ├── rust-toolchain.toml
 ├── crates/
 │   ├── clifexp-platform/       # VirtualFs trait + LocalFs, path normalization, hidden attrs, metadata formatting, trash, clipboard shims
-│   ├── clifexp-engine/         # lexer, parser, AST, expansion, builtins, FsOp journal. No terminal deps.
-│   ├── clifexp-render/         # format → StyledDoc converters (md, html, pdf, code, text; later csv/json)
-│   └── clifexp/                # binary: terminal lifecycle, AppState, update loop, widgets, image modal
+│   ├── clifexp-engine/         # lexer, parser, AST, expansion, builtins, FsOp journal. UI-agnostic.
+│   ├── clifexp-render/         # file classification + format → StyledDoc converters (md, html, pdf, code, text). UI-agnostic.
+│   ├── clifexp-core/           # shared UI-agnostic AppState, TabSet, ExplorerState, CliState, pure update(), WorkerPool, Effect handlers
+│   ├── clifexp/                # primary Desktop GUI binary (eframe/egui): window shell, Explorer table, preview pane, CLI bar, GPU image modal, DocViewer
+│   └── clifexp-tui/            # companion TUI binary (ratatui/crossterm): terminal lifecycle, TUI widgets
 └── tests/fixtures/             # sample trees, docs, images (small, committed; see its README.md)
 # Benches live in the crate that owns the code (crates/<crate>/benches/, e.g. clifexp-platform/benches/smoke.rs),
 # because the root is a virtual workspace (T004).
 ```
 
 Dependency direction (strict, enforced by review):
-`clifexp` → `clifexp-engine`, `clifexp-render` → `clifexp-platform`. `clifexp-engine` and `clifexp-render` must not
-depend on `ratatui` or `crossterm`. `clifexp-render` may depend on `ratatui::text` types only through a thin
-`StyledDoc` model that it owns (see §7).
+`clifexp` (desktop) and `clifexp-tui` → `clifexp-core`, `clifexp-engine`, `clifexp-render` → `clifexp-platform`.
+`clifexp-platform`, `clifexp-engine`, `clifexp-render`, and `clifexp-core` must not depend on `eframe`, `egui`, `ratatui`, or `crossterm`.
 
 ## 2. Runtime Topology
+
+- **Desktop GUI (`clifexp`, `eframe`/`egui`):** `eframe::App::update()` runs on the main GUI thread, owns `AppState` and GPU textures (`egui::TextureHandle`), drains `AppEvent`s from the `crossbeam_channel::Receiver`, runs pure `update(&mut state, ev) -> Vec<Effect>`, submits `Effect`s to the `std::thread` `WorkerPool`, and renders the frame. Workers call `egui::Context::request_repaint()` when posting an `AppEvent` so idle CPU stays near zero.
+- **Companion TUI (`clifexp-tui`, `ratatui`/`crossterm`):** Uses the same `AppEvent` channel and `WorkerPool`, plus a detached `crossterm` input thread and 250 ms tick thread.
 
 ```
  ┌──────────────┐   AppEvent   ┌────────────────────────────┐   Effect    ┌─────────────────┐
@@ -83,7 +87,7 @@ pub enum Effect {
 without a terminal. Stale async results are dropped by comparing `ReqId` with the latest request id stored
 in the relevant sub-state. This is what keeps fast typing and navigation race-free.
 
-## 4. Terminal Lifecycle (NFR-3)
+## 4. Terminal Lifecycle (`clifexp-tui` only, NFR-3)
 
 1. `TerminalGuard::enter()` does: enable raw mode, enter the alternate screen, enable bracketed paste,
    hide the cursor, and push keyboard enhancement flags when supported (needed to tell `Ctrl+Tab` apart on Kitty/WezTerm).
@@ -144,7 +148,7 @@ pub struct SSpan { pub text: String, pub style: SStyle }   // fg/bg (16+rgb), bo
 pub struct OutlineItem { pub level: u8, pub title: String, pub line: usize }
 ```
 
-Renderers produce a `StyledDoc` for a given wrap width. The viewer maps it to `ratatui::text::Line`.
+Renderers produce a `StyledDoc` for a given wrap width. The desktop `DocViewer` maps it to `egui::text::LayoutJob`, and `clifexp-tui` maps it to `ratatui::text::Line`.
 A resize re-renders in a worker, and the scroll position is kept by mapping to the nearest source-anchor line.
 
 ## 8. Filesystem Access via `VirtualFs` (adr/0015)
