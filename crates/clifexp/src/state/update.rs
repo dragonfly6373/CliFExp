@@ -1,6 +1,7 @@
 use std::path::Path;
 
 use clifexp_platform::listing::is_dir_like;
+use clifexp_platform::meta::{Entry, EntryKind};
 use clifexp_platform::path::normalize_user_path;
 use clifexp_platform::vfs::VPath;
 use crossterm::event::{KeyCode, KeyEvent, KeyEventKind, KeyModifiers};
@@ -10,7 +11,8 @@ use crate::state::keymap::{
     Action, KeyContext, PENDING_KEY_TIMEOUT, PendingKey, is_chord_prefix, lookup_chord, lookup_key,
 };
 use crate::state::types::{
-    AppState, CliMode, ConfirmAction, ConfirmState, Focus, MessageLevel, Overlay, TabKind,
+    AppState, CliMode, ConfirmAction, ConfirmState, ExplorerState, Focus, MessageLevel, Overlay,
+    TabKind,
 };
 
 /// Pure state transition function: consumes an `AppEvent`, mutates `AppState`, and returns `Effect`s.
@@ -19,6 +21,8 @@ pub fn update(state: &mut AppState, event: AppEvent) -> Vec<Effect> {
         AppEvent::Key(key) => handle_key(state, key),
         AppEvent::Resize(width, height) => {
             state.viewport_size = (width, height);
+            let rows = ExplorerState::visible_rows(state.viewport_size);
+            state.explorer.ensure_cursor_visible(rows);
             state.dirty = true;
             Vec::new()
         }
@@ -26,7 +30,7 @@ pub fn update(state: &mut AppState, event: AppEvent) -> Vec<Effect> {
             if let Focus::Cli(mode) = state.focus {
                 state.cli.paste(&text);
                 if mode == CliMode::Filter {
-                    state.explorer.filter.clone_from(&state.cli.buffer);
+                    state.explorer.set_filter(&state.cli.buffer);
                 }
                 state.dirty = true;
             }
@@ -51,6 +55,7 @@ pub fn update(state: &mut AppState, event: AppEvent) -> Vec<Effect> {
             Vec::new()
         }
         AppEvent::DirLoaded { req, path, result } => {
+            let visible_rows = ExplorerState::visible_rows(state.viewport_size);
             let applied = state.explorer.dir_req.accept(req, result, |res| match res {
                 Ok(entries) => {
                     let same_dir = state.explorer.cwd == path;
@@ -58,6 +63,7 @@ pub fn update(state: &mut AppState, event: AppEvent) -> Vec<Effect> {
                     let prev_cursor = state.explorer.cursor;
                     state.explorer.cwd = path;
                     state.explorer.entries = entries;
+                    state.explorer.entries_gen = state.explorer.entries_gen.wrapping_add(1);
                     if let Some(name) = target_name
                         && let Some(idx) = state.explorer.entries.iter().position(|e| e.name == name)
                     {
@@ -67,11 +73,9 @@ pub fn update(state: &mut AppState, event: AppEvent) -> Vec<Effect> {
                     } else {
                         state.explorer.cursor = 0;
                     }
-                    state.explorer.scroll = if same_dir {
-                        state.explorer.scroll.min(state.explorer.cursor)
-                    } else {
-                        0
-                    };
+                    if !same_dir {
+                        state.explorer.scroll = 0;
+                    }
                 }
                 Err(err) => {
                     state.explorer.pending_select = None;
@@ -79,6 +83,7 @@ pub fn update(state: &mut AppState, event: AppEvent) -> Vec<Effect> {
                 }
             });
             if applied {
+                state.explorer.ensure_cursor_visible(visible_rows);
                 state.dirty = true;
             }
             Vec::new()
@@ -243,7 +248,7 @@ fn handle_cli_key(state: &mut AppState, mode: CliMode, key: KeyEvent) -> Vec<Eff
             _ => false,
         };
         if edited && mode == CliMode::Filter {
-            state.explorer.filter.clone_from(&state.cli.buffer);
+            state.explorer.set_filter(&state.cli.buffer);
         }
         if moved {
             state.dirty = true;
@@ -256,7 +261,7 @@ fn handle_cli_key(state: &mut AppState, mode: CliMode, key: KeyEvent) -> Vec<Eff
             state.focus = Focus::Viewport;
             state.cli.clear();
             if mode == CliMode::Filter {
-                state.explorer.filter.clear();
+                state.explorer.clear_filter();
             }
             state.dirty = true;
             Vec::new()
@@ -322,7 +327,7 @@ fn handle_cli_key(state: &mut AppState, mode: CliMode, key: KeyEvent) -> Vec<Eff
         KeyCode::Backspace => {
             if state.cli.backspace() {
                 if mode == CliMode::Filter {
-                    state.explorer.filter.clone_from(&state.cli.buffer);
+                    state.explorer.set_filter(&state.cli.buffer);
                 }
                 state.dirty = true;
             }
@@ -331,7 +336,7 @@ fn handle_cli_key(state: &mut AppState, mode: CliMode, key: KeyEvent) -> Vec<Eff
         KeyCode::Delete => {
             if state.cli.delete() {
                 if mode == CliMode::Filter {
-                    state.explorer.filter.clone_from(&state.cli.buffer);
+                    state.explorer.set_filter(&state.cli.buffer);
                 }
                 state.dirty = true;
             }
@@ -340,7 +345,7 @@ fn handle_cli_key(state: &mut AppState, mode: CliMode, key: KeyEvent) -> Vec<Eff
         KeyCode::Char(ch) if no_ctrl_alt(key.modifiers) => {
             state.cli.push_char(ch);
             if mode == CliMode::Filter {
-                state.explorer.filter.clone_from(&state.cli.buffer);
+                state.explorer.set_filter(&state.cli.buffer);
             }
             state.dirty = true;
             Vec::new()
@@ -512,20 +517,68 @@ fn dispatch_action(state: &mut AppState, action: Action) -> Vec<Effect> {
             }
             Vec::new()
         }
+        Action::CursorDown => {
+            let rows = ExplorerState::visible_rows(state.viewport_size);
+            if state.explorer.move_cursor_down(1, rows) {
+                state.dirty = true;
+            }
+            Vec::new()
+        }
+        Action::CursorUp => {
+            let rows = ExplorerState::visible_rows(state.viewport_size);
+            if state.explorer.move_cursor_up(1, rows) {
+                state.dirty = true;
+            }
+            Vec::new()
+        }
         Action::CursorFirst => {
-            if state.explorer.cursor != 0 || state.explorer.scroll != 0 {
-                state.explorer.cursor = 0;
-                state.explorer.scroll = 0;
+            if state.explorer.move_cursor_first() {
                 state.dirty = true;
             }
             Vec::new()
         }
         Action::CursorLast => {
-            if let Some(last) = state.explorer.entries.len().checked_sub(1)
-                && state.explorer.cursor != last
-            {
-                state.explorer.cursor = last;
+            let rows = ExplorerState::visible_rows(state.viewport_size);
+            if state.explorer.move_cursor_last(rows) {
                 state.dirty = true;
+            }
+            Vec::new()
+        }
+        Action::HalfPageDown => {
+            if state.tabs.is_explorer_active() {
+                let rows = ExplorerState::visible_rows(state.viewport_size);
+                let step = (rows / 2).max(1);
+                if state.explorer.move_cursor_down(step, rows) {
+                    state.dirty = true;
+                }
+            }
+            Vec::new()
+        }
+        Action::HalfPageUp => {
+            if state.tabs.is_explorer_active() {
+                let rows = ExplorerState::visible_rows(state.viewport_size);
+                let step = (rows / 2).max(1);
+                if state.explorer.move_cursor_up(step, rows) {
+                    state.dirty = true;
+                }
+            }
+            Vec::new()
+        }
+        Action::PageDown => {
+            if state.tabs.is_explorer_active() {
+                let rows = ExplorerState::visible_rows(state.viewport_size);
+                if state.explorer.move_cursor_down(rows, rows) {
+                    state.dirty = true;
+                }
+            }
+            Vec::new()
+        }
+        Action::PageUp => {
+            if state.tabs.is_explorer_active() {
+                let rows = ExplorerState::visible_rows(state.viewport_size);
+                if state.explorer.move_cursor_up(rows, rows) {
+                    state.dirty = true;
+                }
             }
             Vec::new()
         }
@@ -589,17 +642,17 @@ fn dispatch_action(state: &mut AppState, action: Action) -> Vec<Effect> {
             Vec::new()
         }
         Action::OpenSelected => {
-            let Some(entry) = state.explorer.selected_entry() else {
+            let Some(entry) = state.explorer.selected_entry().cloned() else {
                 return Vec::new();
             };
             if is_dir_like(entry.kind) {
                 let target = VPath {
                     backend: state.explorer.cwd.backend.clone(),
-                    path: entry.path.clone(),
+                    path: entry.path,
                 };
                 return vec![state.explorer.request_load(target, None)];
             }
-            Vec::new()
+            open_dispatch_stub(state, &entry)
         }
         Action::ParentDir => {
             let Some(parent) = state.explorer.cwd.path.parent() else {
@@ -631,18 +684,24 @@ fn dispatch_action(state: &mut AppState, action: Action) -> Vec<Effect> {
             };
             vec![state.explorer.request_load(VPath::local(home), None)]
         }
-        Action::CursorDown
-        | Action::CursorUp
-        | Action::HalfPageDown
-        | Action::HalfPageUp
-        | Action::PageDown
-        | Action::PageUp
-        | Action::ScrollBottom
+        Action::ScrollBottom
         | Action::SearchNext
         | Action::SearchPrev
         | Action::NextPage
         | Action::PrevPage => Vec::new(),
     }
+}
+
+fn open_dispatch_stub(state: &mut AppState, entry: &Entry) -> Vec<Effect> {
+    if let Some(err) = &entry.error {
+        state.status.set_error(format!("{}: {err}", entry.name));
+    } else if matches!(entry.kind, EntryKind::Link { broken: true, .. }) {
+        state.status.set_error(format!("broken symlink: {}", entry.name));
+    } else {
+        state.set_info(format!("cannot open: {}", entry.name));
+    }
+    state.dirty = true;
+    Vec::new()
 }
 
 fn cycle_image(state: &mut AppState, forward: bool) -> Vec<Effect> {
@@ -1945,6 +2004,202 @@ mod tests {
         let msg = state.status.message.as_ref().expect("error status");
         assert_eq!(msg.level, MessageLevel::Error);
         assert!(msg.text.contains("Permission denied"));
+    }
+
+    #[test]
+    fn explorer_navigation_keys_clamping_and_scroll_follow() {
+        let mut state = new_state();
+        state.viewport_size = (100, 14); // visible rows = 14 - 4 = 10
+        state.explorer.entries = (0..30)
+            .map(|i| dummy_entry(&format!("file_{i:02}.txt")))
+            .collect();
+
+        // j / Down move down and scroll follows after row 9
+        for _ in 0..12 {
+            let _ = update(&mut state, key(KeyCode::Char('j')));
+        }
+        assert_eq!(state.explorer.cursor, 12);
+        assert_eq!(state.explorer.scroll, 3);
+
+        let _ = update(&mut state, key(KeyCode::Down));
+        assert_eq!(state.explorer.cursor, 13);
+        assert_eq!(state.explorer.scroll, 4);
+
+        // k / Up move up and scroll follows when cursor passes scroll top
+        for _ in 0..10 {
+            let _ = update(&mut state, key(KeyCode::Char('k')));
+        }
+        assert_eq!(state.explorer.cursor, 3);
+        assert_eq!(state.explorer.scroll, 3);
+
+        let _ = update(&mut state, key(KeyCode::Up));
+        assert_eq!(state.explorer.cursor, 2);
+        assert_eq!(state.explorer.scroll, 2);
+
+        // Clamp at top
+        for _ in 0..5 {
+            let _ = update(&mut state, key(KeyCode::Char('k')));
+        }
+        assert_eq!(state.explorer.cursor, 0);
+        assert_eq!(state.explorer.scroll, 0);
+        state.dirty = false;
+        let _ = update(&mut state, key(KeyCode::Char('k')));
+        assert!(!state.dirty);
+
+        // Ctrl+D / Ctrl+U half-page (step = 5)
+        let _ = update(&mut state, key_mod(KeyCode::Char('d'), KeyModifiers::CONTROL));
+        assert_eq!(state.explorer.cursor, 5);
+        assert_eq!(state.explorer.scroll, 0);
+        let _ = update(&mut state, key_mod(KeyCode::Char('d'), KeyModifiers::CONTROL));
+        assert_eq!(state.explorer.cursor, 10);
+        assert_eq!(state.explorer.scroll, 1);
+        let _ = update(&mut state, key_mod(KeyCode::Char('u'), KeyModifiers::CONTROL));
+        assert_eq!(state.explorer.cursor, 5);
+        assert_eq!(state.explorer.scroll, 1);
+
+        // PgDn / PgUp full-page (step = 10)
+        let _ = update(&mut state, key(KeyCode::PageDown));
+        assert_eq!(state.explorer.cursor, 15);
+        assert_eq!(state.explorer.scroll, 6);
+        let _ = update(&mut state, key(KeyCode::PageDown));
+        assert_eq!(state.explorer.cursor, 25);
+        assert_eq!(state.explorer.scroll, 16);
+        let _ = update(&mut state, key(KeyCode::PageDown));
+        assert_eq!(state.explorer.cursor, 29);
+        assert_eq!(state.explorer.scroll, 20);
+        let _ = update(&mut state, key(KeyCode::PageUp));
+        assert_eq!(state.explorer.cursor, 19);
+        assert_eq!(state.explorer.scroll, 19);
+
+        // gg / Home -> first, G / End -> last with scroll-follow
+        let _ = update(&mut state, key(KeyCode::Char('g')));
+        let _ = update(&mut state, key(KeyCode::Char('g')));
+        assert_eq!(state.explorer.cursor, 0);
+        assert_eq!(state.explorer.scroll, 0);
+
+        let _ = update(&mut state, key(KeyCode::Char('G')));
+        assert_eq!(state.explorer.cursor, 29);
+        assert_eq!(state.explorer.scroll, 20);
+
+        let _ = update(&mut state, key(KeyCode::Home));
+        assert_eq!(state.explorer.cursor, 0);
+        assert_eq!(state.explorer.scroll, 0);
+
+        let _ = update(&mut state, key(KeyCode::End));
+        assert_eq!(state.explorer.cursor, 29);
+        assert_eq!(state.explorer.scroll, 20);
+    }
+
+    #[test]
+    fn explorer_navigation_on_empty_dir_is_safe_noop() {
+        let mut state = new_state();
+        state.viewport_size = (80, 20);
+        state.dirty = false;
+        for ev in [
+            key(KeyCode::Char('j')),
+            key(KeyCode::Char('k')),
+            key(KeyCode::Char('G')),
+            key(KeyCode::Home),
+            key(KeyCode::End),
+            key(KeyCode::PageDown),
+            key(KeyCode::PageUp),
+            key_mod(KeyCode::Char('d'), KeyModifiers::CONTROL),
+            key_mod(KeyCode::Char('u'), KeyModifiers::CONTROL),
+            key(KeyCode::Enter),
+        ] {
+            let effects = update(&mut state, ev);
+            assert!(effects.is_empty());
+        }
+        assert_eq!(state.explorer.cursor, 0);
+        assert_eq!(state.explorer.scroll, 0);
+        assert!(!state.dirty);
+    }
+
+    #[test]
+    fn explorer_open_file_calls_dispatch_stub() {
+        let mut state = new_state();
+        let mut broken = dummy_entry("bad_link");
+        broken.kind = EntryKind::Link {
+            target_is_dir: false,
+            broken: true,
+        };
+        let mut err_entry = dummy_entry("unreadable");
+        err_entry.error = Some("Permission denied".to_owned());
+
+        state.explorer.entries = vec![dummy_entry("notes.txt"), broken, err_entry];
+
+        state.dirty = false;
+        let effects = update(&mut state, key(KeyCode::Enter));
+        assert!(effects.is_empty());
+        assert!(state.dirty);
+        let msg = state.status.message.as_ref().expect("info status");
+        assert_eq!(msg.level, MessageLevel::Info);
+        assert!(msg.text.contains("notes.txt"));
+
+        state.explorer.cursor = 1;
+        let effects = update(&mut state, key(KeyCode::Char('l')));
+        assert!(effects.is_empty());
+        let msg = state.status.message.as_ref().expect("broken link error");
+        assert_eq!(msg.level, MessageLevel::Error);
+        assert!(msg.text.contains("bad_link"));
+
+        state.explorer.cursor = 2;
+        let effects = update(&mut state, key(KeyCode::Right));
+        assert!(effects.is_empty());
+        let msg = state.status.message.as_ref().expect("entry error");
+        assert_eq!(msg.level, MessageLevel::Error);
+        assert!(msg.text.contains("Permission denied"));
+    }
+
+    #[test]
+    fn explorer_navigation_shortcuts_home_hidden_reload_and_parent_scroll() {
+        let mut state = new_state();
+        state.viewport_size = (100, 14); // visible rows = 10
+        state.config.home_dir = Some(PathBuf::from("/home/alice"));
+        state.explorer.cwd = VPath::local("/work/sub_25");
+
+        // ~ goes home
+        let effects = update(&mut state, key(KeyCode::Char('~')));
+        assert!(matches!(
+            effects.as_slice(),
+            [Effect::LoadDir { path, .. }] if path.path == Path::new("/home/alice")
+        ));
+
+        // . toggles hidden and reloads
+        assert!(!state.explorer.show_hidden);
+        let effects = update(&mut state, key(KeyCode::Char('.')));
+        assert!(state.explorer.show_hidden);
+        assert!(matches!(
+            effects.as_slice(),
+            [Effect::LoadDir { opts, .. }] if opts.show_hidden
+        ));
+
+        // F5 reloads
+        let effects = update(&mut state, key(KeyCode::F(5)));
+        assert!(matches!(effects.as_slice(), [Effect::LoadDir { .. }]));
+
+        // h navigates to parent and scrolls to restored child when off-screen
+        let effects = update(&mut state, key(KeyCode::Char('h')));
+        let req = match effects.as_slice() {
+            [Effect::LoadDir { req, path, .. }] => {
+                assert_eq!(path.path, PathBuf::from("/work"));
+                *req
+            }
+            other => panic!("expected LoadDir, got {other:?}"),
+        };
+        let parent_entries: Vec<Entry> = (0..30)
+            .map(|i| dummy_dir_entry(&format!("sub_{i:02}"), &format!("/work/sub_{i:02}")))
+            .collect();
+        let _ = update(
+            &mut state,
+            AppEvent::DirLoaded {
+                req,
+                path: VPath::local("/work"),
+                result: Ok(parent_entries),
+            },
+        );
+        assert_eq!(state.explorer.cursor, 25);
+        assert_eq!(state.explorer.scroll, 16);
     }
 
     #[test]

@@ -1,4 +1,5 @@
 pub mod cli;
+pub mod explorer;
 pub mod layout;
 pub mod status;
 pub mod tabbar;
@@ -58,6 +59,14 @@ pub struct Theme {
     pub cli_text: Style,
     pub cli_hint: Style,
     pub too_small: Style,
+    pub explorer_header: Style,
+    pub explorer_selected: Style,
+    pub explorer_dir: Style,
+    pub explorer_file: Style,
+    pub explorer_symlink: Style,
+    pub explorer_broken: Style,
+    pub explorer_error: Style,
+    pub explorer_dim: Style,
     pub symbols: Symbols,
     pub ascii: bool,
 }
@@ -85,6 +94,14 @@ impl Theme {
                 cli_text: Style::default(),
                 cli_hint: Style::default(),
                 too_small: Style::default().add_modifier(Modifier::BOLD),
+                explorer_header: Style::default().add_modifier(Modifier::BOLD | Modifier::UNDERLINED),
+                explorer_selected: Style::default().add_modifier(Modifier::REVERSED),
+                explorer_dir: Style::default().add_modifier(Modifier::BOLD),
+                explorer_file: Style::default(),
+                explorer_symlink: Style::default().add_modifier(Modifier::DIM),
+                explorer_broken: Style::default().add_modifier(Modifier::UNDERLINED),
+                explorer_error: Style::default().add_modifier(Modifier::BOLD | Modifier::UNDERLINED),
+                explorer_dim: Style::default().add_modifier(Modifier::DIM),
                 symbols,
                 ascii: config.ascii,
             }
@@ -117,6 +134,14 @@ impl Theme {
                 cli_text: Style::default(),
                 cli_hint: Style::default().fg(Color::DarkGray),
                 too_small: Style::default().fg(Color::Yellow).add_modifier(Modifier::BOLD),
+                explorer_header: Style::default().fg(Color::DarkGray).add_modifier(Modifier::BOLD),
+                explorer_selected: Style::default().add_modifier(Modifier::REVERSED),
+                explorer_dir: Style::default().fg(Color::Blue).add_modifier(Modifier::BOLD),
+                explorer_file: Style::default(),
+                explorer_symlink: Style::default().add_modifier(Modifier::DIM),
+                explorer_broken: Style::default().fg(Color::Red),
+                explorer_error: Style::default().fg(Color::Red).add_modifier(Modifier::BOLD),
+                explorer_dim: Style::default().fg(Color::DarkGray),
                 symbols,
                 ascii: config.ascii,
             }
@@ -143,8 +168,10 @@ pub fn draw(state: &AppState, frame: &mut Frame<'_>) {
     }
     let areas = layout::split(area);
     tabbar::render(state, frame, areas.tabbar, &theme);
-    if let TabKind::Output(out) = &state.tabs.active_tab().kind {
-        render_output_viewport(out, frame, areas.viewport);
+    match &state.tabs.active_tab().kind {
+        TabKind::Explorer => explorer::render(state, frame, areas.viewport, &theme),
+        TabKind::Output(out) => render_output_viewport(out, frame, areas.viewport),
+        TabKind::Document(_) => {}
     }
     status::render(state, frame, areas.status, &theme);
     cli::render(state, frame, areas.cli, &theme);

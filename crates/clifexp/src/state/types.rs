@@ -1,3 +1,5 @@
+use std::cell::RefCell;
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -452,6 +454,7 @@ impl TabSet {
     }
 
     /// Selects the next tab, wrapping from the last tab to Explorer.
+    #[allow(clippy::should_implement_trait)]
     pub fn next(&mut self) -> bool {
         if self.tabs.len() <= 1 {
             return false;
@@ -502,8 +505,82 @@ impl TabSet {
     }
 }
 
-/// Explorer viewport state.
+/// Default visible row count when terminal height is not yet known.
+pub const DEFAULT_VISIBLE_ROWS: usize = 20;
+
+/// Rows occupied by tab bar, explorer header, status line, and CLI line.
+pub const EXPLORER_CHROME_ROWS: u16 = 4;
+
+/// Cache key invalidating formatted explorer rows when layout or listing changes.
 #[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RowCacheKey {
+    /// Viewport width in cells.
+    pub width: u16,
+    /// Active sort column.
+    pub sort: SortBy,
+    /// Whether sort order is reversed.
+    pub sort_reverse: bool,
+    /// Whether directories are sorted before files.
+    pub dirs_first: bool,
+    /// Filter generation counter.
+    pub filter_gen: u64,
+    /// Entries generation counter.
+    pub entries_gen: u64,
+    /// Entry count snapshot.
+    pub entries_len: usize,
+    /// Configured date format string.
+    pub date_format: String,
+    /// Whether ASCII-only glyphs are active.
+    pub ascii: bool,
+    /// Whether colors are disabled.
+    pub no_color: bool,
+}
+
+/// Pre-formatted text cells for a single explorer row.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CachedRow {
+    /// Git status badge cell.
+    pub badge: String,
+    /// Display name cell (including symlink target or error tag).
+    pub name: String,
+    /// Right-aligned human-readable size cell.
+    pub size: String,
+    /// Formatted modification time cell.
+    pub mtime: String,
+    /// Formatted permissions cell.
+    pub perms: String,
+}
+
+/// Sparse cache of formatted explorer rows for the current render key.
+#[derive(Debug, Clone)]
+pub struct RowFormatCache {
+    /// Active key for cached rows.
+    pub key: RowCacheKey,
+    /// Cached rows keyed by entry index.
+    pub rows: HashMap<usize, CachedRow>,
+}
+
+impl RowFormatCache {
+    /// Creates an empty cache for `key`.
+    #[must_use]
+    pub fn new(key: RowCacheKey) -> Self {
+        Self {
+            key,
+            rows: HashMap::new(),
+        }
+    }
+
+    /// Clears cached rows if `key` differs from the current cache key.
+    pub fn ensure_key(&mut self, key: &RowCacheKey) {
+        if &self.key != key {
+            self.key = key.clone();
+            self.rows.clear();
+        }
+    }
+}
+
+/// Explorer viewport state.
+#[derive(Debug)]
 pub struct ExplorerState {
     /// Current working directory.
     pub cwd: VPath,
@@ -515,6 +592,10 @@ pub struct ExplorerState {
     pub scroll: usize,
     /// Active live filter query.
     pub filter: String,
+    /// Generation counter incremented when the filter changes.
+    pub filter_gen: u64,
+    /// Generation counter incremented when entries are replaced.
+    pub entries_gen: u64,
     /// Whether hidden entries are shown.
     pub show_hidden: bool,
     /// Active sort key.
@@ -527,7 +608,50 @@ pub struct ExplorerState {
     pub pending_select: Option<String>,
     /// Request tracker for directory loads.
     pub dir_req: ReqSlot,
+    /// Lazily populated formatted row cache.
+    pub row_cache: RefCell<Option<RowFormatCache>>,
 }
+
+impl Clone for ExplorerState {
+    fn clone(&self) -> Self {
+        Self {
+            cwd: self.cwd.clone(),
+            entries: self.entries.clone(),
+            cursor: self.cursor,
+            scroll: self.scroll,
+            filter: self.filter.clone(),
+            filter_gen: self.filter_gen,
+            entries_gen: self.entries_gen,
+            show_hidden: self.show_hidden,
+            sort: self.sort,
+            sort_reverse: self.sort_reverse,
+            dirs_first: self.dirs_first,
+            pending_select: self.pending_select.clone(),
+            dir_req: self.dir_req,
+            row_cache: RefCell::new(None),
+        }
+    }
+}
+
+impl PartialEq for ExplorerState {
+    fn eq(&self, other: &Self) -> bool {
+        self.cwd == other.cwd
+            && self.entries == other.entries
+            && self.cursor == other.cursor
+            && self.scroll == other.scroll
+            && self.filter == other.filter
+            && self.filter_gen == other.filter_gen
+            && self.entries_gen == other.entries_gen
+            && self.show_hidden == other.show_hidden
+            && self.sort == other.sort
+            && self.sort_reverse == other.sort_reverse
+            && self.dirs_first == other.dirs_first
+            && self.pending_select == other.pending_select
+            && self.dir_req == other.dir_req
+    }
+}
+
+impl Eq for ExplorerState {}
 
 impl ExplorerState {
     /// Creates an empty explorer state rooted at `cwd`.
@@ -539,12 +663,109 @@ impl ExplorerState {
             cursor: 0,
             scroll: 0,
             filter: String::new(),
+            filter_gen: 0,
+            entries_gen: 0,
             show_hidden: false,
             sort: SortBy::Name,
             sort_reverse: false,
             dirs_first: true,
             pending_select: None,
             dir_req: ReqSlot::new(),
+            row_cache: RefCell::new(None),
+        }
+    }
+
+    /// Computes the number of visible data rows for a terminal size.
+    #[must_use]
+    pub fn visible_rows(viewport_size: (u16, u16)) -> usize {
+        if viewport_size.1 == 0 {
+            DEFAULT_VISIBLE_ROWS
+        } else {
+            usize::from(viewport_size.1.saturating_sub(EXPLORER_CHROME_ROWS)).max(1)
+        }
+    }
+
+    /// Clamps cursor and scroll offset so the cursor stays within the visible window.
+    pub fn ensure_cursor_visible(&mut self, visible_rows: usize) {
+        if self.entries.is_empty() {
+            self.cursor = 0;
+            self.scroll = 0;
+            return;
+        }
+        let last = self.entries.len() - 1;
+        if self.cursor > last {
+            self.cursor = last;
+        }
+        let page = visible_rows.max(1);
+        if self.cursor < self.scroll {
+            self.scroll = self.cursor;
+        } else if self.cursor >= self.scroll + page {
+            self.scroll = self.cursor + 1 - page;
+        }
+        let max_scroll = self.entries.len().saturating_sub(page);
+        if self.scroll > max_scroll {
+            self.scroll = max_scroll;
+        }
+    }
+
+    /// Moves the cursor down by `steps` rows with clamping and scroll-follow.
+    pub fn move_cursor_down(&mut self, steps: usize, visible_rows: usize) -> bool {
+        if self.entries.is_empty() {
+            return false;
+        }
+        let prev = (self.cursor, self.scroll);
+        let last = self.entries.len() - 1;
+        self.cursor = self.cursor.saturating_add(steps).min(last);
+        self.ensure_cursor_visible(visible_rows);
+        (self.cursor, self.scroll) != prev
+    }
+
+    /// Moves the cursor up by `steps` rows with clamping and scroll-follow.
+    pub fn move_cursor_up(&mut self, steps: usize, visible_rows: usize) -> bool {
+        if self.entries.is_empty() {
+            return false;
+        }
+        let prev = (self.cursor, self.scroll);
+        self.cursor = self.cursor.saturating_sub(steps);
+        self.ensure_cursor_visible(visible_rows);
+        (self.cursor, self.scroll) != prev
+    }
+
+    /// Moves the cursor to the first entry.
+    pub fn move_cursor_first(&mut self) -> bool {
+        if self.cursor == 0 && self.scroll == 0 {
+            return false;
+        }
+        self.cursor = 0;
+        self.scroll = 0;
+        true
+    }
+
+    /// Moves the cursor to the last entry with scroll-follow.
+    pub fn move_cursor_last(&mut self, visible_rows: usize) -> bool {
+        let Some(last) = self.entries.len().checked_sub(1) else {
+            return false;
+        };
+        let prev = (self.cursor, self.scroll);
+        self.cursor = last;
+        self.ensure_cursor_visible(visible_rows);
+        (self.cursor, self.scroll) != prev
+    }
+
+    /// Updates the filter text and bumps `filter_gen` when it changes.
+    pub fn set_filter(&mut self, value: &str) {
+        if self.filter != value {
+            self.filter.clear();
+            self.filter.push_str(value);
+            self.filter_gen = self.filter_gen.wrapping_add(1);
+        }
+    }
+
+    /// Clears the filter text and bumps `filter_gen` if it was non-empty.
+    pub fn clear_filter(&mut self) {
+        if !self.filter.is_empty() {
+            self.filter.clear();
+            self.filter_gen = self.filter_gen.wrapping_add(1);
         }
     }
 

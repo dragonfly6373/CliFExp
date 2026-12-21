@@ -1,0 +1,51 @@
+---
+source: crates/clifexp/src/ui/tests.rs
+expression: "render_snapshot(&state, 120, 20)"
+---
+┌────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────┐
+│[1: Explorer ~/projects/clifexp]                                                                                        │
+│  Name                                                                                  Size Modified         Perms     │
+│  crates/                                                                                  - 2023-11-14 22:13 drwxr-xr-x│
+│  Cargo.toml                                                                            2.5K 2023-11-14 22:13 -rw-r--r--│
+│  README.md                                                                              15K 2023-11-14 22:13 -rw-r--r--│
+│                                                                                                                        │
+│                                                                                                                        │
+│                                                                                                                        │
+│                                                                                                                        │
+│                                                                                                                        │
+│                                                                                                                        │
+│                                                                                                                        │
+│                                                                                                                        │
+│                                                                                                                        │
+│                                                                                                                        │
+│                                                                                                                        │
+│                                                                                                                        │
+│                                                                                                                        │
+│~/projects/clifexp │ 3 items                                                                                            │
+│Press : for commands, / to filter                                                                                       │
+└────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────┘
+styles:
+  row 0 [0..32]: fg=Cyan bg=DarkGray mod=BOLD|REVERSED
+  row 0 [32..120]: fg=White bg=DarkGray
+  row 1 [0..120]: fg=DarkGray mod=BOLD
+  row 2 [0..120]: fg=Blue mod=BOLD
+  row 3 [0..120]: mod=REVERSED
+  row 4 [0..120]: default
+  row 5 [0..120]: default
+  row 6 [0..120]: default
+  row 7 [0..120]: default
+  row 8 [0..120]: default
+  row 9 [0..120]: default
+  row 10 [0..120]: default
+  row 11 [0..120]: default
+  row 12 [0..120]: default
+  row 13 [0..120]: default
+  row 14 [0..120]: default
+  row 15 [0..120]: default
+  row 16 [0..120]: default
+  row 17 [0..120]: default
+  row 18 [0..18]: fg=White bg=DarkGray
+  row 18 [18..21]: fg=Gray bg=DarkGray
+  row 18 [21..120]: fg=White bg=DarkGray
+  row 19 [0..33]: fg=DarkGray
+  row 19 [33..120]: default

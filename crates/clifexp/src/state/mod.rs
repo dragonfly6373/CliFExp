@@ -20,8 +20,9 @@ pub use keymap::{
 };
 pub use req::{ReqId, ReqSlot};
 pub use types::{
-    AppState, CliMode, Config, ConfirmAction, ConfirmState, DocTabState, ExplorerState, Focus,
-    INFO_MESSAGE_TTL, ImageModalState, MessageLevel, OutputTabState, Overlay, StatusLine, StatusMessage, Tab,
-    TabId, TabKind, TabSet,
+    AppState, CachedRow, CliMode, Config, ConfirmAction, ConfirmState, DEFAULT_VISIBLE_ROWS,
+    DocTabState, EXPLORER_CHROME_ROWS, ExplorerState, Focus, INFO_MESSAGE_TTL, ImageModalState,
+    MessageLevel, OutputTabState, Overlay, RowCacheKey, RowFormatCache, StatusLine, StatusMessage,
+    Tab, TabId, TabKind, TabSet,
 };
 pub use update::update;
