@@ -20,7 +20,11 @@ bench = false
 test-support = ["dep:tempfile"]
 
 [dependencies]
+directories.workspace = true
+serde.workspace = true
+serde_ignored.workspace = true
 tempfile = { workspace = true, optional = true }
+toml.workspace = true
 
 [dev-dependencies]
 assert_fs.workspace = true

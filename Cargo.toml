@@ -26,9 +26,13 @@ crossbeam-channel = "0.5.15"
 crossterm = "0.29.0"
 # Windows console-close/logoff/shutdown events (architecture.md §4). `termination` adds the events beyond Ctrl+C.
 ctrlc = { version = "3.5.4", features = ["termination"] }
+directories = "6.0.0"
 ratatui = "0.30.2"
+serde = { version = "1.0.230", features = ["derive"] }
+serde_ignored = "0.1.14"
 # Unix SIGTERM/SIGHUP/SIGINT (architecture.md §4). Kept on 0.3 because crossterm 0.29 already depends on it (no duplicate).
 signal-hook = "0.3.18"
+toml = "0.8.23"
 unicode-segmentation = "1.14.0"
 unicode-width = "0.2.3"
 

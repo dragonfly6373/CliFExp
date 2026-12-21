@@ -11,6 +11,14 @@ use clap::Parser;
 pub struct Args {
     /// Directory to open at startup. Defaults to the current directory.
     pub path: Option<PathBuf>,
+
+    /// Path to the configuration file.
+    #[arg(long, value_name = "PATH")]
+    pub config: Option<PathBuf>,
+
+    /// Print the default configuration as TOML and exit.
+    #[arg(long)]
+    pub print_default_config: bool,
 }
 
 impl Args {
@@ -51,5 +59,19 @@ mod tests {
             err.to_string().trim(),
             format!("clifexp {}", env!("CARGO_PKG_VERSION"))
         );
+    }
+
+    #[test]
+    fn config_flag_parses_path() {
+        let args = Args::try_parse_from(["clifexp", "--config", "/tmp/custom.toml"]).unwrap();
+        assert_eq!(args.config, Some(PathBuf::from("/tmp/custom.toml")));
+        assert!(!args.print_default_config);
+    }
+
+    #[test]
+    fn print_default_config_flag_parses() {
+        let args = Args::try_parse_from(["clifexp", "--print-default-config"]).unwrap();
+        assert!(args.print_default_config);
+        assert_eq!(args.config, None);
     }
 }

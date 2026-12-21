@@ -2,6 +2,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
+use clifexp_platform::config::{Config as FileConfig, LoadOutcome};
 use clifexp_platform::meta::Entry;
 use clifexp_platform::vfs::VPath;
 
@@ -403,9 +404,11 @@ impl StatusLine {
     }
 }
 
-/// Configuration stub (expanded in T016).
+/// Runtime configuration combining file settings and environment overrides.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct Config {
+    /// Parsed `config.toml` settings.
+    pub file: FileConfig,
     /// Whether hidden files are shown by default.
     pub show_hidden: bool,
     /// Whether ANSI colors are disabled (`NO_COLOR`).
@@ -433,6 +436,10 @@ pub struct AppState {
     pub status: StatusLine,
     /// Active configuration.
     pub config: Config,
+    /// Resolved path of the configuration file.
+    pub config_path: Option<PathBuf>,
+    /// Log of warnings and errors for `:messages`.
+    pub messages: Vec<(MessageLevel, String)>,
     /// Monotonic clock for message expiry and debouncing.
     pub clock: Arc<dyn Clock>,
     /// Pending leading key of a multi-key chord sequence.
@@ -465,12 +472,29 @@ impl AppState {
             cli: CliState::default(),
             status: StatusLine::default(),
             config: Config::default(),
+            config_path: None,
+            messages: Vec::new(),
             clock,
             pending_key: None,
             viewport_size: (0, 0),
             dirty: false,
             should_quit: false,
             fatal_error: None,
+        }
+    }
+
+    /// Applies a loaded configuration, recording warnings for `:messages` and surfacing errors in the status line.
+    pub fn apply_loaded_config(&mut self, outcome: LoadOutcome) {
+        self.config.show_hidden = outcome.config.general.show_hidden;
+        self.explorer.show_hidden = outcome.config.general.show_hidden;
+        self.config.file = outcome.config;
+        self.config_path = outcome.path;
+        for warning in outcome.warnings {
+            self.messages.push((MessageLevel::Warn, warning));
+        }
+        if let Some(error) = outcome.error {
+            self.messages.push((MessageLevel::Error, error.clone()));
+            self.status.set_error(error);
         }
     }
 
@@ -482,5 +506,52 @@ impl AppState {
     /// Sets a warning status message expiring 4 s from the state's clock.
     pub fn set_warn(&mut self, text: impl Into<String>) {
         self.status.set_warn_at(text, self.clock.now());
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn apply_loaded_config_surfaces_malformed_error_in_status_line() {
+        let mut app = AppState::new(PathBuf::from("/tmp"));
+        let outcome = LoadOutcome {
+            config: FileConfig::default(),
+            path: Some(PathBuf::from("/tmp/config.toml")),
+            warnings: Vec::new(),
+            error: Some("config /tmp/config.toml: parse error".to_owned()),
+        };
+
+        app.apply_loaded_config(outcome);
+
+        let status = app.status.message.as_ref().expect("status error");
+        assert_eq!(status.level, MessageLevel::Error);
+        assert!(status.text.contains("parse error"));
+        assert_eq!(app.messages.len(), 1);
+        assert_eq!(app.messages[0].0, MessageLevel::Error);
+    }
+
+    #[test]
+    fn apply_loaded_config_records_warnings_and_applies_show_hidden() {
+        let mut app = AppState::new(PathBuf::from("/tmp"));
+        let mut file_cfg = FileConfig::default();
+        file_cfg.general.show_hidden = true;
+        let outcome = LoadOutcome {
+            config: file_cfg,
+            path: Some(PathBuf::from("/tmp/config.toml")),
+            warnings: vec!["unknown config key: foo".to_owned()],
+            error: None,
+        };
+
+        app.apply_loaded_config(outcome);
+
+        assert!(app.config.show_hidden);
+        assert!(app.explorer.show_hidden);
+        assert!(app.status.message.is_none());
+        assert_eq!(
+            app.messages,
+            vec![(MessageLevel::Warn, "unknown config key: foo".to_owned())]
+        );
     }
 }

@@ -4,6 +4,7 @@
 //! and never on terminal crates.
 
 pub mod clipboard;
+pub mod config;
 pub mod dirs;
 pub mod hidden;
 pub mod meta;
