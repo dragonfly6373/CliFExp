@@ -1,6 +1,3 @@
-# Project continuity and local session state
-.project-info/
-
 # Rust build output
 /target/
 **/*.rs.bk
