@@ -1,12 +1,8 @@
-//! Smoke benchmark for the bench harness (T004): list a 10,000-entry directory with metadata, then sort by name.
-//! It is the std-only precursor of `bench_list_10k` (specs/quality-and-nfr.md §1, T060), which will go through `VirtualFs`.
-//!
-//! Run with `cargo bench -p clifexp-platform --features test-support`.
-
 use std::fs;
 use std::hint::black_box;
 
 use clifexp_platform::test_support::make_large_dir;
+use clifexp_platform::vfs::{LocalFs, VirtualFs};
 use criterion::{Criterion, criterion_group, criterion_main};
 
 fn list_10k(c: &mut Criterion) {
@@ -22,6 +18,19 @@ fn list_10k(c: &mut Criterion) {
                 })
                 .collect();
             entries.sort_unstable_by(|a, b| a.0.cmp(&b.0));
+            entries
+        });
+    });
+
+    let vfs = LocalFs;
+    c.bench_function("list_10k_local_vfs_read_dir_sort", |b| {
+        b.iter(|| {
+            let mut entries: Vec<_> = vfs
+                .read_dir(black_box(dir.path()))
+                .unwrap()
+                .map(|e| e.unwrap().name)
+                .collect();
+            entries.sort_unstable();
             entries
         });
     });

@@ -186,3 +186,15 @@ When instructed to analyze, design, or plan:
 ## 7. Coding Rules
 
 * **No Comments:** Write code only; do not add comments to code.
+
+---
+
+## 8. Working Rules (Task Execution Flow)
+
+Follow this lifecycle for every task:
+
+1. **Activate Task:** Move the task file from `.project-info/tasks/backlog/` to `.project-info/tasks/active/` and update its status/branch metadata.
+2. **Implement Task:** Implement the task according to the referenced specs, ADRs, and Coding Rules.
+3. **Verify & Commit:** Verify the code (compile/lint/checks; ask the user to run tests when test execution is prohibited) and commit the changes to the task branch.
+4. **Complete Task:** Update the task checklist (`[x]`), append session notes, mark the task done in the parent plan, and move the task file from `.project-info/tasks/active/` to `.project-info/tasks/completed/`.
+5. **Activate Next Task & Suggest Handoff:** Activate the next task in `.project-info/tasks/active/` and output a suggested startup message to begin the next job. If the current session context is already long, recommend starting that next job in a fresh session using the suggested message.
