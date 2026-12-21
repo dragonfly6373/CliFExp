@@ -16,7 +16,7 @@ pub fn update(state: &mut AppState, event: AppEvent) -> Vec<Effect> {
         }
         AppEvent::Paste(text) => {
             if let Focus::Cli(mode) = state.focus {
-                state.cli.push_str(&text);
+                state.cli.paste(&text);
                 if mode == CliMode::Filter {
                     state.explorer.filter.clone_from(&state.cli.buffer);
                 }
@@ -151,6 +151,37 @@ fn handle_confirm_key(state: &mut AppState, key: KeyEvent) -> Vec<Effect> {
 }
 
 fn handle_cli_key(state: &mut AppState, mode: CliMode, key: KeyEvent) -> Vec<Effect> {
+    let ctrl_only =
+        key.modifiers.contains(KeyModifiers::CONTROL) && !key.modifiers.contains(KeyModifiers::ALT);
+
+    if ctrl_only {
+        let mut edited = false;
+        let moved = match key.code {
+            KeyCode::Char('a' | 'A') => state.cli.move_home(),
+            KeyCode::Char('e' | 'E') => state.cli.move_end(),
+            KeyCode::Char('w' | 'W') => {
+                edited = state.cli.kill_word_back();
+                edited
+            }
+            KeyCode::Char('u' | 'U') => {
+                edited = state.cli.kill_to_start();
+                edited
+            }
+            KeyCode::Char('k' | 'K') => {
+                edited = state.cli.kill_to_end();
+                edited
+            }
+            _ => false,
+        };
+        if edited && mode == CliMode::Filter {
+            state.explorer.filter.clone_from(&state.cli.buffer);
+        }
+        if moved {
+            state.dirty = true;
+        }
+        return Vec::new();
+    }
+
     match key.code {
         KeyCode::Esc => {
             state.focus = Focus::Viewport;
@@ -170,17 +201,66 @@ fn handle_cli_key(state: &mut AppState, mode: CliMode, key: KeyEvent) -> Vec<Eff
                     Vec::new()
                 }
                 CliMode::Command => {
-                    let cmd = state.cli.buffer.trim().to_owned();
-                    if !cmd.is_empty() {
-                        state.cli.history.push(cmd.clone());
-                    }
+                    let raw = state.cli.buffer.clone();
+                    let trimmed = raw.trim().to_owned();
                     state.cli.clear();
-                    dispatch_cli_command(state, &cmd)
+                    if trimmed.is_empty() {
+                        return Vec::new();
+                    }
+                    state.cli.push_history(trimmed.clone());
+                    let mut effects = dispatch_cli_command(state, &trimmed);
+                    effects.push(Effect::RunCommand(raw));
+                    effects
                 }
             }
         }
+        KeyCode::Left => {
+            if state.cli.move_left() {
+                state.dirty = true;
+            }
+            Vec::new()
+        }
+        KeyCode::Right => {
+            if state.cli.move_right() {
+                state.dirty = true;
+            }
+            Vec::new()
+        }
+        KeyCode::Home => {
+            if state.cli.move_home() {
+                state.dirty = true;
+            }
+            Vec::new()
+        }
+        KeyCode::End => {
+            if state.cli.move_end() {
+                state.dirty = true;
+            }
+            Vec::new()
+        }
+        KeyCode::Up if mode == CliMode::Command => {
+            if state.cli.history_prev() {
+                state.dirty = true;
+            }
+            Vec::new()
+        }
+        KeyCode::Down if mode == CliMode::Command => {
+            if state.cli.history_next() {
+                state.dirty = true;
+            }
+            Vec::new()
+        }
         KeyCode::Backspace => {
             if state.cli.backspace() {
+                if mode == CliMode::Filter {
+                    state.explorer.filter.clone_from(&state.cli.buffer);
+                }
+                state.dirty = true;
+            }
+            Vec::new()
+        }
+        KeyCode::Delete => {
+            if state.cli.delete() {
                 if mode == CliMode::Filter {
                     state.explorer.filter.clone_from(&state.cli.buffer);
                 }
@@ -809,14 +889,169 @@ mod tests {
         let mut state = new_state();
         let _ = update(&mut state, key(KeyCode::Char(':')));
         type_text(&mut state, "ls -a");
-        let _ = update(&mut state, key(KeyCode::Enter));
+        let effects = update(&mut state, key(KeyCode::Enter));
         assert_eq!(state.cli.history, vec!["ls -a"]);
         assert!(state.cli.buffer.is_empty());
+        assert_eq!(effects, vec![Effect::RunCommand("ls -a".to_owned())]);
+    }
+
+    #[test]
+    fn cli_editing_keys_ascii_and_unicode_graphemes() {
+        let mut state = new_state();
+        let _ = update(&mut state, key(KeyCode::Char(':')));
+        type_text(&mut state, "a日🚀");
+        state.cli.push_str("e\u{0301}");
+        state.cli.push_str("👨‍👩‍👧‍👦");
+
+        assert_eq!(state.cli.cursor, state.cli.buffer.len());
+        let end_w = state.cli.cursor_display_width();
+        assert!(end_w >= 7);
+
+        let _ = update(&mut state, key(KeyCode::Left));
+        assert_eq!(&state.cli.buffer[..state.cli.cursor], "a日🚀e\u{0301}");
+
+        let _ = update(&mut state, key(KeyCode::Left));
+        assert_eq!(&state.cli.buffer[..state.cli.cursor], "a日🚀");
+        assert_eq!(state.cli.cursor_display_width(), 5);
+
+        let _ = update(&mut state, key(KeyCode::Left));
+        assert_eq!(&state.cli.buffer[..state.cli.cursor], "a日");
+        assert_eq!(state.cli.cursor_display_width(), 3);
+
+        let _ = update(&mut state, key(KeyCode::Left));
+        assert_eq!(&state.cli.buffer[..state.cli.cursor], "a");
+        assert_eq!(state.cli.cursor_display_width(), 1);
+
+        let _ = update(&mut state, key(KeyCode::Right));
+        assert_eq!(&state.cli.buffer[..state.cli.cursor], "a日");
+
+        let _ = update(&mut state, key(KeyCode::Home));
+        assert_eq!(state.cli.cursor, 0);
+        assert_eq!(state.cli.cursor_display_width(), 0);
+
+        let _ = update(&mut state, key(KeyCode::End));
+        assert_eq!(state.cli.cursor, state.cli.buffer.len());
+
+        let _ = update(&mut state, key_mod(KeyCode::Char('a'), KeyModifiers::CONTROL));
+        assert_eq!(state.cli.cursor, 0);
+
+        let _ = update(&mut state, key_mod(KeyCode::Char('e'), KeyModifiers::CONTROL));
+        assert_eq!(state.cli.cursor, state.cli.buffer.len());
+
+        let _ = update(&mut state, key(KeyCode::Backspace));
+        assert_eq!(state.cli.buffer, "a日🚀e\u{0301}");
+
+        let _ = update(&mut state, key(KeyCode::Backspace));
+        assert_eq!(state.cli.buffer, "a日🚀");
+
+        let _ = update(&mut state, key(KeyCode::Home));
+        let _ = update(&mut state, key(KeyCode::Delete));
+        assert_eq!(state.cli.buffer, "日🚀");
+        let _ = update(&mut state, key(KeyCode::Delete));
+        assert_eq!(state.cli.buffer, "🚀");
+    }
+
+    #[test]
+    fn cli_kill_keys_w_u_k() {
+        let mut state = new_state();
+        let _ = update(&mut state, key(KeyCode::Char(':')));
+        type_text(&mut state, "cp foo 日本語   ");
+
+        let _ = update(&mut state, key_mod(KeyCode::Char('w'), KeyModifiers::CONTROL));
+        assert_eq!(state.cli.buffer, "cp foo ");
+
+        let _ = update(&mut state, key_mod(KeyCode::Char('w'), KeyModifiers::CONTROL));
+        assert_eq!(state.cli.buffer, "cp ");
+
+        type_text(&mut state, "alpha beta");
+        for _ in 0..4 {
+            let _ = update(&mut state, key(KeyCode::Left));
+        }
+        let _ = update(&mut state, key_mod(KeyCode::Char('k'), KeyModifiers::CONTROL));
+        assert_eq!(state.cli.buffer, "cp alpha ");
+
+        let _ = update(&mut state, key(KeyCode::Left));
+        let _ = update(&mut state, key_mod(KeyCode::Char('u'), KeyModifiers::CONTROL));
+        assert_eq!(state.cli.buffer, " ");
+        assert_eq!(state.cli.cursor, 0);
+    }
+
+    #[test]
+    fn cli_paste_replaces_newlines_with_spaces() {
+        let mut state = new_state();
+        let _ = update(&mut state, key(KeyCode::Char(':')));
+        type_text(&mut state, "cp  dst");
+        for _ in 0..4 {
+            let _ = update(&mut state, key(KeyCode::Left));
+        }
+        let _ = update(&mut state, AppEvent::Paste("a\nb\r\nc\rd".to_owned()));
+        assert_eq!(state.cli.buffer, "cp a b c d dst");
+        assert_eq!(&state.cli.buffer[..state.cli.cursor], "cp a b c d");
+    }
+
+    #[test]
+    fn cli_history_dedup_prefix_and_no_mutation() {
+        let mut state = new_state();
+        for cmd in ["ls -a", "cp a b", "cp a b", "pwd", "cp c d"] {
+            let _ = update(&mut state, key(KeyCode::Char(':')));
+            type_text(&mut state, cmd);
+            let _ = update(&mut state, key(KeyCode::Enter));
+        }
+        assert_eq!(state.cli.history, vec!["ls -a", "cp a b", "pwd", "cp c d"]);
+
+        let _ = update(&mut state, key(KeyCode::Char(':')));
+        type_text(&mut state, "cp");
+
+        let _ = update(&mut state, key(KeyCode::Up));
+        assert_eq!(state.cli.buffer, "cp c d");
+
+        let _ = update(&mut state, key(KeyCode::Up));
+        assert_eq!(state.cli.buffer, "cp a b");
+
+        let _ = update(&mut state, key(KeyCode::Up));
+        assert_eq!(state.cli.buffer, "cp a b");
+
+        let _ = update(&mut state, key(KeyCode::Down));
+        assert_eq!(state.cli.buffer, "cp c d");
+
+        let _ = update(&mut state, key(KeyCode::Down));
+        assert_eq!(state.cli.buffer, "cp");
+        assert_eq!(state.cli.history_idx, None);
+
+        let _ = update(&mut state, key(KeyCode::Up));
+        assert_eq!(state.cli.buffer, "cp c d");
+        let _ = update(&mut state, key(KeyCode::Backspace));
+        type_text(&mut state, "z");
+        assert_eq!(state.cli.buffer, "cp c z");
+        assert_eq!(state.cli.history, vec!["ls -a", "cp a b", "pwd", "cp c d"]);
+    }
+
+    #[test]
+    fn cli_enter_emits_run_command_raw_line_and_filter_keeps_query() {
+        let mut state = new_state();
+        let _ = update(&mut state, key(KeyCode::Char(':')));
+        type_text(&mut state, "  :cp a b  ");
+        let effects = update(&mut state, key(KeyCode::Enter));
+        assert_eq!(effects, vec![Effect::RunCommand("  :cp a b  ".to_owned())]);
+        assert_eq!(state.focus, Focus::Viewport);
+
+        let _ = update(&mut state, key(KeyCode::Char(':')));
+        type_text(&mut state, "   ");
+        let empty_effects = update(&mut state, key(KeyCode::Enter));
+        assert!(empty_effects.is_empty());
+
+        let _ = update(&mut state, key(KeyCode::Char('/')));
+        let _ = update(&mut state, AppEvent::Paste("foo\nbar".to_owned()));
+        let filter_effects = update(&mut state, key(KeyCode::Enter));
+        assert!(filter_effects.is_empty());
+        assert_eq!(state.focus, Focus::Viewport);
+        assert_eq!(state.explorer.filter, "foo bar");
     }
 
     #[test]
     fn state_module_has_no_fs_or_process_usage() {
         let sources = [
+            ("cli.rs", include_str!("cli.rs")),
             ("mod.rs", include_str!("mod.rs")),
             ("req.rs", include_str!("req.rs")),
             ("types.rs", include_str!("types.rs")),

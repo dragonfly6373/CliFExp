@@ -64,6 +64,7 @@ pub enum AppEvent {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Effect {
     DecodeImage { req: ReqId, path: PathBuf },
+    RunCommand(String),
     Quit,
 }
 

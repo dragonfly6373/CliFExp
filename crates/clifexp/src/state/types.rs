@@ -5,6 +5,7 @@ use std::time::{Duration, Instant};
 use clifexp_platform::meta::Entry;
 use clifexp_platform::vfs::VPath;
 
+use crate::state::cli::CliState;
 use crate::state::clock::{Clock, SystemClock};
 use crate::state::req::ReqSlot;
 
@@ -288,54 +289,6 @@ impl ExplorerState {
             show_hidden: false,
             dir_req: ReqSlot::new(),
         }
-    }
-}
-
-/// Bottom CLI line editing and history state.
-#[derive(Debug, Clone, PartialEq, Eq, Default)]
-pub struct CliState {
-    /// Current input text.
-    pub buffer: String,
-    /// Cursor byte offset in `buffer`.
-    pub cursor: usize,
-    /// Session command history.
-    pub history: Vec<String>,
-    /// Active history index while browsing.
-    pub history_idx: Option<usize>,
-}
-
-impl CliState {
-    /// Clears the input buffer and resets the cursor and history selection.
-    pub fn clear(&mut self) {
-        self.buffer.clear();
-        self.cursor = 0;
-        self.history_idx = None;
-    }
-
-    /// Inserts a character at the cursor position.
-    pub fn push_char(&mut self, ch: char) {
-        self.buffer.insert(self.cursor, ch);
-        self.cursor += ch.len_utf8();
-    }
-
-    /// Inserts a string slice at the cursor position.
-    pub fn push_str(&mut self, text: &str) {
-        self.buffer.insert_str(self.cursor, text);
-        self.cursor += text.len();
-    }
-
-    /// Deletes the character immediately before the cursor.
-    pub fn backspace(&mut self) -> bool {
-        if self.cursor == 0 {
-            return false;
-        }
-        let prev = self.buffer[..self.cursor]
-            .char_indices()
-            .next_back()
-            .map_or(0, |(idx, _)| idx);
-        self.buffer.remove(prev);
-        self.cursor = prev;
-        true
     }
 }
 

@@ -1,0 +1,73 @@
+---
+source: crates/clifexp/src/ui/tests.rs
+expression: "format_snapshot(&buffer, cursor)"
+---
+┌────────────────────────────────────────────────────────────────────────────────────────────────────┐
+│[1: Explorer ~/projects/clifexp]                                                                    │
+│                                                                                                    │
+│                                                                                                    │
+│                                                                                                    │
+│                                                                                                    │
+│                                                                                                    │
+│                                                                                                    │
+│                                                                                                    │
+│                                                                                                    │
+│                                                                                                    │
+│                                                                                                    │
+│                                                                                                    │
+│                                                                                                    │
+│                                                                                                    │
+│                                                                                                    │
+│                                                                                                    │
+│                                                                                                    │
+│                                                                                                    │
+│                                                                                                    │
+│                                                                                                    │
+│                                                                                                    │
+│                                                                                                    │
+│                                                                                                    │
+│                                                                                                    │
+│                                                                                                    │
+│                                                                                                    │
+│                                                                                                    │
+│                                                                                                    │
+│~/projects/clifexp │ 3 items (1 hidden)                                                             │
+│: rectory/path/archive-2026-final.tar.gz /another/very/long/destination/directory/path/backup-2026/ │
+└────────────────────────────────────────────────────────────────────────────────────────────────────┘
+cursor: (99, 29)
+styles:
+  row 0 [0..32]: fg=Cyan bg=DarkGray mod=BOLD|REVERSED
+  row 0 [32..100]: fg=White bg=DarkGray
+  row 1 [0..100]: default
+  row 2 [0..100]: default
+  row 3 [0..100]: default
+  row 4 [0..100]: default
+  row 5 [0..100]: default
+  row 6 [0..100]: default
+  row 7 [0..100]: default
+  row 8 [0..100]: default
+  row 9 [0..100]: default
+  row 10 [0..100]: default
+  row 11 [0..100]: default
+  row 12 [0..100]: default
+  row 13 [0..100]: default
+  row 14 [0..100]: default
+  row 15 [0..100]: default
+  row 16 [0..100]: default
+  row 17 [0..100]: default
+  row 18 [0..100]: default
+  row 19 [0..100]: default
+  row 20 [0..100]: default
+  row 21 [0..100]: default
+  row 22 [0..100]: default
+  row 23 [0..100]: default
+  row 24 [0..100]: default
+  row 25 [0..100]: default
+  row 26 [0..100]: default
+  row 27 [0..100]: default
+  row 28 [0..18]: fg=White bg=DarkGray
+  row 28 [18..21]: fg=Gray bg=DarkGray
+  row 28 [21..100]: fg=White bg=DarkGray
+  row 29 [0..2]: fg=Cyan mod=BOLD
+  row 29 [2..100]: default
+

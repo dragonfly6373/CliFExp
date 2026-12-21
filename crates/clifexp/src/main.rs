@@ -67,7 +67,8 @@ fn run_ui(
 
     event::spawn_input_thread(event_tx.clone())?;
     let tick = TickThread::spawn(event_tx.clone(), event::TICK_INTERVAL)?;
-    let registry = EffectRegistry::<Effect, AppEvent>::new();
+    let mut registry = EffectRegistry::<Effect, AppEvent>::new();
+    registry.register_fn(|effect: &Effect, _cancel, _tx| matches!(effect, Effect::RunCommand(_)));
     let pool = WorkerPool::new(event::default_worker_count(), registry, event_tx, |message| {
         AppEvent::WorkerError { message }
     })?;
@@ -78,6 +79,9 @@ fn run_ui(
         state::update,
         |effect| match effect {
             Effect::DecodeImage { .. } | Effect::Quit => {}
+            Effect::RunCommand(_) => {
+                pool.submit(effect);
+            }
         },
         |s| s.dirty,
         |s| {
