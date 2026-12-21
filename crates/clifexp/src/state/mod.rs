@@ -5,6 +5,7 @@
 
 mod cli;
 mod clock;
+mod filter;
 mod keymap;
 mod req;
 mod types;
@@ -13,6 +14,7 @@ mod update;
 pub use crate::event::{AppEvent, Effect};
 pub use cli::CliState;
 pub use clock::{Clock, FakeClock, SystemClock};
+pub use filter::{filter_entries, match_indices_with, new_matcher, parse_pattern};
 pub use keymap::{
     Action, ChordBinding, DOCUMENT_TAB_BINDINGS, DOCUMENT_TAB_CHORDS, EXPLORER_BINDINGS, EXPLORER_CHORDS,
     GLOBAL_BINDINGS, GLOBAL_CHORDS, IMAGE_MODAL_BINDINGS, KeyBinding, KeyContext, PENDING_KEY_TIMEOUT,
@@ -20,9 +22,9 @@ pub use keymap::{
 };
 pub use req::{ReqId, ReqSlot};
 pub use types::{
-    AppState, CachedRow, CliMode, Config, ConfirmAction, ConfirmState, DEFAULT_VISIBLE_ROWS,
-    DocTabState, EXPLORER_CHROME_ROWS, ExplorerState, Focus, INFO_MESSAGE_TTL, ImageModalState,
-    MessageLevel, OutputTabState, Overlay, RowCacheKey, RowFormatCache, StatusLine, StatusMessage,
-    Tab, TabId, TabKind, TabSet,
+    AppState, CachedRow, CliMode, Config, ConfirmAction, ConfirmState, DEFAULT_VISIBLE_ROWS, DocTabState,
+    EXPLORER_CHROME_ROWS, ExplorerState, Focus, INFO_MESSAGE_TTL, ImageModalState, MessageLevel,
+    OutputTabState, Overlay, RowCacheKey, RowFormatCache, StatusLine, StatusMessage, Tab, TabId, TabKind,
+    TabSet,
 };
 pub use update::update;

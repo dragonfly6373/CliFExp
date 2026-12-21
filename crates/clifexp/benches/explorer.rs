@@ -54,6 +54,19 @@ fn bench_render_explorer(c: &mut Criterion) {
     });
 }
 
-criterion_group!(benches, bench_render_explorer);
-criterion_main!(benches);
+fn bench_filter_10k_entries(c: &mut Criterion) {
+    let mut state = make_10k_state();
+    let mut toggle = false;
 
+    c.bench_function("bench_filter_10k_entries", |b| {
+        b.iter(|| {
+            let query = if toggle { "file_05" } else { "file_052" };
+            toggle = !toggle;
+            state.explorer.set_filter(black_box(query));
+            black_box(state.explorer.visible_len());
+        });
+    });
+}
+
+criterion_group!(benches, bench_render_explorer, bench_filter_10k_entries);
+criterion_main!(benches);
