@@ -4,33 +4,33 @@ expression: "render_snapshot(&state, 100, 30)"
 ---
 ┌────────────────────────────────────────────────────────────────────────────────────────────────────┐
 │[1: Explorer ~/projects/clifexp]                                                                    │
-│  Name                                                              Size Modified         Perms     │
-│  src/                                                                 - -                ?         │
-│  Cargo.toml                                                         128 -                ?         │
-│  .gitignore                                                         128 -                ?         │
-│                                                                                                    │
-│                                                                                                    │
-│                                                                                                    │
-│                                                                                                    │
-│                                                                                                    │
-│                                                                                                    │
-│                                                                                                    │
-│                                                                                                    │
-│                                                                                                    │
-│                                                                                                    │
-│                                                                                                    │
-│                                                                                                    │
-│                                                                                                    │
-│                                                                                                    │
-│                                                                                                    │
-│                                                                                                    │
-│                                                                                                    │
-│                                                                                                    │
-│                                                                                                    │
-│                                                                                                    │
-│                                                                                                    │
-│                                                                                                    │
-│                                                                                                    │
+│  Name                                                  Size│ src                                   │
+│  src/                                                     -│                                       │
+│  Cargo.toml                                             128│                                       │
+│  .gitignore                                             128│                                       │
+│                                                            │                                       │
+│                                                            │                                       │
+│                                                            │                                       │
+│                                                            │                                       │
+│                                                            │                                       │
+│                                                            │                                       │
+│                                                            │                                       │
+│                                                            │                                       │
+│                                                            │                                       │
+│                                                            │                                       │
+│                                                            │                                       │
+│                                                            │                                       │
+│                                                            │                                       │
+│                                                            │                                       │
+│                                                            │                                       │
+│                                                            │                                       │
+│                                                            │                                       │
+│                                                            │                                       │
+│                                                            │                                       │
+│                                                            │                                       │
+│                                                            │                                       │
+│                                                            │                                       │
+│                                                            │                                       │
 │~/projects/clifexp │ 3 items (1 hidden)                                                             │
 │: cd src                                                                                            │
 └────────────────────────────────────────────────────────────────────────────────────────────────────┘
@@ -38,33 +38,88 @@ cursor: (8, 29)
 styles:
   row 0 [0..32]: fg=Cyan bg=DarkGray mod=BOLD|REVERSED
   row 0 [32..100]: fg=White bg=DarkGray
-  row 1 [0..100]: fg=DarkGray mod=BOLD
-  row 2 [0..100]: fg=Blue mod=BOLD|REVERSED
-  row 3 [0..100]: default
-  row 4 [0..100]: fg=DarkGray
-  row 5 [0..100]: default
-  row 6 [0..100]: default
-  row 7 [0..100]: default
-  row 8 [0..100]: default
-  row 9 [0..100]: default
-  row 10 [0..100]: default
-  row 11 [0..100]: default
-  row 12 [0..100]: default
-  row 13 [0..100]: default
-  row 14 [0..100]: default
-  row 15 [0..100]: default
-  row 16 [0..100]: default
-  row 17 [0..100]: default
-  row 18 [0..100]: default
-  row 19 [0..100]: default
-  row 20 [0..100]: default
-  row 21 [0..100]: default
-  row 22 [0..100]: default
-  row 23 [0..100]: default
-  row 24 [0..100]: default
-  row 25 [0..100]: default
-  row 26 [0..100]: default
-  row 27 [0..100]: default
+  row 1 [0..60]: fg=DarkGray mod=BOLD
+  row 1 [60..61]: fg=DarkGray
+  row 1 [61..62]: default
+  row 1 [62..65]: fg=DarkGray mod=BOLD
+  row 1 [65..100]: default
+  row 2 [0..60]: fg=Blue mod=BOLD|REVERSED
+  row 2 [60..61]: fg=DarkGray
+  row 2 [61..100]: default
+  row 3 [0..60]: default
+  row 3 [60..61]: fg=DarkGray
+  row 3 [61..100]: default
+  row 4 [0..61]: fg=DarkGray
+  row 4 [61..100]: default
+  row 5 [0..60]: default
+  row 5 [60..61]: fg=DarkGray
+  row 5 [61..100]: default
+  row 6 [0..60]: default
+  row 6 [60..61]: fg=DarkGray
+  row 6 [61..100]: default
+  row 7 [0..60]: default
+  row 7 [60..61]: fg=DarkGray
+  row 7 [61..100]: default
+  row 8 [0..60]: default
+  row 8 [60..61]: fg=DarkGray
+  row 8 [61..100]: default
+  row 9 [0..60]: default
+  row 9 [60..61]: fg=DarkGray
+  row 9 [61..100]: default
+  row 10 [0..60]: default
+  row 10 [60..61]: fg=DarkGray
+  row 10 [61..100]: default
+  row 11 [0..60]: default
+  row 11 [60..61]: fg=DarkGray
+  row 11 [61..100]: default
+  row 12 [0..60]: default
+  row 12 [60..61]: fg=DarkGray
+  row 12 [61..100]: default
+  row 13 [0..60]: default
+  row 13 [60..61]: fg=DarkGray
+  row 13 [61..100]: default
+  row 14 [0..60]: default
+  row 14 [60..61]: fg=DarkGray
+  row 14 [61..100]: default
+  row 15 [0..60]: default
+  row 15 [60..61]: fg=DarkGray
+  row 15 [61..100]: default
+  row 16 [0..60]: default
+  row 16 [60..61]: fg=DarkGray
+  row 16 [61..100]: default
+  row 17 [0..60]: default
+  row 17 [60..61]: fg=DarkGray
+  row 17 [61..100]: default
+  row 18 [0..60]: default
+  row 18 [60..61]: fg=DarkGray
+  row 18 [61..100]: default
+  row 19 [0..60]: default
+  row 19 [60..61]: fg=DarkGray
+  row 19 [61..100]: default
+  row 20 [0..60]: default
+  row 20 [60..61]: fg=DarkGray
+  row 20 [61..100]: default
+  row 21 [0..60]: default
+  row 21 [60..61]: fg=DarkGray
+  row 21 [61..100]: default
+  row 22 [0..60]: default
+  row 22 [60..61]: fg=DarkGray
+  row 22 [61..100]: default
+  row 23 [0..60]: default
+  row 23 [60..61]: fg=DarkGray
+  row 23 [61..100]: default
+  row 24 [0..60]: default
+  row 24 [60..61]: fg=DarkGray
+  row 24 [61..100]: default
+  row 25 [0..60]: default
+  row 25 [60..61]: fg=DarkGray
+  row 25 [61..100]: default
+  row 26 [0..60]: default
+  row 26 [60..61]: fg=DarkGray
+  row 26 [61..100]: default
+  row 27 [0..60]: default
+  row 27 [60..61]: fg=DarkGray
+  row 27 [61..100]: default
   row 28 [0..18]: fg=White bg=DarkGray
   row 28 [18..21]: fg=Gray bg=DarkGray
   row 28 [21..100]: fg=White bg=DarkGray

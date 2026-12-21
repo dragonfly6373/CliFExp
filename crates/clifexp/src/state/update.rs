@@ -7,11 +7,13 @@ use clifexp_platform::vfs::VPath;
 use crossterm::event::{KeyCode, KeyEvent, KeyEventKind, KeyModifiers};
 
 use crate::event::{AppEvent, Effect};
+use crate::preview::PreviewContent;
 use crate::state::keymap::{
     Action, KeyContext, PENDING_KEY_TIMEOUT, PendingKey, is_chord_prefix, lookup_chord, lookup_key,
 };
 use crate::state::types::{
-    AppState, CliMode, ConfirmAction, ConfirmState, ExplorerState, Focus, MessageLevel, Overlay, TabKind,
+    AppState, CliMode, ConfirmAction, ConfirmState, ExplorerState, Focus, MessageLevel, Overlay,
+    PREVIEW_DEBOUNCE, TabKind,
 };
 
 /// Pure state transition function: consumes an `AppEvent`, mutates `AppState`, and returns `Effect`s.
@@ -22,6 +24,7 @@ pub fn update(state: &mut AppState, event: AppEvent) -> Vec<Effect> {
             state.viewport_size = (width, height);
             let rows = ExplorerState::visible_rows(state.viewport_size);
             state.explorer.ensure_cursor_visible(rows);
+            schedule_preview(state, false);
             state.dirty = true;
             Vec::new()
         }
@@ -35,10 +38,7 @@ pub fn update(state: &mut AppState, event: AppEvent) -> Vec<Effect> {
             }
             Vec::new()
         }
-        AppEvent::Tick => {
-            handle_tick(state);
-            Vec::new()
-        }
+        AppEvent::Tick => handle_tick(state),
         AppEvent::QuitSignal => {
             state.should_quit = true;
             vec![Effect::Quit]
@@ -88,6 +88,22 @@ pub fn update(state: &mut AppState, event: AppEvent) -> Vec<Effect> {
             });
             if applied {
                 state.explorer.ensure_cursor_visible(visible_rows);
+                schedule_preview(state, true);
+                state.dirty = true;
+            }
+            Vec::new()
+        }
+        AppEvent::PreviewLoaded { req, path, result } => {
+            let preview_req = state.explorer.preview.req;
+            let applied = preview_req.accept(req, result, |res| {
+                state.explorer.preview.loading = false;
+                state.explorer.preview.path = Some(path);
+                state.explorer.preview.content = Some(match res {
+                    Ok(content) => content,
+                    Err(err) => PreviewContent::Error(err),
+                });
+            });
+            if applied {
                 state.dirty = true;
             }
             Vec::new()
@@ -132,6 +148,7 @@ pub fn update(state: &mut AppState, event: AppEvent) -> Vec<Effect> {
         }
         AppEvent::CloseTab { id } => {
             if state.tabs.close_by_id(id) {
+                schedule_preview(state, false);
                 state.dirty = true;
             }
             Vec::new()
@@ -147,7 +164,8 @@ pub fn update(state: &mut AppState, event: AppEvent) -> Vec<Effect> {
     }
 }
 
-fn handle_tick(state: &mut AppState) {
+fn handle_tick(state: &mut AppState) -> Vec<Effect> {
+    let mut effects = Vec::new();
     if state.status.active_jobs > 0 {
         state.status.spinner_tick = state.status.spinner_tick.wrapping_add(1);
         state.dirty = true;
@@ -164,6 +182,54 @@ fn handle_tick(state: &mut AppState) {
     {
         state.pending_key = None;
     }
+    if let Some(deadline) = state.explorer.preview.deadline
+        && state.clock.now() >= deadline
+    {
+        state.explorer.preview.deadline = None;
+        if let Some(path) = state.explorer.preview.pending_path.take()
+            && state.is_preview_visible()
+        {
+            let req = state.explorer.preview.req.next();
+            state.explorer.preview.loading = true;
+            state.dirty = true;
+            effects.push(Effect::LoadPreview {
+                req,
+                path,
+                opts: state.explorer.list_options(),
+            });
+        }
+    }
+    effects
+}
+
+fn schedule_preview(state: &mut AppState, force: bool) {
+    if !state.is_preview_visible() {
+        state.explorer.preview.pending_path = None;
+        state.explorer.preview.deadline = None;
+        return;
+    }
+    let target = state.explorer.selected_entry().map(|e| VPath {
+        backend: state.explorer.cwd.backend.clone(),
+        path: e.path.clone(),
+    });
+    let Some(target) = target else {
+        state.explorer.preview.clear();
+        return;
+    };
+    if !force
+        && state.explorer.preview.path.as_ref() == Some(&target)
+        && !state.explorer.preview.loading
+    {
+        state.explorer.preview.pending_path = None;
+        state.explorer.preview.deadline = None;
+        return;
+    }
+    if force || state.explorer.preview.path.as_ref() != Some(&target) {
+        let _ = state.explorer.preview.req.next();
+        state.explorer.preview.loading = false;
+    }
+    state.explorer.preview.pending_path = Some(target);
+    state.explorer.preview.deadline = Some(state.clock.now() + PREVIEW_DEBOUNCE);
 }
 
 fn handle_key(state: &mut AppState, key: KeyEvent) -> Vec<Effect> {
@@ -268,6 +334,7 @@ fn handle_cli_key(state: &mut AppState, mode: CliMode, key: KeyEvent) -> Vec<Eff
                 state.explorer.clear_filter();
                 let rows = ExplorerState::visible_rows(state.viewport_size);
                 state.explorer.ensure_cursor_visible(rows);
+                schedule_preview(state, false);
             }
             state.dirty = true;
             Vec::new()
@@ -371,6 +438,7 @@ fn dispatch_cli_command(state: &mut AppState, cmd: &str) -> Vec<Effect> {
                 request_quit(state)
             } else {
                 if state.tabs.close_active() {
+                    schedule_preview(state, false);
                     state.dirty = true;
                 }
                 Vec::new()
@@ -394,6 +462,7 @@ fn dispatch_cli_command(state: &mut AppState, cmd: &str) -> Vec<Effect> {
                 state.tabs.close_active()
             };
             if closed {
+                schedule_preview(state, false);
                 state.dirty = true;
             }
             Vec::new()
@@ -406,6 +475,7 @@ fn dispatch_cli_command(state: &mut AppState, cmd: &str) -> Vec<Effect> {
                 if matches!(state.overlay, Overlay::Image(_)) {
                     state.overlay = Overlay::None;
                 }
+                schedule_preview(state, false);
                 state.dirty = true;
             }
             Vec::new()
@@ -471,6 +541,7 @@ fn dispatch_action(state: &mut AppState, action: Action) -> Vec<Effect> {
                 state.dirty = true;
             }
             if state.tabs.next() {
+                schedule_preview(state, false);
                 state.dirty = true;
             }
             Vec::new()
@@ -481,6 +552,7 @@ fn dispatch_action(state: &mut AppState, action: Action) -> Vec<Effect> {
                 state.dirty = true;
             }
             if state.tabs.prev() {
+                schedule_preview(state, false);
                 state.dirty = true;
             }
             Vec::new()
@@ -491,6 +563,7 @@ fn dispatch_action(state: &mut AppState, action: Action) -> Vec<Effect> {
                 state.dirty = true;
             }
             if state.tabs.select_shortcut(num) {
+                schedule_preview(state, false);
                 state.dirty = true;
             }
             Vec::new()
@@ -519,6 +592,7 @@ fn dispatch_action(state: &mut AppState, action: Action) -> Vec<Effect> {
         Action::Quit => request_quit(state),
         Action::CloseTab => {
             if state.tabs.close_active() {
+                schedule_preview(state, false);
                 state.dirty = true;
             }
             Vec::new()
@@ -526,6 +600,7 @@ fn dispatch_action(state: &mut AppState, action: Action) -> Vec<Effect> {
         Action::CursorDown => {
             let rows = ExplorerState::visible_rows(state.viewport_size);
             if state.explorer.move_cursor_down(1, rows) {
+                schedule_preview(state, false);
                 state.dirty = true;
             }
             Vec::new()
@@ -533,12 +608,14 @@ fn dispatch_action(state: &mut AppState, action: Action) -> Vec<Effect> {
         Action::CursorUp => {
             let rows = ExplorerState::visible_rows(state.viewport_size);
             if state.explorer.move_cursor_up(1, rows) {
+                schedule_preview(state, false);
                 state.dirty = true;
             }
             Vec::new()
         }
         Action::CursorFirst => {
             if state.explorer.move_cursor_first() {
+                schedule_preview(state, false);
                 state.dirty = true;
             }
             Vec::new()
@@ -546,6 +623,7 @@ fn dispatch_action(state: &mut AppState, action: Action) -> Vec<Effect> {
         Action::CursorLast => {
             let rows = ExplorerState::visible_rows(state.viewport_size);
             if state.explorer.move_cursor_last(rows) {
+                schedule_preview(state, false);
                 state.dirty = true;
             }
             Vec::new()
@@ -555,6 +633,7 @@ fn dispatch_action(state: &mut AppState, action: Action) -> Vec<Effect> {
                 let rows = ExplorerState::visible_rows(state.viewport_size);
                 let step = (rows / 2).max(1);
                 if state.explorer.move_cursor_down(step, rows) {
+                    schedule_preview(state, false);
                     state.dirty = true;
                 }
             }
@@ -565,6 +644,7 @@ fn dispatch_action(state: &mut AppState, action: Action) -> Vec<Effect> {
                 let rows = ExplorerState::visible_rows(state.viewport_size);
                 let step = (rows / 2).max(1);
                 if state.explorer.move_cursor_up(step, rows) {
+                    schedule_preview(state, false);
                     state.dirty = true;
                 }
             }
@@ -574,6 +654,7 @@ fn dispatch_action(state: &mut AppState, action: Action) -> Vec<Effect> {
             if state.tabs.is_explorer_active() {
                 let rows = ExplorerState::visible_rows(state.viewport_size);
                 if state.explorer.move_cursor_down(rows, rows) {
+                    schedule_preview(state, false);
                     state.dirty = true;
                 }
             }
@@ -583,6 +664,7 @@ fn dispatch_action(state: &mut AppState, action: Action) -> Vec<Effect> {
             if state.tabs.is_explorer_active() {
                 let rows = ExplorerState::visible_rows(state.viewport_size);
                 if state.explorer.move_cursor_up(rows, rows) {
+                    schedule_preview(state, false);
                     state.dirty = true;
                 }
             }
@@ -695,6 +777,7 @@ fn dispatch_action(state: &mut AppState, action: Action) -> Vec<Effect> {
                 state.explorer.clear_filter();
                 let rows = ExplorerState::visible_rows(state.viewport_size);
                 state.explorer.ensure_cursor_visible(rows);
+                schedule_preview(state, false);
                 state.dirty = true;
             }
             Vec::new()
@@ -744,6 +827,7 @@ fn apply_cli_filter(state: &mut AppState) {
     state.explorer.set_filter(&state.cli.buffer);
     let rows = ExplorerState::visible_rows(state.viewport_size);
     state.explorer.ensure_cursor_visible(rows);
+    schedule_preview(state, false);
 }
 
 fn enter_cli(state: &mut AppState, mode: CliMode) {
@@ -783,7 +867,7 @@ mod tests {
     use crossterm::event::{KeyCode, KeyEvent, KeyEventKind, KeyModifiers};
 
     use super::*;
-    use crate::state::clock::FakeClock;
+    use crate::state::clock::{Clock, FakeClock};
     use crate::state::req::ReqSlot;
     use crate::state::types::ImageModalState;
 
@@ -1101,7 +1185,7 @@ mod tests {
         let clock = Arc::new(FakeClock::new(Instant::now()));
         let mut state = AppState::with_clock(
             PathBuf::from("/tmp"),
-            Arc::clone(&clock) as Arc<dyn crate::state::Clock>,
+            Arc::clone(&clock) as Arc<dyn Clock>,
         );
 
         let _ = update(&mut state, AppEvent::Tick);
@@ -1344,7 +1428,7 @@ mod tests {
         let clock = Arc::new(FakeClock::new(Instant::now()));
         let mut state = AppState::with_clock(
             PathBuf::from("/tmp"),
-            Arc::clone(&clock) as Arc<dyn crate::state::Clock>,
+            Arc::clone(&clock) as Arc<dyn Clock>,
         );
         state.explorer.entries = vec![dummy_entry("a"), dummy_entry("b"), dummy_entry("c")];
         state.explorer.cursor = 2;
@@ -2343,6 +2427,156 @@ mod tests {
         assert_eq!(state.explorer.filter, "bet");
         assert_eq!(state.explorer.visible_len(), 2);
         assert_eq!(state.explorer.selected_name(), Some("beta.rs"));
+    }
+
+    #[test]
+    fn preview_debounce_holding_j_over_1000_files_at_most_one_load_per_80ms() {
+        let start = Instant::now();
+        let clock = Arc::new(FakeClock::new(start));
+        let mut state = AppState::with_clock(PathBuf::from("/tmp"), clock.clone());
+        state.viewport_size = (160, 40);
+        state.explorer.entries = (0..1_000)
+            .map(|i| dummy_entry(&format!("file_{i:04}.txt")))
+            .collect();
+
+        let mut load_times: Vec<Instant> = Vec::new();
+        for _ in 0..999 {
+            let effs = update(&mut state, key(KeyCode::Char('j')));
+            assert!(
+                effs.is_empty(),
+                "cursor movement must not synchronously trigger LoadPreview"
+            );
+            assert!(state.needs_short_tick());
+            clock.advance(Duration::from_millis(10));
+            for eff in update(&mut state, AppEvent::Tick) {
+                if matches!(eff, Effect::LoadPreview { .. }) {
+                    load_times.push(clock.now());
+                }
+            }
+        }
+        assert!(
+            load_times.is_empty(),
+            "continuous 10ms key repeats must not fire before an 80ms pause"
+        );
+
+        clock.advance(Duration::from_millis(70));
+        let effs = update(&mut state, AppEvent::Tick);
+        assert_eq!(effs.len(), 1);
+        match &effs[0] {
+            Effect::LoadPreview { path, .. } => {
+                assert_eq!(path.path, PathBuf::from("/tmp/file_0999.txt"));
+            }
+            other => panic!("expected LoadPreview, got {other:?}"),
+        }
+        load_times.push(clock.now());
+        assert!(!state.needs_short_tick());
+
+        state.explorer.cursor = 0;
+        let mut slow_times: Vec<Instant> = Vec::new();
+        for _ in 0..20 {
+            let _ = update(&mut state, key(KeyCode::Char('j')));
+            for _ in 0..5 {
+                clock.advance(Duration::from_millis(20));
+                for eff in update(&mut state, AppEvent::Tick) {
+                    if matches!(eff, Effect::LoadPreview { .. }) {
+                        slow_times.push(clock.now());
+                    }
+                }
+            }
+        }
+        assert!(!slow_times.is_empty());
+        for pair in slow_times.windows(2) {
+            assert!(
+                pair[1].duration_since(pair[0]) >= PREVIEW_DEBOUNCE,
+                "two loads fired within 80ms: {:?} -> {:?}",
+                pair[0],
+                pair[1]
+            );
+        }
+    }
+
+    #[test]
+    fn preview_hidden_at_99_columns_or_when_disabled() {
+        let start = Instant::now();
+        let clock = Arc::new(FakeClock::new(start));
+        let mut state = AppState::with_clock(PathBuf::from("/tmp"), clock.clone());
+        state.viewport_size = (99, 40);
+        state.explorer.entries = vec![dummy_entry("a.txt"), dummy_entry("b.txt")];
+
+        let _ = update(&mut state, key(KeyCode::Char('j')));
+        assert!(!state.needs_short_tick());
+        clock.advance(Duration::from_millis(100));
+        assert!(update(&mut state, AppEvent::Tick).is_empty());
+
+        let _ = update(&mut state, AppEvent::Resize(100, 40));
+        assert!(state.needs_short_tick());
+        clock.advance(PREVIEW_DEBOUNCE);
+        let effs = update(&mut state, AppEvent::Tick);
+        assert_eq!(effs.len(), 1);
+        assert!(matches!(effs[0], Effect::LoadPreview { .. }));
+
+        state.config.file.preview.enabled = false;
+        let _ = update(&mut state, key(KeyCode::Char('k')));
+        assert!(!state.needs_short_tick());
+        clock.advance(Duration::from_millis(100));
+        assert!(update(&mut state, AppEvent::Tick).is_empty());
+    }
+
+    #[test]
+    fn preview_drops_stale_responses() {
+        let start = Instant::now();
+        let clock = Arc::new(FakeClock::new(start));
+        let mut state = AppState::with_clock(PathBuf::from("/tmp"), clock.clone());
+        state.viewport_size = (160, 40);
+        state.explorer.entries = vec![dummy_entry("a.txt"), dummy_entry("b.txt")];
+
+        let _ = update(&mut state, key(KeyCode::Char('j')));
+        clock.advance(PREVIEW_DEBOUNCE);
+        let effs = update(&mut state, AppEvent::Tick);
+        let req1 = match effs.as_slice() {
+            [Effect::LoadPreview { req, .. }] => *req,
+            other => panic!("expected LoadPreview, got {other:?}"),
+        };
+
+        let _ = update(&mut state, key(KeyCode::Char('k')));
+        clock.advance(PREVIEW_DEBOUNCE);
+        let effs2 = update(&mut state, AppEvent::Tick);
+        let req2 = match effs2.as_slice() {
+            [Effect::LoadPreview { req, .. }] => *req,
+            other => panic!("expected LoadPreview, got {other:?}"),
+        };
+
+        let _ = update(
+            &mut state,
+            AppEvent::PreviewLoaded {
+                req: req1,
+                path: VPath::local("/tmp/b.txt"),
+                result: Ok(PreviewContent::Text {
+                    lines: vec!["stale".to_owned()],
+                    truncated: false,
+                }),
+            },
+        );
+        assert!(state.explorer.preview.content.is_none());
+
+        let _ = update(
+            &mut state,
+            AppEvent::PreviewLoaded {
+                req: req2,
+                path: VPath::local("/tmp/a.txt"),
+                result: Ok(PreviewContent::Text {
+                    lines: vec!["fresh".to_owned()],
+                    truncated: false,
+                }),
+            },
+        );
+        assert_eq!(
+            state.explorer.preview.content,
+            Some(PreviewContent::Text {
+                lines: vec!["fresh".to_owned()],
+                truncated: false,
+            })
+        );
     }
 
     #[test]

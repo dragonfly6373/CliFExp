@@ -14,10 +14,12 @@ use clifexp_platform::vfs::{VPath, VfsRegistry};
 use crossbeam_channel::{Receiver, RecvTimeoutError, Sender};
 use crossterm::event::{self as term_event, Event, KeyEvent};
 
+use crate::preview::PreviewContent;
 use crate::state::{ReqId, TabId};
 use crate::terminal;
 
 pub const TICK_INTERVAL: Duration = Duration::from_millis(250);
+pub const SHORT_TICK_INTERVAL: Duration = Duration::from_millis(20);
 pub const SHUTDOWN_TIMEOUT: Duration = Duration::from_millis(200);
 
 #[allow(dead_code)]
@@ -55,6 +57,11 @@ pub enum AppEvent {
         path: VPath,
         result: Result<Vec<Entry>, String>,
     },
+    PreviewLoaded {
+        req: ReqId,
+        path: VPath,
+        result: Result<PreviewContent, String>,
+    },
     #[allow(dead_code)]
     ImageDecoded {
         req: ReqId,
@@ -83,6 +90,11 @@ pub enum AppEvent {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Effect {
     LoadDir {
+        req: ReqId,
+        path: VPath,
+        opts: ListOptions,
+    },
+    LoadPreview {
         req: ReqId,
         path: VPath,
         opts: ListOptions,
@@ -354,18 +366,35 @@ pub fn spawn_input_thread(tx: Sender<AppEvent>) -> io::Result<()> {
     Ok(())
 }
 
+enum TickCmd {
+    SetFast(bool),
+}
+
 pub struct TickThread {
-    stop_tx: Option<Sender<()>>,
+    cmd_tx: Option<Sender<TickCmd>>,
+    fast: AtomicBool,
     handle: Option<JoinHandle<()>>,
 }
 
 impl TickThread {
     pub fn spawn(tx: Sender<AppEvent>, interval: Duration) -> io::Result<Self> {
-        let (stop_tx, stop_rx) = crossbeam_channel::bounded::<()>(0);
+        Self::spawn_with_short(tx, interval, SHORT_TICK_INTERVAL.min(interval))
+    }
+
+    pub fn spawn_with_short(
+        tx: Sender<AppEvent>,
+        interval: Duration,
+        short_interval: Duration,
+    ) -> io::Result<Self> {
+        let (cmd_tx, cmd_rx) = crossbeam_channel::unbounded::<TickCmd>();
         let handle = thread::Builder::new().name("tick".into()).spawn(move || {
+            let mut current = interval;
             loop {
-                match stop_rx.recv_timeout(interval) {
-                    Ok(()) | Err(RecvTimeoutError::Disconnected) => break,
+                match cmd_rx.recv_timeout(current) {
+                    Ok(TickCmd::SetFast(fast)) => {
+                        current = if fast { short_interval } else { interval };
+                    }
+                    Err(RecvTimeoutError::Disconnected) => break,
                     Err(RecvTimeoutError::Timeout) => {
                         if tx.send(AppEvent::Tick).is_err() {
                             break;
@@ -375,9 +404,19 @@ impl TickThread {
             }
         })?;
         Ok(Self {
-            stop_tx: Some(stop_tx),
+            cmd_tx: Some(cmd_tx),
+            fast: AtomicBool::new(false),
             handle: Some(handle),
         })
+    }
+
+    pub fn set_fast(&self, fast: bool) {
+        let prev = self.fast.swap(fast, Ordering::Relaxed);
+        if prev != fast
+            && let Some(tx) = &self.cmd_tx
+        {
+            let _ = tx.send(TickCmd::SetFast(fast));
+        }
     }
 
     pub fn stop(mut self) {
@@ -385,7 +424,7 @@ impl TickThread {
     }
 
     fn stop_inner(&mut self) {
-        self.stop_tx.take();
+        self.cmd_tx.take();
         if let Some(handle) = self.handle.take() {
             let _ = handle.join();
         }

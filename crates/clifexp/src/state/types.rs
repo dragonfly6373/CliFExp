@@ -12,6 +12,7 @@ use clifexp_platform::vfs::VPath;
 use nucleo_matcher::Matcher;
 
 use crate::event::Effect;
+use crate::preview::PreviewContent;
 
 use crate::state::cli::CliState;
 use crate::state::clock::{Clock, SystemClock};
@@ -21,6 +22,9 @@ use crate::state::req::ReqSlot;
 
 /// Duration before an info or warning status message expires (4 s).
 pub const INFO_MESSAGE_TTL: Duration = Duration::from_secs(4);
+
+/// Debounce delay before loading a preview on cursor movement (80 ms).
+pub const PREVIEW_DEBOUNCE: Duration = Duration::from_millis(80);
 
 /// Input target that currently receives key events.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -583,6 +587,35 @@ impl RowFormatCache {
     }
 }
 
+/// State for the Explorer right-hand preview pane.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct PreviewState {
+    /// Path whose preview is currently loaded.
+    pub path: Option<VPath>,
+    /// Loaded preview content.
+    pub content: Option<PreviewContent>,
+    /// Path waiting for the debounce timer to fire.
+    pub pending_path: Option<VPath>,
+    /// Monotonic deadline when `pending_path` should be loaded.
+    pub deadline: Option<Instant>,
+    /// Whether a preview load is currently in flight.
+    pub loading: bool,
+    /// Request tracker for dropping stale preview responses.
+    pub req: ReqSlot,
+}
+
+impl PreviewState {
+    /// Clears loaded and pending preview state and invalidates in-flight loads.
+    pub fn clear(&mut self) {
+        self.path = None;
+        self.content = None;
+        self.pending_path = None;
+        self.deadline = None;
+        self.loading = false;
+        let _ = self.req.next();
+    }
+}
+
 /// Explorer viewport state.
 #[derive(Debug)]
 pub struct ExplorerState {
@@ -614,6 +647,8 @@ pub struct ExplorerState {
     pub pending_select: Option<String>,
     /// Request tracker for directory loads.
     pub dir_req: ReqSlot,
+    /// Right-hand preview pane state.
+    pub preview: PreviewState,
     /// Lazily populated formatted row cache.
     pub row_cache: RefCell<Option<RowFormatCache>>,
     /// Reusable fuzzy matcher instance.
@@ -637,6 +672,7 @@ impl Clone for ExplorerState {
             dirs_first: self.dirs_first,
             pending_select: self.pending_select.clone(),
             dir_req: self.dir_req,
+            preview: self.preview.clone(),
             row_cache: RefCell::new(None),
             matcher: RefCell::new(None),
         }
@@ -659,6 +695,7 @@ impl PartialEq for ExplorerState {
             && self.dirs_first == other.dirs_first
             && self.pending_select == other.pending_select
             && self.dir_req == other.dir_req
+            && self.preview == other.preview
     }
 }
 
@@ -683,6 +720,14 @@ impl ExplorerState {
             dirs_first: true,
             pending_select: None,
             dir_req: ReqSlot::new(),
+            preview: PreviewState {
+                path: None,
+                content: None,
+                pending_path: None,
+                deadline: None,
+                loading: false,
+                req: ReqSlot::new(),
+            },
             row_cache: RefCell::new(None),
             matcher: RefCell::new(None),
         }
@@ -1070,6 +1115,20 @@ impl AppState {
     /// Sets a warning status message expiring 4 s from the state's clock.
     pub fn set_warn(&mut self, text: impl Into<String>) {
         self.status.set_warn_at(text, self.clock.now());
+    }
+
+    /// Returns `true` when the preview pane is enabled and wide enough to display.
+    #[must_use]
+    pub const fn is_preview_visible(&self) -> bool {
+        self.config.file.preview.enabled
+            && self.viewport_size.0 >= self.config.file.preview.min_width
+            && self.tabs.is_explorer_active()
+    }
+
+    /// Returns `true` when the tick thread should run in short-tick mode for pending timers.
+    #[must_use]
+    pub const fn needs_short_tick(&self) -> bool {
+        self.explorer.preview.deadline.is_some()
     }
 }
 
