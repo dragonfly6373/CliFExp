@@ -9,15 +9,17 @@ use std::io::{self, Write as _};
 use std::mem::ManuallyDrop;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
+use std::sync::Arc;
 
 use clap::Parser;
 use clifexp_engine as _;
 use clifexp_platform::config::{self, LoadOutcome};
+use clifexp_platform::vfs::VfsRegistry;
 use clifexp_render as _;
 use ratatui::Terminal;
 use ratatui::backend::CrosstermBackend;
 
-use crate::event::{AppEvent, Effect, EffectRegistry, TickThread, WorkerPool};
+use crate::event::{AppEvent, Effect, EffectRegistry, LoadDirHandler, TickThread, WorkerPool};
 use crate::state::AppState;
 
 fn main() -> ExitCode {
@@ -76,11 +78,16 @@ fn run_ui(
 
     event::spawn_input_thread(event_tx.clone())?;
     let tick = TickThread::spawn(event_tx.clone(), event::TICK_INTERVAL)?;
+    let vfs = Arc::new(VfsRegistry::with_local());
     let mut registry = EffectRegistry::<Effect, AppEvent>::new();
+    registry.register(LoadDirHandler::new(Arc::clone(&vfs)));
     registry.register_fn(|effect: &Effect, _cancel, _tx| matches!(effect, Effect::RunCommand(_)));
     let pool = WorkerPool::new(event::default_worker_count(), registry, event_tx, |message| {
         AppEvent::WorkerError { message }
     })?;
+
+    let initial_cwd = app.explorer.cwd.clone();
+    pool.submit(app.explorer.request_load(initial_cwd, None));
 
     let loop_result = event::run_event_loop(
         &mut app,
@@ -88,7 +95,7 @@ fn run_ui(
         state::update,
         |effect| match effect {
             Effect::DecodeImage { .. } | Effect::RenderDoc { .. } | Effect::Quit => {}
-            Effect::RunCommand(_) => {
+            Effect::LoadDir { .. } | Effect::RunCommand(_) => {
                 pool.submit(effect);
             }
         },

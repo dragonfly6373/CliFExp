@@ -7,6 +7,7 @@ pub mod clipboard;
 pub mod config;
 pub mod dirs;
 pub mod hidden;
+pub mod listing;
 pub mod meta;
 pub mod path;
 pub mod trash;

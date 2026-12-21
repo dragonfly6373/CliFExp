@@ -1,6 +1,8 @@
 use std::path::Path;
 
+use clifexp_platform::listing::is_dir_like;
 use clifexp_platform::path::normalize_user_path;
+use clifexp_platform::vfs::VPath;
 use crossterm::event::{KeyCode, KeyEvent, KeyEventKind, KeyModifiers};
 
 use crate::event::{AppEvent, Effect};
@@ -51,12 +53,28 @@ pub fn update(state: &mut AppState, event: AppEvent) -> Vec<Effect> {
         AppEvent::DirLoaded { req, path, result } => {
             let applied = state.explorer.dir_req.accept(req, result, |res| match res {
                 Ok(entries) => {
-                    state.explorer.cwd.path = path;
+                    let same_dir = state.explorer.cwd == path;
+                    let target_name = state.explorer.pending_select.take();
+                    let prev_cursor = state.explorer.cursor;
+                    state.explorer.cwd = path;
                     state.explorer.entries = entries;
-                    state.explorer.cursor = 0;
-                    state.explorer.scroll = 0;
+                    if let Some(name) = target_name
+                        && let Some(idx) = state.explorer.entries.iter().position(|e| e.name == name)
+                    {
+                        state.explorer.cursor = idx;
+                    } else if same_dir && !state.explorer.entries.is_empty() {
+                        state.explorer.cursor = prev_cursor.min(state.explorer.entries.len() - 1);
+                    } else {
+                        state.explorer.cursor = 0;
+                    }
+                    state.explorer.scroll = if same_dir {
+                        state.explorer.scroll.min(state.explorer.cursor)
+                    } else {
+                        0
+                    };
                 }
                 Err(err) => {
+                    state.explorer.pending_select = None;
                     state.status.set_error(err);
                 }
             });
@@ -558,8 +576,10 @@ fn dispatch_action(state: &mut AppState, action: Action) -> Vec<Effect> {
         }
         Action::ToggleHidden => {
             state.explorer.show_hidden = !state.explorer.show_hidden;
+            let selected = state.explorer.selected_name().map(ToOwned::to_owned);
+            let path = state.explorer.cwd.clone();
             state.dirty = true;
-            Vec::new()
+            vec![state.explorer.request_load(path, selected)]
         }
         Action::ToggleToc => {
             if let TabKind::Document(doc) = &mut state.tabs.tabs[state.tabs.active].kind {
@@ -568,16 +588,55 @@ fn dispatch_action(state: &mut AppState, action: Action) -> Vec<Effect> {
             }
             Vec::new()
         }
+        Action::OpenSelected => {
+            let Some(entry) = state.explorer.selected_entry() else {
+                return Vec::new();
+            };
+            if is_dir_like(entry.kind) {
+                let target = VPath {
+                    backend: state.explorer.cwd.backend.clone(),
+                    path: entry.path.clone(),
+                };
+                return vec![state.explorer.request_load(target, None)];
+            }
+            Vec::new()
+        }
+        Action::ParentDir => {
+            let Some(parent) = state.explorer.cwd.path.parent() else {
+                return Vec::new();
+            };
+            if parent == state.explorer.cwd.path {
+                return Vec::new();
+            }
+            let child_name = state
+                .explorer
+                .cwd
+                .path
+                .file_name()
+                .map(|n| n.to_string_lossy().into_owned());
+            let target = VPath {
+                backend: state.explorer.cwd.backend.clone(),
+                path: parent.to_path_buf(),
+            };
+            vec![state.explorer.request_load(target, child_name)]
+        }
+        Action::Reload => {
+            let selected = state.explorer.selected_name().map(ToOwned::to_owned);
+            let path = state.explorer.cwd.clone();
+            vec![state.explorer.request_load(path, selected)]
+        }
+        Action::GoHome => {
+            let Some(home) = state.config.home_dir.clone() else {
+                return Vec::new();
+            };
+            vec![state.explorer.request_load(VPath::local(home), None)]
+        }
         Action::CursorDown
         | Action::CursorUp
         | Action::HalfPageDown
         | Action::HalfPageUp
         | Action::PageDown
         | Action::PageUp
-        | Action::OpenSelected
-        | Action::ParentDir
-        | Action::Reload
-        | Action::GoHome
         | Action::ScrollBottom
         | Action::SearchNext
         | Action::SearchPrev
@@ -1021,7 +1080,7 @@ mod tests {
             &mut state,
             AppEvent::DirLoaded {
                 req: stale_req,
-                path: PathBuf::from("/stale"),
+                path: VPath::local("/stale"),
                 result: Ok(vec![dummy_entry("old.txt")]),
             },
         );
@@ -1032,7 +1091,7 @@ mod tests {
             &mut state,
             AppEvent::DirLoaded {
                 req: latest_req,
-                path: PathBuf::from("/fresh"),
+                path: VPath::local("/fresh"),
                 result: Ok(vec![dummy_entry("new.txt")]),
             },
         );
@@ -1711,6 +1770,181 @@ mod tests {
         let _ = update(&mut state, key(KeyCode::Char('q')));
         assert_eq!(state.tabs.output_tab_id(), None);
         assert_eq!(state.tabs.len(), 1);
+    }
+
+    fn dummy_dir_entry(name: &str, path: &str) -> Entry {
+        Entry {
+            name: name.to_owned(),
+            path: PathBuf::from(path),
+            kind: EntryKind::Dir,
+            size: Some(0),
+            mtime: None,
+            perms: None,
+            is_hidden: false,
+            link_target: None,
+            error: None,
+        }
+    }
+
+    #[test]
+    fn rapid_cd_drops_stale_result_and_applies_second() {
+        let mut state = new_state();
+        state.explorer.cwd = VPath::local("/root");
+        state.explorer.entries = vec![
+            dummy_dir_entry("first", "/root/first"),
+            dummy_dir_entry("second", "/root/second"),
+        ];
+
+        state.explorer.cursor = 0;
+        let eff1 = update(&mut state, key(KeyCode::Enter));
+        let req1 = match eff1.as_slice() {
+            [Effect::LoadDir { req, path, .. }] => {
+                assert_eq!(path.path, PathBuf::from("/root/first"));
+                *req
+            }
+            other => panic!("expected LoadDir, got {other:?}"),
+        };
+
+        state.explorer.cursor = 1;
+        let eff2 = update(&mut state, key(KeyCode::Enter));
+        let req2 = match eff2.as_slice() {
+            [Effect::LoadDir { req, path, .. }] => {
+                assert_eq!(path.path, PathBuf::from("/root/second"));
+                *req
+            }
+            other => panic!("expected LoadDir, got {other:?}"),
+        };
+
+        state.dirty = false;
+        let _ = update(
+            &mut state,
+            AppEvent::DirLoaded {
+                req: req1,
+                path: VPath::local("/root/first"),
+                result: Ok(vec![dummy_entry("from_first.txt")]),
+            },
+        );
+        assert!(!state.dirty);
+        assert_eq!(state.explorer.cwd.path, PathBuf::from("/root"));
+
+        let _ = update(
+            &mut state,
+            AppEvent::DirLoaded {
+                req: req2,
+                path: VPath::local("/root/second"),
+                result: Ok(vec![dummy_entry("from_second.txt")]),
+            },
+        );
+        assert!(state.dirty);
+        assert_eq!(state.explorer.cwd.path, PathBuf::from("/root/second"));
+        assert_eq!(state.explorer.entries.len(), 1);
+        assert_eq!(state.explorer.entries[0].name, "from_second.txt");
+    }
+
+    #[test]
+    fn reload_restores_cursor_to_previous_name() {
+        let mut state = new_state();
+        state.explorer.cwd = VPath::local("/work");
+        state.explorer.entries = vec![
+            dummy_entry("a.txt"),
+            dummy_entry("b.txt"),
+            dummy_entry("c.txt"),
+        ];
+        state.explorer.cursor = 1;
+
+        let effects = update(&mut state, key(KeyCode::Char('r')));
+        let req = match effects.as_slice() {
+            [Effect::LoadDir { req, path, .. }] => {
+                assert_eq!(path.path, PathBuf::from("/work"));
+                *req
+            }
+            other => panic!("expected LoadDir, got {other:?}"),
+        };
+
+        let _ = update(
+            &mut state,
+            AppEvent::DirLoaded {
+                req,
+                path: VPath::local("/work"),
+                result: Ok(vec![
+                    dummy_entry("0.txt"),
+                    dummy_entry("a.txt"),
+                    dummy_entry("b.txt"),
+                    dummy_entry("c.txt"),
+                ]),
+            },
+        );
+        assert_eq!(state.explorer.cursor, 2);
+        assert_eq!(state.explorer.selected_name(), Some("b.txt"));
+    }
+
+    #[test]
+    fn parent_dir_restores_cursor_to_child_dir_just_left() {
+        let mut state = new_state();
+        state.explorer.cwd = VPath::local("/work/sub");
+        state.explorer.entries = vec![dummy_entry("inside.txt")];
+
+        let effects = update(&mut state, key(KeyCode::Backspace));
+        let req = match effects.as_slice() {
+            [Effect::LoadDir { req, path, .. }] => {
+                assert_eq!(path.path, PathBuf::from("/work"));
+                *req
+            }
+            other => panic!("expected LoadDir, got {other:?}"),
+        };
+
+        let _ = update(
+            &mut state,
+            AppEvent::DirLoaded {
+                req,
+                path: VPath::local("/work"),
+                result: Ok(vec![
+                    dummy_dir_entry("alpha", "/work/alpha"),
+                    dummy_dir_entry("sub", "/work/sub"),
+                    dummy_dir_entry("zeta", "/work/zeta"),
+                ]),
+            },
+        );
+        assert_eq!(state.explorer.cwd.path, PathBuf::from("/work"));
+        assert_eq!(state.explorer.cursor, 1);
+        assert_eq!(state.explorer.selected_name(), Some("sub"));
+    }
+
+    #[test]
+    fn permission_denied_keeps_old_cwd_and_listing_with_error() {
+        let mut state = new_state();
+        state.explorer.cwd = VPath::local("/work");
+        state.explorer.entries = vec![
+            dummy_dir_entry("secret", "/work/secret"),
+            dummy_entry("readme.md"),
+        ];
+        state.explorer.cursor = 0;
+
+        let effects = update(&mut state, key(KeyCode::Enter));
+        let req = match effects.as_slice() {
+            [Effect::LoadDir { req, path, .. }] => {
+                assert_eq!(path.path, PathBuf::from("/work/secret"));
+                *req
+            }
+            other => panic!("expected LoadDir, got {other:?}"),
+        };
+
+        state.dirty = false;
+        let _ = update(
+            &mut state,
+            AppEvent::DirLoaded {
+                req,
+                path: VPath::local("/work/secret"),
+                result: Err("/work/secret: Permission denied".to_owned()),
+            },
+        );
+        assert!(state.dirty);
+        assert_eq!(state.explorer.cwd.path, PathBuf::from("/work"));
+        assert_eq!(state.explorer.entries.len(), 2);
+        assert_eq!(state.explorer.entries[0].name, "secret");
+        let msg = state.status.message.as_ref().expect("error status");
+        assert_eq!(msg.level, MessageLevel::Error);
+        assert!(msg.text.contains("Permission denied"));
     }
 
     #[test]
