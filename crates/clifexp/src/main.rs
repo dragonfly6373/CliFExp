@@ -1,7 +1,7 @@
-mod app;
 mod cli;
 mod event;
 mod image;
+mod state;
 mod terminal;
 mod ui;
 
@@ -14,7 +14,6 @@ use clap::Parser;
 use clifexp_engine as _;
 use clifexp_platform as _;
 use clifexp_render as _;
-use crossterm::event::{KeyCode, KeyEventKind, KeyModifiers};
 use ratatui::backend::CrosstermBackend;
 use ratatui::layout::{Alignment, Constraint, Layout};
 use ratatui::text::Line;
@@ -22,6 +21,7 @@ use ratatui::widgets::Paragraph;
 use ratatui::{Frame, Terminal};
 
 use crate::event::{AppEvent, Effect, EffectRegistry, TickThread, WorkerPool};
+use crate::state::AppState;
 
 fn main() -> ExitCode {
     let args = cli::Args::parse();
@@ -55,18 +55,11 @@ fn run(start_dir: &Path) -> io::Result<()> {
     result
 }
 
-struct RuntimeState {
-    dirty: bool,
-    should_quit: bool,
-    fatal_error: Option<String>,
-}
-
 fn run_ui(
     start_dir: &Path,
     event_tx: &crossbeam_channel::Sender<AppEvent>,
     event_rx: &crossbeam_channel::Receiver<AppEvent>,
 ) -> io::Result<()> {
-    // Keep Terminal in ManuallyDrop so Drop never eprintln!s on a hung-up tty.
     let mut term = ManuallyDrop::new(Terminal::new(CrosstermBackend::new(io::stdout()))?);
     term.draw(|frame| draw_placeholder(frame, start_dir))?;
     panic_if_requested();
@@ -78,43 +71,14 @@ fn run_ui(
         AppEvent::WorkerError { message }
     })?;
 
-    let mut state = RuntimeState {
-        dirty: false,
-        should_quit: false,
-        fatal_error: None,
-    };
+    let mut app = AppState::new(start_dir.to_path_buf());
 
     let loop_result = event::run_event_loop(
-        &mut state,
+        &mut app,
         event_rx,
-        |s, ev| match ev {
-            AppEvent::Key(key)
-                if key.kind == KeyEventKind::Press
-                    && key.code == KeyCode::Char('q')
-                    && key.modifiers == KeyModifiers::NONE =>
-            {
-                s.should_quit = true;
-                vec![Effect::Quit]
-            }
-            AppEvent::QuitSignal => {
-                s.should_quit = true;
-                vec![Effect::Quit]
-            }
-            AppEvent::Resize(_, _) => {
-                s.dirty = true;
-                Vec::new()
-            }
-            AppEvent::InputError(msg) => {
-                s.fatal_error = Some(msg);
-                s.should_quit = true;
-                Vec::new()
-            }
-            AppEvent::Key(_) | AppEvent::Paste(_) | AppEvent::Tick | AppEvent::WorkerError { .. } => {
-                Vec::new()
-            }
-        },
+        state::update,
         |effect| match effect {
-            Effect::Quit => {}
+            Effect::DecodeImage { .. } | Effect::Quit => {}
         },
         |s| s.dirty,
         |s| {
@@ -129,7 +93,7 @@ fn run_ui(
     pool.shutdown();
 
     loop_result?;
-    if let Some(msg) = state.fatal_error {
+    if let Some(msg) = app.fatal_error {
         return Err(io::Error::other(msg));
     }
     Ok(())

@@ -1,0 +1,830 @@
+use crossterm::event::{KeyCode, KeyEvent, KeyEventKind, KeyModifiers};
+
+use crate::event::{AppEvent, Effect};
+use crate::state::types::{
+    AppState, CliMode, ConfirmAction, ConfirmState, Focus, MessageLevel, Overlay, TabKind,
+};
+
+/// Pure state transition function: consumes an `AppEvent`, mutates `AppState`, and returns `Effect`s.
+pub fn update(state: &mut AppState, event: AppEvent) -> Vec<Effect> {
+    match event {
+        AppEvent::Key(key) => handle_key(state, key),
+        AppEvent::Resize(width, height) => {
+            state.viewport_size = (width, height);
+            state.dirty = true;
+            Vec::new()
+        }
+        AppEvent::Paste(text) => {
+            if let Focus::Cli(mode) = state.focus {
+                state.cli.push_str(&text);
+                if mode == CliMode::Filter {
+                    state.explorer.filter.clone_from(&state.cli.buffer);
+                }
+                state.dirty = true;
+            }
+            Vec::new()
+        }
+        AppEvent::Tick => {
+            handle_tick(state);
+            Vec::new()
+        }
+        AppEvent::QuitSignal => {
+            state.should_quit = true;
+            vec![Effect::Quit]
+        }
+        AppEvent::InputError(msg) => {
+            state.fatal_error = Some(msg);
+            state.should_quit = true;
+            Vec::new()
+        }
+        AppEvent::WorkerError { message } => {
+            state.status.set_error(message);
+            state.dirty = true;
+            Vec::new()
+        }
+        AppEvent::DirLoaded { req, path, result } => {
+            let applied = state.explorer.dir_req.accept(req, result, |res| match res {
+                Ok(entries) => {
+                    state.explorer.cwd.path = path;
+                    state.explorer.entries = entries;
+                    state.explorer.cursor = 0;
+                    state.explorer.scroll = 0;
+                }
+                Err(err) => {
+                    state.status.set_error(err);
+                }
+            });
+            if applied {
+                state.dirty = true;
+            }
+            Vec::new()
+        }
+        AppEvent::ImageDecoded { req, result } => {
+            if let Overlay::Image(modal) = &mut state.overlay {
+                let applied = modal.decode_req.accept(req, result, |res| match res {
+                    Ok(size) => {
+                        modal.decoded_size = Some(size);
+                    }
+                    Err(err) => {
+                        state.status.set_error(err);
+                    }
+                });
+                if applied {
+                    state.dirty = true;
+                }
+            }
+            Vec::new()
+        }
+    }
+}
+
+fn handle_tick(state: &mut AppState) {
+    if state.status.active_jobs > 0 {
+        state.status.spinner_tick = state.status.spinner_tick.wrapping_add(1);
+        state.dirty = true;
+    }
+    if let Some(msg) = &mut state.status.message
+        && let Some(ticks) = msg.ticks_left
+    {
+        if ticks <= 1 {
+            state.status.message = None;
+            state.dirty = true;
+        } else {
+            msg.ticks_left = Some(ticks - 1);
+        }
+    }
+}
+
+fn handle_key(state: &mut AppState, key: KeyEvent) -> Vec<Effect> {
+    if key.kind != KeyEventKind::Press {
+        return Vec::new();
+    }
+
+    if state
+        .status
+        .message
+        .as_ref()
+        .is_some_and(|m| m.level == MessageLevel::Error)
+    {
+        state.status.message = None;
+        state.dirty = true;
+    }
+
+    if matches!(state.overlay, Overlay::Confirm(_)) {
+        return handle_confirm_key(state, key);
+    }
+
+    if let Focus::Cli(mode) = state.focus {
+        return handle_cli_key(state, mode, key);
+    }
+
+    if matches!(state.overlay, Overlay::Image(_)) {
+        return handle_image_modal_key(state, key);
+    }
+
+    handle_viewport_key(state, key)
+}
+
+fn handle_confirm_key(state: &mut AppState, key: KeyEvent) -> Vec<Effect> {
+    match key.code {
+        KeyCode::Char('y' | 'Y') if no_ctrl_alt(key.modifiers) => {
+            let Overlay::Confirm(confirm) = std::mem::take(&mut state.overlay) else {
+                return Vec::new();
+            };
+            state.dirty = true;
+            match confirm.action {
+                ConfirmAction::Quit => {
+                    state.should_quit = true;
+                    vec![Effect::Quit]
+                }
+            }
+        }
+        KeyCode::Char('n' | 'N') if no_ctrl_alt(key.modifiers) => {
+            state.overlay = Overlay::None;
+            state.dirty = true;
+            Vec::new()
+        }
+        KeyCode::Esc => {
+            state.overlay = Overlay::None;
+            state.dirty = true;
+            Vec::new()
+        }
+        _ => Vec::new(),
+    }
+}
+
+fn handle_cli_key(state: &mut AppState, mode: CliMode, key: KeyEvent) -> Vec<Effect> {
+    match key.code {
+        KeyCode::Esc => {
+            state.focus = Focus::Viewport;
+            state.cli.clear();
+            if mode == CliMode::Filter {
+                state.explorer.filter.clear();
+            }
+            state.dirty = true;
+            Vec::new()
+        }
+        KeyCode::Enter => {
+            state.focus = Focus::Viewport;
+            state.dirty = true;
+            match mode {
+                CliMode::Filter => {
+                    state.cli.clear();
+                    Vec::new()
+                }
+                CliMode::Command => {
+                    let cmd = state.cli.buffer.trim().to_owned();
+                    if !cmd.is_empty() {
+                        state.cli.history.push(cmd.clone());
+                    }
+                    state.cli.clear();
+                    dispatch_cli_command(state, &cmd)
+                }
+            }
+        }
+        KeyCode::Backspace => {
+            if state.cli.backspace() {
+                if mode == CliMode::Filter {
+                    state.explorer.filter.clone_from(&state.cli.buffer);
+                }
+                state.dirty = true;
+            }
+            Vec::new()
+        }
+        KeyCode::Char(ch) if no_ctrl_alt(key.modifiers) => {
+            state.cli.push_char(ch);
+            if mode == CliMode::Filter {
+                state.explorer.filter.clone_from(&state.cli.buffer);
+            }
+            state.dirty = true;
+            Vec::new()
+        }
+        _ => Vec::new(),
+    }
+}
+
+fn dispatch_cli_command(state: &mut AppState, cmd: &str) -> Vec<Effect> {
+    let mut parts = cmd.split_whitespace();
+    let Some(verb) = parts.next() else {
+        return Vec::new();
+    };
+    match verb {
+        "q" | "quit" => request_quit(state),
+        "close" => {
+            if matches!(state.overlay, Overlay::Image(_)) {
+                state.overlay = Overlay::None;
+                state.dirty = true;
+            }
+            Vec::new()
+        }
+        "tabclose" => {
+            if state.tabs.close_active() {
+                state.dirty = true;
+            }
+            Vec::new()
+        }
+        "tab" => {
+            if let Some(arg) = parts.next()
+                && let Ok(num) = arg.parse::<usize>()
+                && num >= 1
+                && state.tabs.select(num - 1)
+            {
+                state.dirty = true;
+            }
+            Vec::new()
+        }
+        _ => Vec::new(),
+    }
+}
+
+fn handle_image_modal_key(state: &mut AppState, key: KeyEvent) -> Vec<Effect> {
+    match key.code {
+        KeyCode::Char(':') if no_ctrl_alt(key.modifiers) => {
+            enter_cli(state, CliMode::Command);
+            Vec::new()
+        }
+        KeyCode::Char('/') if no_ctrl_alt(key.modifiers) => {
+            enter_cli(state, CliMode::Filter);
+            Vec::new()
+        }
+        KeyCode::Esc | KeyCode::Char('q') if key.modifiers == KeyModifiers::NONE => {
+            state.overlay = Overlay::None;
+            state.dirty = true;
+            Vec::new()
+        }
+        KeyCode::Char('n' | 'l') | KeyCode::Right if key.modifiers == KeyModifiers::NONE => {
+            cycle_image(state, true)
+        }
+        KeyCode::Char('p' | 'h') | KeyCode::Left if key.modifiers == KeyModifiers::NONE => {
+            cycle_image(state, false)
+        }
+        _ => Vec::new(),
+    }
+}
+
+fn cycle_image(state: &mut AppState, forward: bool) -> Vec<Effect> {
+    let Overlay::Image(modal) = &mut state.overlay else {
+        return Vec::new();
+    };
+    let moved = if forward {
+        modal.next_image()
+    } else {
+        modal.prev_image()
+    };
+    if !moved {
+        return Vec::new();
+    }
+    modal.decoded_size = None;
+    let req = modal.decode_req.next();
+    let Some(path) = modal.current_path().map(ToOwned::to_owned) else {
+        return Vec::new();
+    };
+    state.dirty = true;
+    vec![Effect::DecodeImage { req, path }]
+}
+
+fn handle_viewport_key(state: &mut AppState, key: KeyEvent) -> Vec<Effect> {
+    if key.modifiers == KeyModifiers::CONTROL && key.code == KeyCode::Char('c') {
+        if state.status.message.take().is_some() {
+            state.dirty = true;
+        }
+        return Vec::new();
+    }
+
+    if key.modifiers == KeyModifiers::ALT
+        && let KeyCode::Char(digit @ '1'..='9') = key.code
+    {
+        let idx = if digit == '9' {
+            state.tabs.tabs.len().saturating_sub(1)
+        } else {
+            usize::from(digit as u8 - b'1')
+        };
+        if state.tabs.select(idx) {
+            state.dirty = true;
+        }
+        return Vec::new();
+    }
+
+    match key.code {
+        KeyCode::Char(':') if no_ctrl_alt(key.modifiers) => {
+            enter_cli(state, CliMode::Command);
+            Vec::new()
+        }
+        KeyCode::Char('/') if no_ctrl_alt(key.modifiers) => {
+            enter_cli(state, CliMode::Filter);
+            Vec::new()
+        }
+        KeyCode::Char('q') if key.modifiers == KeyModifiers::NONE => match state.tabs.active_tab().kind {
+            TabKind::Explorer => request_quit(state),
+            TabKind::Document(_) => {
+                if state.tabs.close_active() {
+                    state.dirty = true;
+                }
+                Vec::new()
+            }
+        },
+        _ => Vec::new(),
+    }
+}
+
+fn enter_cli(state: &mut AppState, mode: CliMode) {
+    state.focus = Focus::Cli(mode);
+    state.cli.clear();
+    if mode == CliMode::Filter {
+        state.cli.push_str(&state.explorer.filter);
+    }
+    state.dirty = true;
+}
+
+fn request_quit(state: &mut AppState) -> Vec<Effect> {
+    if state.status.active_jobs > 0 {
+        state.overlay = Overlay::Confirm(ConfirmState {
+            prompt: "Jobs are running. Quit anyway? (y/n)".to_owned(),
+            action: ConfirmAction::Quit,
+        });
+        state.dirty = true;
+        Vec::new()
+    } else {
+        state.should_quit = true;
+        vec![Effect::Quit]
+    }
+}
+
+fn no_ctrl_alt(modifiers: KeyModifiers) -> bool {
+    !modifiers.intersects(KeyModifiers::CONTROL | KeyModifiers::ALT)
+}
+
+#[cfg(test)]
+mod tests {
+    use std::path::PathBuf;
+
+    use clifexp_platform::meta::{Entry, EntryKind};
+    use crossterm::event::{KeyCode, KeyEvent, KeyEventKind, KeyModifiers};
+
+    use super::*;
+    use crate::state::req::ReqSlot;
+    use crate::state::types::{INFO_MESSAGE_TICKS, ImageModalState};
+
+    fn key(code: KeyCode) -> AppEvent {
+        AppEvent::Key(KeyEvent::new(code, KeyModifiers::NONE))
+    }
+
+    fn key_mod(code: KeyCode, modifiers: KeyModifiers) -> AppEvent {
+        AppEvent::Key(KeyEvent::new(code, modifiers))
+    }
+
+    fn type_text(state: &mut AppState, text: &str) {
+        for ch in text.chars() {
+            let _ = update(state, key(KeyCode::Char(ch)));
+        }
+    }
+
+    fn new_state() -> AppState {
+        AppState::new(PathBuf::from("/tmp"))
+    }
+
+    fn dummy_entry(name: &str) -> Entry {
+        Entry {
+            name: name.to_owned(),
+            path: PathBuf::from("/tmp").join(name),
+            kind: EntryKind::File,
+            size: Some(42),
+            mtime: None,
+            perms: None,
+            is_hidden: false,
+            link_target: None,
+            error: None,
+        }
+    }
+
+    #[test]
+    fn focus_transitions_table() {
+        struct Case {
+            name: &'static str,
+            setup: fn(&mut AppState),
+            events: Vec<AppEvent>,
+            expected_focus: Focus,
+            expected_filter: &'static str,
+            expected_overlay_is_none: bool,
+            expected_active_tab: usize,
+        }
+
+        let cases = vec![
+            Case {
+                name: "explorer -> ':' -> CliCommand",
+                setup: |_| {},
+                events: vec![key(KeyCode::Char(':'))],
+                expected_focus: Focus::Cli(CliMode::Command),
+                expected_filter: "",
+                expected_overlay_is_none: true,
+                expected_active_tab: 0,
+            },
+            Case {
+                name: "CliCommand -> Esc -> ExplorerNormal",
+                setup: |_| {},
+                events: vec![
+                    key(KeyCode::Char(':')),
+                    key(KeyCode::Char('l')),
+                    key(KeyCode::Esc),
+                ],
+                expected_focus: Focus::Viewport,
+                expected_filter: "",
+                expected_overlay_is_none: true,
+                expected_active_tab: 0,
+            },
+            Case {
+                name: "CliCommand -> Enter -> ExplorerNormal",
+                setup: |_| {},
+                events: vec![
+                    key(KeyCode::Char(':')),
+                    key(KeyCode::Char('p')),
+                    key(KeyCode::Char('w')),
+                    key(KeyCode::Char('d')),
+                    key(KeyCode::Enter),
+                ],
+                expected_focus: Focus::Viewport,
+                expected_filter: "",
+                expected_overlay_is_none: true,
+                expected_active_tab: 0,
+            },
+            Case {
+                name: "explorer -> '/' -> CliFilter updates live filter",
+                setup: |_| {},
+                events: vec![
+                    key(KeyCode::Char('/')),
+                    key(KeyCode::Char('r')),
+                    key(KeyCode::Char('s')),
+                ],
+                expected_focus: Focus::Cli(CliMode::Filter),
+                expected_filter: "rs",
+                expected_overlay_is_none: true,
+                expected_active_tab: 0,
+            },
+            Case {
+                name: "CliFilter -> Esc clears filter and returns",
+                setup: |_| {},
+                events: vec![
+                    key(KeyCode::Char('/')),
+                    key(KeyCode::Char('r')),
+                    key(KeyCode::Char('s')),
+                    key(KeyCode::Esc),
+                ],
+                expected_focus: Focus::Viewport,
+                expected_filter: "",
+                expected_overlay_is_none: true,
+                expected_active_tab: 0,
+            },
+            Case {
+                name: "CliFilter -> Enter keeps filter and returns",
+                setup: |_| {},
+                events: vec![
+                    key(KeyCode::Char('/')),
+                    key(KeyCode::Char('r')),
+                    key(KeyCode::Char('s')),
+                    key(KeyCode::Enter),
+                ],
+                expected_focus: Focus::Viewport,
+                expected_filter: "rs",
+                expected_overlay_is_none: true,
+                expected_active_tab: 0,
+            },
+            Case {
+                name: "ImageModal -> Esc -> ExplorerNormal",
+                setup: |s| {
+                    s.overlay = Overlay::Image(ImageModalState::new(
+                        vec![PathBuf::from("a.png"), PathBuf::from("b.png")],
+                        0,
+                    ));
+                },
+                events: vec![key(KeyCode::Esc)],
+                expected_focus: Focus::Viewport,
+                expected_filter: "",
+                expected_overlay_is_none: true,
+                expected_active_tab: 0,
+            },
+            Case {
+                name: "ImageModal -> :close -> ExplorerNormal",
+                setup: |s| {
+                    s.overlay = Overlay::Image(ImageModalState::new(vec![PathBuf::from("a.png")], 0));
+                },
+                events: vec![
+                    key(KeyCode::Char(':')),
+                    key(KeyCode::Char('c')),
+                    key(KeyCode::Char('l')),
+                    key(KeyCode::Char('o')),
+                    key(KeyCode::Char('s')),
+                    key(KeyCode::Char('e')),
+                    key(KeyCode::Enter),
+                ],
+                expected_focus: Focus::Viewport,
+                expected_filter: "",
+                expected_overlay_is_none: true,
+                expected_active_tab: 0,
+            },
+            Case {
+                name: "ImageModal -> ':' -> Esc preserves ImageModal",
+                setup: |s| {
+                    s.overlay = Overlay::Image(ImageModalState::new(vec![PathBuf::from("a.png")], 0));
+                },
+                events: vec![key(KeyCode::Char(':')), key(KeyCode::Esc)],
+                expected_focus: Focus::Viewport,
+                expected_filter: "",
+                expected_overlay_is_none: false,
+                expected_active_tab: 0,
+            },
+            Case {
+                name: "DocumentTab -> Alt+1 -> ExplorerNormal",
+                setup: |s| {
+                    s.tabs.open_doc(PathBuf::from("/tmp/readme.md"));
+                },
+                events: vec![key_mod(KeyCode::Char('1'), KeyModifiers::ALT)],
+                expected_focus: Focus::Viewport,
+                expected_filter: "",
+                expected_overlay_is_none: true,
+                expected_active_tab: 0,
+            },
+            Case {
+                name: "DocumentTab -> :tab 1 -> ExplorerNormal",
+                setup: |s| {
+                    s.tabs.open_doc(PathBuf::from("/tmp/readme.md"));
+                },
+                events: vec![
+                    key(KeyCode::Char(':')),
+                    key(KeyCode::Char('t')),
+                    key(KeyCode::Char('a')),
+                    key(KeyCode::Char('b')),
+                    key(KeyCode::Char(' ')),
+                    key(KeyCode::Char('1')),
+                    key(KeyCode::Enter),
+                ],
+                expected_focus: Focus::Viewport,
+                expected_filter: "",
+                expected_overlay_is_none: true,
+                expected_active_tab: 0,
+            },
+            Case {
+                name: "DocumentTab -> :tabclose -> ExplorerNormal",
+                setup: |s| {
+                    s.tabs.open_doc(PathBuf::from("/tmp/readme.md"));
+                },
+                events: vec![
+                    key(KeyCode::Char(':')),
+                    key(KeyCode::Char('t')),
+                    key(KeyCode::Char('a')),
+                    key(KeyCode::Char('b')),
+                    key(KeyCode::Char('c')),
+                    key(KeyCode::Char('l')),
+                    key(KeyCode::Char('o')),
+                    key(KeyCode::Char('s')),
+                    key(KeyCode::Char('e')),
+                    key(KeyCode::Enter),
+                ],
+                expected_focus: Focus::Viewport,
+                expected_filter: "",
+                expected_overlay_is_none: true,
+                expected_active_tab: 0,
+            },
+            Case {
+                name: "DocumentTab -> q closes tab and returns to ExplorerNormal",
+                setup: |s| {
+                    s.tabs.open_doc(PathBuf::from("/tmp/readme.md"));
+                },
+                events: vec![key(KeyCode::Char('q'))],
+                expected_focus: Focus::Viewport,
+                expected_filter: "",
+                expected_overlay_is_none: true,
+                expected_active_tab: 0,
+            },
+        ];
+
+        for case in cases {
+            let mut state = new_state();
+            (case.setup)(&mut state);
+            for ev in case.events {
+                let _ = update(&mut state, ev);
+            }
+            assert_eq!(state.focus, case.expected_focus, "case: {}", case.name);
+            assert_eq!(state.explorer.filter, case.expected_filter, "case: {}", case.name);
+            assert_eq!(
+                matches!(state.overlay, Overlay::None),
+                case.expected_overlay_is_none,
+                "case: {}",
+                case.name
+            );
+            assert_eq!(state.tabs.active, case.expected_active_tab, "case: {}", case.name);
+        }
+    }
+
+    #[test]
+    fn image_modal_cycles_next_and_prev_with_wrap() {
+        let mut state = new_state();
+        state.overlay = Overlay::Image(ImageModalState::new(
+            vec![
+                PathBuf::from("a.png"),
+                PathBuf::from("b.png"),
+                PathBuf::from("c.png"),
+            ],
+            0,
+        ));
+
+        let eff = update(&mut state, key(KeyCode::Char('n')));
+        assert_eq!(eff.len(), 1);
+        assert!(matches!(
+            &state.overlay,
+            Overlay::Image(m) if m.index == 1
+        ));
+
+        let _ = update(&mut state, key(KeyCode::Char('p')));
+        let _ = update(&mut state, key(KeyCode::Char('p')));
+        assert!(matches!(
+            &state.overlay,
+            Overlay::Image(m) if m.index == 2
+        ));
+    }
+
+    #[test]
+    fn quit_without_jobs_exits_immediately() {
+        let mut state = new_state();
+        let effects = update(&mut state, key(KeyCode::Char('q')));
+        assert!(state.should_quit);
+        assert_eq!(effects, vec![Effect::Quit]);
+    }
+
+    #[test]
+    fn quit_confirm_y_n_esc() {
+        let responses = [
+            (KeyCode::Char('y'), true, vec![Effect::Quit]),
+            (KeyCode::Char('n'), false, Vec::new()),
+            (KeyCode::Esc, false, Vec::new()),
+        ];
+
+        for (answer, expect_quit, expect_effects) in responses {
+            let mut state = new_state();
+            state.status.active_jobs = 1;
+
+            let effects = update(&mut state, key(KeyCode::Char('q')));
+            assert!(effects.is_empty());
+            assert!(!state.should_quit);
+            assert!(matches!(state.overlay, Overlay::Confirm(_)));
+
+            let effects = update(&mut state, key(answer));
+            assert_eq!(state.should_quit, expect_quit);
+            assert_eq!(effects, expect_effects);
+            assert_eq!(state.overlay, Overlay::None);
+        }
+    }
+
+    #[test]
+    fn resize_and_tick_behavior() {
+        let mut state = new_state();
+
+        let _ = update(&mut state, AppEvent::Tick);
+        assert!(!state.dirty);
+
+        let _ = update(&mut state, AppEvent::Resize(120, 40));
+        assert_eq!(state.viewport_size, (120, 40));
+        assert!(state.dirty);
+
+        state.dirty = false;
+        state.status.active_jobs = 1;
+        let _ = update(&mut state, AppEvent::Tick);
+        assert_eq!(state.status.spinner_tick, 1);
+        assert!(state.dirty);
+
+        state.status.active_jobs = 0;
+        state.status.set_info("copied");
+        state.dirty = false;
+        for _ in 0..(INFO_MESSAGE_TICKS - 1) {
+            let _ = update(&mut state, AppEvent::Tick);
+            assert!(state.status.message.is_some());
+            assert!(!state.dirty);
+        }
+        let _ = update(&mut state, AppEvent::Tick);
+        assert!(state.status.message.is_none());
+        assert!(state.dirty);
+    }
+
+    #[test]
+    fn req_slot_drops_stale_and_applies_latest() {
+        let mut slot = ReqSlot::new();
+        assert!(!slot.is_current(slot.latest()));
+
+        let first = slot.next();
+        let second = slot.next();
+        assert!(first < second);
+        assert!(!slot.is_current(first));
+        assert!(slot.is_current(second));
+
+        let mut applied = None;
+        assert!(!slot.accept(first, "stale", |v| applied = Some(v)));
+        assert_eq!(applied, None);
+        assert!(slot.accept(second, "latest", |v| applied = Some(v)));
+        assert_eq!(applied, Some("latest"));
+    }
+
+    #[test]
+    fn dir_loaded_drops_stale_request_and_applies_latest() {
+        let mut state = new_state();
+        let stale_req = state.explorer.dir_req.next();
+        let latest_req = state.explorer.dir_req.next();
+
+        let _ = update(
+            &mut state,
+            AppEvent::DirLoaded {
+                req: stale_req,
+                path: PathBuf::from("/stale"),
+                result: Ok(vec![dummy_entry("old.txt")]),
+            },
+        );
+        assert!(!state.dirty);
+        assert!(state.explorer.entries.is_empty());
+
+        let _ = update(
+            &mut state,
+            AppEvent::DirLoaded {
+                req: latest_req,
+                path: PathBuf::from("/fresh"),
+                result: Ok(vec![dummy_entry("new.txt")]),
+            },
+        );
+        assert!(state.dirty);
+        assert_eq!(state.explorer.cwd.path, PathBuf::from("/fresh"));
+        assert_eq!(state.explorer.entries.len(), 1);
+        assert_eq!(state.explorer.entries[0].name, "new.txt");
+    }
+
+    #[test]
+    fn image_decoded_drops_stale_request_and_applies_latest() {
+        let mut state = new_state();
+        let mut modal = ImageModalState::new(vec![PathBuf::from("a.png")], 0);
+        let stale_req = modal.decode_req.next();
+        let latest_req = modal.decode_req.next();
+        state.overlay = Overlay::Image(modal);
+
+        let _ = update(
+            &mut state,
+            AppEvent::ImageDecoded {
+                req: stale_req,
+                result: Ok((100, 100)),
+            },
+        );
+        assert!(!state.dirty);
+        assert!(matches!(
+            &state.overlay,
+            Overlay::Image(m) if m.decoded_size.is_none()
+        ));
+
+        let _ = update(
+            &mut state,
+            AppEvent::ImageDecoded {
+                req: latest_req,
+                result: Ok((800, 600)),
+            },
+        );
+        assert!(state.dirty);
+        assert!(matches!(
+            &state.overlay,
+            Overlay::Image(m) if m.decoded_size == Some((800, 600))
+        ));
+    }
+
+    #[test]
+    fn key_release_events_are_ignored() {
+        let mut state = new_state();
+        let mut ev = KeyEvent::new(KeyCode::Char('q'), KeyModifiers::NONE);
+        ev.kind = KeyEventKind::Release;
+        let effects = update(&mut state, AppEvent::Key(ev));
+        assert!(effects.is_empty());
+        assert!(!state.should_quit);
+    }
+
+    #[test]
+    fn cli_command_records_history() {
+        let mut state = new_state();
+        let _ = update(&mut state, key(KeyCode::Char(':')));
+        type_text(&mut state, "ls -a");
+        let _ = update(&mut state, key(KeyCode::Enter));
+        assert_eq!(state.cli.history, vec!["ls -a"]);
+        assert!(state.cli.buffer.is_empty());
+    }
+
+    #[test]
+    fn state_module_has_no_fs_or_process_usage() {
+        let sources = [
+            ("mod.rs", include_str!("mod.rs")),
+            ("req.rs", include_str!("req.rs")),
+            ("types.rs", include_str!("types.rs")),
+            ("update.rs", include_str!("update.rs")),
+        ];
+        let forbidden = ["std::fs", "std::process", "std::net"];
+        for (name, src) in sources {
+            let prod = src.split("#[cfg(test)]").next().unwrap_or(src);
+            for pat in forbidden {
+                assert!(
+                    !prod.contains(pat),
+                    "forbidden I/O usage `{pat}` found in state/{name}"
+                );
+            }
+        }
+    }
+}
