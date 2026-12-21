@@ -1,6 +1,9 @@
 use crossterm::event::{KeyCode, KeyEvent, KeyEventKind, KeyModifiers};
 
 use crate::event::{AppEvent, Effect};
+use crate::state::keymap::{
+    Action, KeyContext, PENDING_KEY_TIMEOUT, PendingKey, is_chord_prefix, lookup_chord, lookup_key,
+};
 use crate::state::types::{
     AppState, CliMode, ConfirmAction, ConfirmState, Focus, MessageLevel, Overlay, TabKind,
 };
@@ -90,11 +93,22 @@ fn handle_tick(state: &mut AppState) {
         state.status.message = None;
         state.dirty = true;
     }
+    if let Some(pending) = state.pending_key
+        && state.clock.now() >= pending.expires_at
+    {
+        state.pending_key = None;
+    }
 }
 
 fn handle_key(state: &mut AppState, key: KeyEvent) -> Vec<Effect> {
     if key.kind != KeyEventKind::Press {
         return Vec::new();
+    }
+
+    if let Some(pending) = state.pending_key
+        && state.clock.now() >= pending.expires_at
+    {
+        state.pending_key = None;
     }
 
     if state
@@ -108,15 +122,13 @@ fn handle_key(state: &mut AppState, key: KeyEvent) -> Vec<Effect> {
     }
 
     if matches!(state.overlay, Overlay::Confirm(_)) {
+        state.pending_key = None;
         return handle_confirm_key(state, key);
     }
 
     if let Focus::Cli(mode) = state.focus {
+        state.pending_key = None;
         return handle_cli_key(state, mode, key);
-    }
-
-    if matches!(state.overlay, Overlay::Image(_)) {
-        return handle_image_modal_key(state, key);
     }
 
     handle_viewport_key(state, key)
@@ -314,28 +326,175 @@ fn dispatch_cli_command(state: &mut AppState, cmd: &str) -> Vec<Effect> {
     }
 }
 
-fn handle_image_modal_key(state: &mut AppState, key: KeyEvent) -> Vec<Effect> {
-    match key.code {
-        KeyCode::Char(':') if no_ctrl_alt(key.modifiers) => {
+fn active_key_context(state: &AppState) -> KeyContext {
+    if matches!(state.overlay, Overlay::Image(_)) {
+        KeyContext::ImageModal
+    } else {
+        match state.tabs.active_tab().kind {
+            TabKind::Explorer => KeyContext::Explorer,
+            TabKind::Document(_) => KeyContext::DocumentTab,
+        }
+    }
+}
+
+fn handle_viewport_key(state: &mut AppState, key: KeyEvent) -> Vec<Effect> {
+    let ctx = active_key_context(state);
+
+    if let Some(pending) = state.pending_key.take() {
+        if let KeyCode::Char(ch) = key.code
+            && no_ctrl_alt(key.modifiers)
+            && let Some(action) = lookup_chord(ctx, pending.prefix, ch)
+        {
+            return dispatch_action(state, action);
+        }
+        return Vec::new();
+    }
+
+    if let KeyCode::Char(ch) = key.code
+        && no_ctrl_alt(key.modifiers)
+        && is_chord_prefix(ctx, ch)
+    {
+        state.pending_key = Some(PendingKey {
+            prefix: ch,
+            expires_at: state.clock.now() + PENDING_KEY_TIMEOUT,
+        });
+        return Vec::new();
+    }
+
+    let Some(action) = lookup_key(ctx, key) else {
+        return Vec::new();
+    };
+    dispatch_action(state, action)
+}
+
+fn dispatch_action(state: &mut AppState, action: Action) -> Vec<Effect> {
+    match action {
+        Action::FocusCliCommand => {
             enter_cli(state, CliMode::Command);
             Vec::new()
         }
-        KeyCode::Char('/') if no_ctrl_alt(key.modifiers) => {
+        Action::FocusCliFilter => {
             enter_cli(state, CliMode::Filter);
             Vec::new()
         }
-        KeyCode::Esc | KeyCode::Char('q') if key.modifiers == KeyModifiers::NONE => {
+        Action::NextTab => {
+            if matches!(state.overlay, Overlay::Image(_)) {
+                state.overlay = Overlay::None;
+                state.dirty = true;
+            }
+            if state.tabs.next() {
+                state.dirty = true;
+            }
+            Vec::new()
+        }
+        Action::PrevTab => {
+            if matches!(state.overlay, Overlay::Image(_)) {
+                state.overlay = Overlay::None;
+                state.dirty = true;
+            }
+            if state.tabs.prev() {
+                state.dirty = true;
+            }
+            Vec::new()
+        }
+        Action::GoToTab(num) => {
+            let idx = if num == 9 {
+                state.tabs.tabs.len().saturating_sub(1)
+            } else {
+                usize::from(num.saturating_sub(1))
+            };
+            if matches!(state.overlay, Overlay::Image(_)) {
+                state.overlay = Overlay::None;
+                state.dirty = true;
+            }
+            if state.tabs.select(idx) {
+                state.dirty = true;
+            }
+            Vec::new()
+        }
+        Action::CancelOrClearMessage => {
+            if state.status.message.take().is_some() {
+                state.dirty = true;
+            }
+            Vec::new()
+        }
+        Action::OpenHelp => {
+            if matches!(state.overlay, Overlay::Image(_)) {
+                state.overlay = Overlay::None;
+            }
+            let _ = state.tabs.open_help();
+            state.dirty = true;
+            Vec::new()
+        }
+        Action::ImageNext => cycle_image(state, true),
+        Action::ImagePrev => cycle_image(state, false),
+        Action::CloseOverlay => {
             state.overlay = Overlay::None;
             state.dirty = true;
             Vec::new()
         }
-        KeyCode::Char('n' | 'l') | KeyCode::Right if key.modifiers == KeyModifiers::NONE => {
-            cycle_image(state, true)
+        Action::Quit => request_quit(state),
+        Action::CloseTab => {
+            if state.tabs.close_active() {
+                state.dirty = true;
+            }
+            Vec::new()
         }
-        KeyCode::Char('p' | 'h') | KeyCode::Left if key.modifiers == KeyModifiers::NONE => {
-            cycle_image(state, false)
+        Action::CursorFirst => {
+            if state.explorer.cursor != 0 || state.explorer.scroll != 0 {
+                state.explorer.cursor = 0;
+                state.explorer.scroll = 0;
+                state.dirty = true;
+            }
+            Vec::new()
         }
-        _ => Vec::new(),
+        Action::CursorLast => {
+            if let Some(last) = state.explorer.entries.len().checked_sub(1)
+                && state.explorer.cursor != last
+            {
+                state.explorer.cursor = last;
+                state.dirty = true;
+            }
+            Vec::new()
+        }
+        Action::ScrollTop => {
+            if let TabKind::Document(doc) = &mut state.tabs.tabs[state.tabs.active].kind
+                && doc.scroll != 0
+            {
+                doc.scroll = 0;
+                state.dirty = true;
+            }
+            Vec::new()
+        }
+        Action::ToggleHidden => {
+            state.explorer.show_hidden = !state.explorer.show_hidden;
+            state.dirty = true;
+            Vec::new()
+        }
+        Action::ToggleToc => {
+            if let TabKind::Document(doc) = &mut state.tabs.tabs[state.tabs.active].kind {
+                doc.toc_visible = !doc.toc_visible;
+                state.dirty = true;
+            }
+            Vec::new()
+        }
+        Action::CursorDown
+        | Action::CursorUp
+        | Action::HalfPageDown
+        | Action::HalfPageUp
+        | Action::PageDown
+        | Action::PageUp
+        | Action::OpenSelected
+        | Action::ParentDir
+        | Action::Reload
+        | Action::GoHome
+        | Action::ScrollDown
+        | Action::ScrollUp
+        | Action::ScrollBottom
+        | Action::SearchNext
+        | Action::SearchPrev
+        | Action::NextPage
+        | Action::PrevPage => Vec::new(),
     }
 }
 
@@ -358,50 +517,6 @@ fn cycle_image(state: &mut AppState, forward: bool) -> Vec<Effect> {
     };
     state.dirty = true;
     vec![Effect::DecodeImage { req, path }]
-}
-
-fn handle_viewport_key(state: &mut AppState, key: KeyEvent) -> Vec<Effect> {
-    if key.modifiers == KeyModifiers::CONTROL && key.code == KeyCode::Char('c') {
-        if state.status.message.take().is_some() {
-            state.dirty = true;
-        }
-        return Vec::new();
-    }
-
-    if key.modifiers == KeyModifiers::ALT
-        && let KeyCode::Char(digit @ '1'..='9') = key.code
-    {
-        let idx = if digit == '9' {
-            state.tabs.tabs.len().saturating_sub(1)
-        } else {
-            usize::from(digit as u8 - b'1')
-        };
-        if state.tabs.select(idx) {
-            state.dirty = true;
-        }
-        return Vec::new();
-    }
-
-    match key.code {
-        KeyCode::Char(':') if no_ctrl_alt(key.modifiers) => {
-            enter_cli(state, CliMode::Command);
-            Vec::new()
-        }
-        KeyCode::Char('/') if no_ctrl_alt(key.modifiers) => {
-            enter_cli(state, CliMode::Filter);
-            Vec::new()
-        }
-        KeyCode::Char('q') if key.modifiers == KeyModifiers::NONE => match state.tabs.active_tab().kind {
-            TabKind::Explorer => request_quit(state),
-            TabKind::Document(_) => {
-                if state.tabs.close_active() {
-                    state.dirty = true;
-                }
-                Vec::new()
-            }
-        },
-        _ => Vec::new(),
-    }
 }
 
 fn enter_cli(state: &mut AppState, mode: CliMode) {
@@ -875,13 +990,209 @@ mod tests {
     }
 
     #[test]
-    fn key_release_events_are_ignored() {
+    fn key_release_and_repeat_events_are_ignored() {
+        for kind in [KeyEventKind::Release, KeyEventKind::Repeat] {
+            let mut state = new_state();
+            let mut ev = KeyEvent::new(KeyCode::Char('q'), KeyModifiers::NONE);
+            ev.kind = kind;
+            let effects = update(&mut state, AppEvent::Key(ev));
+            assert!(effects.is_empty());
+            assert!(!state.should_quit);
+        }
+    }
+
+    #[test]
+    fn keymap_global_bindings_and_fallbacks() {
+        let ctrl_shift = KeyModifiers::CONTROL | KeyModifiers::SHIFT;
+        assert_eq!(
+            lookup_key(
+                KeyContext::Explorer,
+                KeyEvent::new(KeyCode::Tab, KeyModifiers::CONTROL)
+            ),
+            Some(Action::NextTab)
+        );
+        assert_eq!(
+            lookup_key(KeyContext::Explorer, KeyEvent::new(KeyCode::Tab, ctrl_shift)),
+            Some(Action::PrevTab)
+        );
+        assert_eq!(
+            lookup_key(KeyContext::Explorer, KeyEvent::new(KeyCode::BackTab, ctrl_shift)),
+            Some(Action::PrevTab)
+        );
+        assert_eq!(
+            lookup_key(
+                KeyContext::Explorer,
+                KeyEvent::new(KeyCode::BackTab, KeyModifiers::CONTROL)
+            ),
+            Some(Action::PrevTab)
+        );
+        assert_eq!(
+            lookup_key(
+                KeyContext::Explorer,
+                KeyEvent::new(KeyCode::Char('.'), KeyModifiers::ALT)
+            ),
+            Some(Action::NextTab)
+        );
+        assert_eq!(
+            lookup_key(
+                KeyContext::Explorer,
+                KeyEvent::new(KeyCode::Char(','), KeyModifiers::ALT)
+            ),
+            Some(Action::PrevTab)
+        );
+        assert_eq!(
+            lookup_key(
+                KeyContext::DocumentTab,
+                KeyEvent::new(KeyCode::Char('1'), KeyModifiers::CONTROL)
+            ),
+            Some(Action::GoToTab(1))
+        );
+        for digit in 1u8..=9 {
+            let ch = char::from(b'0' + digit);
+            assert_eq!(
+                lookup_key(
+                    KeyContext::Explorer,
+                    KeyEvent::new(KeyCode::Char(ch), KeyModifiers::ALT)
+                ),
+                Some(Action::GoToTab(digit))
+            );
+        }
+        assert_eq!(
+            lookup_chord(KeyContext::Explorer, 'g', 't'),
+            Some(Action::NextTab)
+        );
+        assert_eq!(
+            lookup_chord(KeyContext::Explorer, 'g', 'T'),
+            Some(Action::PrevTab)
+        );
+        assert_eq!(
+            lookup_chord(KeyContext::Explorer, 'g', 'g'),
+            Some(Action::CursorFirst)
+        );
+        assert_eq!(
+            lookup_chord(KeyContext::DocumentTab, 'g', 'g'),
+            Some(Action::ScrollTop)
+        );
+    }
+
+    #[test]
+    fn tab_switching_chords_and_fallbacks_in_update() {
         let mut state = new_state();
-        let mut ev = KeyEvent::new(KeyCode::Char('q'), KeyModifiers::NONE);
-        ev.kind = KeyEventKind::Release;
-        let effects = update(&mut state, AppEvent::Key(ev));
-        assert!(effects.is_empty());
-        assert!(!state.should_quit);
+        state.tabs.open_doc(PathBuf::from("/tmp/a.md"));
+        state.tabs.open_doc(PathBuf::from("/tmp/b.md"));
+        state.tabs.select(0);
+
+        let _ = update(&mut state, key_mod(KeyCode::Tab, KeyModifiers::CONTROL));
+        assert_eq!(state.tabs.active, 1);
+
+        let _ = update(&mut state, key_mod(KeyCode::Char('.'), KeyModifiers::ALT));
+        assert_eq!(state.tabs.active, 2);
+
+        let _ = update(&mut state, key(KeyCode::Char('g')));
+        let _ = update(&mut state, key(KeyCode::Char('t')));
+        assert_eq!(state.tabs.active, 0);
+
+        let _ = update(
+            &mut state,
+            key_mod(KeyCode::BackTab, KeyModifiers::CONTROL | KeyModifiers::SHIFT),
+        );
+        assert_eq!(state.tabs.active, 2);
+
+        let _ = update(&mut state, key_mod(KeyCode::Char(','), KeyModifiers::ALT));
+        assert_eq!(state.tabs.active, 1);
+
+        let _ = update(&mut state, key(KeyCode::Char('g')));
+        let _ = update(&mut state, key_mod(KeyCode::Char('T'), KeyModifiers::SHIFT));
+        assert_eq!(state.tabs.active, 0);
+
+        let _ = update(&mut state, key_mod(KeyCode::Char('9'), KeyModifiers::ALT));
+        assert_eq!(state.tabs.active, 2);
+
+        let _ = update(&mut state, key_mod(KeyCode::Char('1'), KeyModifiers::CONTROL));
+        assert_eq!(state.tabs.active, 0);
+    }
+
+    #[test]
+    fn pending_prefix_gg_and_one_second_timeout() {
+        let clock = Arc::new(FakeClock::new(Instant::now()));
+        let mut state = AppState::with_clock(
+            PathBuf::from("/tmp"),
+            Arc::clone(&clock) as Arc<dyn crate::state::Clock>,
+        );
+        state.explorer.entries = vec![dummy_entry("a"), dummy_entry("b"), dummy_entry("c")];
+        state.explorer.cursor = 2;
+
+        let _ = update(&mut state, key(KeyCode::Char('g')));
+        assert!(state.pending_key.is_some());
+        clock.advance(Duration::from_millis(999));
+        let _ = update(&mut state, key(KeyCode::Char('g')));
+        assert!(state.pending_key.is_none());
+        assert_eq!(state.explorer.cursor, 0);
+
+        state.explorer.cursor = 2;
+        let _ = update(&mut state, key(KeyCode::Char('g')));
+        assert!(state.pending_key.is_some());
+        clock.advance(Duration::from_secs(1));
+        let _ = update(&mut state, AppEvent::Tick);
+        assert!(state.pending_key.is_none());
+
+        let _ = update(&mut state, key(KeyCode::Char('g')));
+        assert!(state.pending_key.is_some());
+        assert_eq!(state.explorer.cursor, 2);
+    }
+
+    #[test]
+    fn question_mark_opens_help_placeholder_and_dedups() {
+        let mut state = new_state();
+        let _ = update(&mut state, key(KeyCode::Char('?')));
+        assert_eq!(state.tabs.tabs.len(), 2);
+        assert_eq!(state.tabs.active, 1);
+        assert_eq!(state.tabs.active_tab().title, "Help");
+
+        let _ = update(&mut state, key_mod(KeyCode::Char('1'), KeyModifiers::ALT));
+        assert_eq!(state.tabs.active, 0);
+
+        let _ = update(&mut state, key_mod(KeyCode::Char('?'), KeyModifiers::SHIFT));
+        assert_eq!(state.tabs.tabs.len(), 2);
+        assert_eq!(state.tabs.active, 1);
+    }
+
+    #[test]
+    fn every_action_has_cli_command_in_registry() {
+        const CLI_REGISTRY: &[&str] = &[
+            ":",
+            "/",
+            ":next",
+            ":prev",
+            ":tab",
+            ":cancel",
+            ":help",
+            ":top",
+            ":bottom",
+            ":pagedown",
+            ":pageup",
+            ":open",
+            "cd ..",
+            ":hidden",
+            ":reload",
+            "cd",
+            ":quit",
+            ":close",
+            ":search-next",
+            ":search-prev",
+            ":toc",
+            ":page +1",
+            ":page -1",
+            ":tabclose",
+        ];
+        for &action in Action::ALL {
+            let cmd = action.cli_command();
+            assert!(!cmd.is_empty(), "empty CLI command for {action:?}");
+            assert!(
+                CLI_REGISTRY.contains(&cmd),
+                "CLI command `{cmd}` for {action:?} missing from registry"
+            );
+        }
     }
 
     #[test]
@@ -1052,6 +1363,7 @@ mod tests {
     fn state_module_has_no_fs_or_process_usage() {
         let sources = [
             ("cli.rs", include_str!("cli.rs")),
+            ("keymap.rs", include_str!("keymap.rs")),
             ("mod.rs", include_str!("mod.rs")),
             ("req.rs", include_str!("req.rs")),
             ("types.rs", include_str!("types.rs")),

@@ -5,6 +5,7 @@
 
 mod cli;
 mod clock;
+mod keymap;
 mod req;
 mod types;
 mod update;
@@ -12,6 +13,11 @@ mod update;
 pub use crate::event::{AppEvent, Effect};
 pub use cli::CliState;
 pub use clock::{Clock, FakeClock, SystemClock};
+pub use keymap::{
+    Action, ChordBinding, DOCUMENT_TAB_BINDINGS, DOCUMENT_TAB_CHORDS, EXPLORER_BINDINGS, EXPLORER_CHORDS,
+    GLOBAL_BINDINGS, GLOBAL_CHORDS, IMAGE_MODAL_BINDINGS, KeyBinding, KeyContext, PENDING_KEY_TIMEOUT,
+    PendingKey, bindings_for, chords_for, is_chord_prefix, lookup_chord, lookup_key,
+};
 pub use req::{ReqId, ReqSlot};
 pub use types::{
     AppState, CliMode, Config, ConfirmAction, ConfirmState, DocTabState, ExplorerState, Focus,
