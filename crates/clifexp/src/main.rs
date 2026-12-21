@@ -12,7 +12,7 @@ use std::process::ExitCode;
 
 use clap::Parser;
 use clifexp_engine as _;
-use clifexp_platform as _;
+use clifexp_platform::config::{self, LoadOutcome};
 use clifexp_render as _;
 use ratatui::Terminal;
 use ratatui::backend::CrosstermBackend;
@@ -22,7 +22,16 @@ use crate::state::AppState;
 
 fn main() -> ExitCode {
     let args = cli::Args::parse();
-    match run(&args.start_dir()) {
+    if args.print_default_config {
+        if let Err(err) = io::stdout().write_all(config::DEFAULT_CONFIG_TOML.as_bytes()) {
+            let _ = writeln!(io::stderr(), "{}: {err}", env!("CARGO_PKG_NAME"));
+            return ExitCode::FAILURE;
+        }
+        return ExitCode::SUCCESS;
+    }
+
+    let loaded_config = config::load(args.config.as_deref());
+    match run(&args.start_dir(), loaded_config) {
         Ok(()) => ExitCode::SUCCESS,
         Err(err) => {
             let _ = writeln!(io::stderr(), "{}: {err}", env!("CARGO_PKG_NAME"));
@@ -31,7 +40,7 @@ fn main() -> ExitCode {
     }
 }
 
-fn run(start_dir: &Path) -> io::Result<()> {
+fn run(start_dir: &Path, loaded_config: LoadOutcome) -> io::Result<()> {
     terminal::install_panic_hook();
 
     let (event_tx, event_rx) = crossbeam_channel::unbounded::<AppEvent>();
@@ -45,19 +54,19 @@ fn run(start_dir: &Path) -> io::Result<()> {
     let guard = terminal::TerminalGuard::enter()
         .map_err(|err| io::Error::new(err.kind(), format!("cannot start the UI: {err}")))?;
 
-    // Graphics picker query (T045) runs here before the input thread starts.
-
-    let result = run_ui(start_dir, &event_tx, &event_rx);
+    let result = run_ui(start_dir, loaded_config, &event_tx, &event_rx);
     drop(guard);
     result
 }
 
 fn run_ui(
     start_dir: &Path,
+    loaded_config: LoadOutcome,
     event_tx: &crossbeam_channel::Sender<AppEvent>,
     event_rx: &crossbeam_channel::Receiver<AppEvent>,
 ) -> io::Result<()> {
     let mut app = AppState::new(start_dir.to_path_buf());
+    app.apply_loaded_config(loaded_config);
     app.config.no_color = ui::no_color_from_env();
     app.config.home_dir = home_dir_from_env();
 

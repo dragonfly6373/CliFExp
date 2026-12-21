@@ -4,11 +4,13 @@ expression: "clifexp(&[\"--help\"])"
 ---
 A fast, keyboard-only terminal file explorer with a built-in command line, image previews and document tabs
 
-Usage: clifexp [PATH]
+Usage: clifexp [OPTIONS] [PATH]
 
 Arguments:
   [PATH]  Directory to open at startup. Defaults to the current directory
 
 Options:
-  -h, --help     Print help
-  -V, --version  Print version
+      --config <PATH>         Path to the configuration file
+      --print-default-config  Print the default configuration as TOML and exit
+  -h, --help                  Print help
+  -V, --version               Print version

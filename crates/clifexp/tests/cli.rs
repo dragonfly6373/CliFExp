@@ -21,6 +21,14 @@ fn help_output() {
     insta::assert_snapshot!(clifexp(&["--help"]));
 }
 
+#[test]
+fn print_default_config_round_trips() {
+    let stdout = clifexp(&["--print-default-config"]);
+    let (cfg, warnings) = clifexp_platform::config::parse_str(&stdout).expect("valid default config");
+    assert_eq!(cfg, clifexp_platform::config::Config::default());
+    assert!(warnings.is_empty());
+}
+
 /// With stdout captured (not a terminal), the UI must not start. Nothing may be written to stdout, so the
 /// guard never touched the terminal, and the error is reported on stderr (T010).
 #[test]
