@@ -1,7 +1,7 @@
 # Spec: Image Modal, Document Renderers, Archives & Data Tables
 
 - **Status:** Living
-- **ADRs:** 0008 (images), 0009 (doc pipeline), 0010 (PDF)
+- **ADRs:** 0020 (Desktop GUI `egui`/`eframe`), 0008 (TUI images), 0009 (doc pipeline), 0010 (PDF)
 
 ## 1. File-Type Dispatch
 
@@ -24,19 +24,19 @@ Size guards: text > 20 MB → only the first 20 MB is loaded, and a banner says 
 ## 2. Image Modal (FR-3.1 – 3.4)
 
 ### 2.1 Layout
-Centered `Block` with title `<filename>` and footer `< Prev (h/p)   i/n   Next (l/n) >`. The image is fit inside it,
-keeping its aspect ratio, using the font cell size the picker reports (default 8×16 when unknown).
+Centered floating modal (`egui::Window` / overlay in Desktop GUI; `Block` in `clifexp-tui`) with title `<filename>` and footer `< Prev (h/p)   i/n   Next (l/n) >` (clickable Prev/Next/Close buttons in Desktop GUI). The image fits inside the modal keeping its aspect ratio.
 
-### 2.2 Protocol selection
-- `Picker::from_query_stdio()` runs at startup (after entering the alt screen) and detects Kitty, Sixel and iTerm2 support plus the cell size.
-- Overrides: config `image.protocol = "auto|kitty|sixel|iterm2|halfblocks|ascii|none"` and env `CLIFEXP_IMAGE_PROTOCOL`.
-- **ASCII fallback** (adr/0014): a luminance-ramp renderer with color quantized to the palette. It is auto-selected on Windows when the console output code page isn't UTF-8 (or on undetectable legacy conhost), and on Unix for `TERM=dumb` or a non-UTF-8 locale. Precedence: env > config > tmux rule > ASCII auto rule > picker detection.
-- tmux: if `$TMUX` is set, force `halfblocks` unless the config says otherwise (passthrough is fragile). Document `allow-passthrough on` for users who opt in.
-- Windows Terminal ≥ 1.22 supports Sixel. conhost (Command Prompt) → halfblocks with a UTF-8 code page, otherwise ascii.
-- Images are decoded on a worker (`image` crate with features for png, jpeg, gif (first frame), webp and bmp only) and downscaled
-  to the modal pixel size **before** being handed to `ratatui-image`'s `StatefulProtocol`. The resize is cached per (path, size).
-- When an overlay closes or changes, graphics must be cleared. Kitty needs an explicit delete-image escape, which
-  `ratatui-image` handles when the widget stops rendering. Verify this per protocol in T047.
+### 2.2 Rendering & Protocol Selection
+- **Desktop GUI (`clifexp`, primary — adr/0020):**
+  - Images are decoded on a worker thread (`image` crate with features for `png`, `jpeg`, `gif` (first frame), `webp`, and `bmp` only) into RGBA pixel buffers (`egui::ColorImage`), optionally downscaled when larger than the display target, and uploaded as GPU textures (`egui::TextureHandle`) on the UI thread.
+  - Decoded textures are cached per `(path, target_size)` with neighbor prefetch (`i±1`).
+  - No terminal graphics protocol detection or escape-sequence cleanup is needed.
+- **Companion TUI (`clifexp-tui` only — adr/0008, adr/0014):**
+  - `Picker::from_query_stdio()` runs at startup (after entering the alt screen) and detects Kitty, Sixel and iTerm2 support plus the cell size.
+  - Overrides: config `image.protocol = "auto|kitty|sixel|iterm2|halfblocks|ascii|none"` and env `CLIFEXP_IMAGE_PROTOCOL`.
+  - **ASCII fallback** (adr/0014): luminance-ramp renderer for legacy Windows conhost or `TERM=dumb`/non-UTF-8 locales. Precedence: env > config > tmux rule > ASCII auto rule > picker detection.
+  - tmux: if `$TMUX` is set, force `halfblocks` unless config overrides.
+  - Overlay cleanup: clear graphics on modal close/change (including Kitty delete-image escape).
 
 ### 2.3 Gallery
 - `images_in_dir`: image-typed entries of the Explorer cwd in **current sort order, honoring the active filter and hidden toggle**.

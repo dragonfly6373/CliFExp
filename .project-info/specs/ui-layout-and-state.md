@@ -1,10 +1,24 @@
 # Spec: UI Layout, Modes & Keymap
 
 - **Status:** Living — source: `input/wireframe.md` §1–4
-- **ADRs:** 0004 (state machine), 0006 (output routing), 0008 (images)
+- **ADRs:** 0004 (state machine), 0006 (output routing), 0020 (Desktop GUI `egui`/`eframe` + `clifexp-tui`), 0008 (TUI images)
 
 ## 1. Screen Layout
 
+### Desktop GUI (`clifexp`, `eframe`/`egui`)
+Native OS window with four docked panels from top to bottom:
+
+| Region | Panel | Content |
+|---|---|---|
+| Tab bar | `TopBottomPanel::top` | `1: Explorer <cwd~>` (pinned) then `2: <name>` … Clickable tabs with close button on doc/output tabs, loading indicator, horizontal scroll on overflow. |
+| Main viewport | `CentralPanel` | Explorer (virtualized file table + resizable `SidePanel::right` preview pane) or active document/output tab (`DocViewer` + optional `SidePanel::left` TOC). |
+| Status bar | `TopBottomPanel::bottom` | Context segments separated by ` │ ` (see §5), job spinner, transient info/warn/error toast/message. |
+| Integrated CLI bar | `TopBottomPanel::bottom` | Persistent command/filter input bar (`:` command mode, `/` filter/search mode) with clickable focus, inline completion hint, and history navigation. |
+
+- Full mouse support (click to select, double-click to open/enter dir, scroll wheel, drag-resize preview divider, click breadcrumb/tabs/TOC/links) alongside all keyboard shortcuts in §6.
+- Floating overlays (image modal, confirm dialog, and in v1.5 command palette & archive peek) render as centered `egui::Window` / modal layers dimming the background.
+
+### Companion TUI (`clifexp-tui`, `ratatui`/`crossterm`)
 Vertical `Layout` from top to bottom:
 
 | Region | Height | Content |

@@ -2,10 +2,15 @@
 
 ## 1. Project Charter
 
-* **Project Name:** CliFExp <!-- TODO: confirm display name -->
-* **Core Goal:** TODO: Define the high-level objective and primary outcome.
-* **Invariants & Non-Goals:** TODO: List critical constraints and explicit non-goals.
-* **Ultimate Success Criteria:** TODO: Define measurable conditions for completion.
+* **Project Name:** CliFExp (`clifexp`)
+* **Core Goal:** A fast, cross-platform native Desktop File Explorer written in pure Rust (`egui`/`eframe`) for Linux, macOS, and Windows, featuring a GUI File Explorer with metadata, Git badges, preview pane, GPU-rendered image gallery modal, document reader tabs (Markdown, HTML, PDF, code/text), and an integrated persistent bottom CLI command bar running built-in Linux-style filesystem commands in-process. The existing terminal UI is preserved as a separate companion binary (`clifexp-tui`) sharing the same Rust core crates.
+* **Invariants & Non-Goals:**
+  * Pure Rust native desktop binary (`eframe`/`egui`) — no Electron, no WebView runtime, no WSL dependency on Windows.
+  * Built-in CLI commands run in-process via native Rust filesystem APIs (`VirtualFs`); never spawn `sh`, `cmd.exe`, or PowerShell.
+  * Full mouse and keyboard ergonomics in the Desktop GUI, while keeping every action reachable via keyboard shortcuts or the integrated CLI bar.
+  * Strict crate boundaries: `clifexp-platform`, `clifexp-engine`, and `clifexp-render` remain UI-agnostic (no `egui`/`eframe`/`ratatui`/`crossterm` dependencies).
+  * No built-in file editing/WYSIWYG and no remote filesystems before v2.5.
+* **Ultimate Success Criteria:** Cross-platform desktop binaries (Linux, macOS, Windows × x86_64/ARM64) passing all workspace tests, lints, and performance budgets, with Explorer + Preview pane, integrated CLI with all v1.0 builtins, floating image modal with gallery navigation, rich document tabs (Markdown/HTML/PDF/code + search + TOC), and companion `clifexp-tui` binary.
 
 ---
 
