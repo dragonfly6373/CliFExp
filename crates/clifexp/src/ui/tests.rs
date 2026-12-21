@@ -229,6 +229,31 @@ fn cli_focused_160x40() {
 }
 
 #[test]
+fn cli_long_input_scrolls_100x30() {
+    let mut state = base_state();
+    state.focus = Focus::Cli(CliMode::Command);
+    state.cli.push_str(
+        "cp /very/long/source/directory/path/archive-2026-final.tar.gz /another/very/long/destination/directory/path/backup-2026/",
+    );
+    let (buffer, cursor) = render_frame(&state, 100, 30);
+    assert_eq!(cursor, Some(Position::new(99, 29)));
+    insta::assert_snapshot!(format_snapshot(&buffer, cursor));
+}
+
+#[test]
+fn cli_wide_chars_scroll_and_cursor_display_width() {
+    let mut state = base_state();
+    state.focus = Focus::Cli(CliMode::Command);
+    state.cli.push_str("cp 日本語🚀");
+    let (_, cursor) = render_frame(&state, 100, 30);
+    assert_eq!(cursor, Some(Position::new(13, 29)));
+
+    let (vis, col) = crate::ui::cli::visible_slice("あいうえおか", "あいうえおか".len(), 10);
+    assert_eq!(vis, "うえおか");
+    assert_eq!(col, 8);
+}
+
+#[test]
 fn too_small_39x11() {
     let state = base_state();
     insta::assert_snapshot!(render_snapshot(&state, 39, 11));

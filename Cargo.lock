@@ -377,6 +377,8 @@ dependencies = [
  "insta",
  "ratatui",
  "signal-hook",
+ "unicode-segmentation",
+ "unicode-width",
 ]
 
 [[package]]
