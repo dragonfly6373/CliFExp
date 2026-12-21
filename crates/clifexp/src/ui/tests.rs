@@ -568,3 +568,135 @@ fn explorer_filtered_highlight_120x20() {
     );
     insta::assert_snapshot!(format_snapshot(&buffer, cursor));
 }
+
+#[test]
+fn preview_pane_hidden_at_99_columns_and_when_disabled() {
+    use clifexp_platform::vfs::VPath;
+    use crate::preview::PreviewContent;
+
+    let mut state = base_state();
+    state.explorer.preview.path = Some(VPath::local("/home/user/projects/clifexp/Cargo.toml"));
+    state.explorer.preview.content = Some(PreviewContent::Text {
+        lines: vec!["PREVIEW_MARKER_LINE".to_owned()],
+        truncated: false,
+    });
+
+    let (buf99, _) = render_frame(&state, 99, 40);
+    let buf99_ref = &buf99;
+    let text99: String = (0..40)
+        .flat_map(|y| (0..99).map(move |x| buf99_ref[(x, y)].symbol().to_owned()))
+        .collect();
+    assert!(!text99.contains("PREVIEW_MARKER_LINE"));
+
+    let (buf100, _) = render_frame(&state, 100, 40);
+    let buf100_ref = &buf100;
+    let text100: String = (0..40)
+        .flat_map(|y| (0..100).map(move |x| buf100_ref[(x, y)].symbol().to_owned()))
+        .collect();
+    assert!(text100.contains("PREVIEW_MARKER_LINE"));
+
+    state.config.file.preview.enabled = false;
+    let (buf_disabled, _) = render_frame(&state, 160, 40);
+    let buf_disabled_ref = &buf_disabled;
+    let text_disabled: String = (0..40)
+        .flat_map(|y| (0..160).map(move |x| buf_disabled_ref[(x, y)].symbol().to_owned()))
+        .collect();
+    assert!(!text_disabled.contains("PREVIEW_MARKER_LINE"));
+}
+
+#[test]
+fn preview_directory_160x40() {
+    use clifexp_platform::vfs::VPath;
+    use crate::preview::{PreviewContent, PreviewDirEntry};
+
+    let mut state = base_state();
+    state.explorer.cursor = 0;
+    state.explorer.preview.path = Some(VPath::local("/home/user/projects/clifexp/src"));
+    state.explorer.preview.content = Some(PreviewContent::Directory {
+        entries: vec![
+            PreviewDirEntry {
+                name: "state".to_owned(),
+                kind: EntryKind::Dir,
+                is_hidden: false,
+            },
+            PreviewDirEntry {
+                name: "ui".to_owned(),
+                kind: EntryKind::Dir,
+                is_hidden: false,
+            },
+            PreviewDirEntry {
+                name: "main.rs".to_owned(),
+                kind: EntryKind::File,
+                is_hidden: false,
+            },
+            PreviewDirEntry {
+                name: "event.rs".to_owned(),
+                kind: EntryKind::File,
+                is_hidden: false,
+            },
+        ],
+        total: 4,
+        truncated: false,
+    });
+    insta::assert_snapshot!(render_snapshot(&state, 160, 40));
+}
+
+#[test]
+fn preview_text_160x40() {
+    use clifexp_platform::vfs::VPath;
+    use crate::preview::PreviewContent;
+
+    let mut state = base_state();
+    state.explorer.cursor = 1;
+    state.explorer.preview.path = Some(VPath::local("/home/user/projects/clifexp/Cargo.toml"));
+    state.explorer.preview.content = Some(PreviewContent::Text {
+        lines: vec![
+            "[package]".to_owned(),
+            "name = \"clifexp\"".to_owned(),
+            "version = \"0.1.0\"".to_owned(),
+            "edition = \"2024\"".to_owned(),
+        ],
+        truncated: false,
+    });
+    insta::assert_snapshot!(render_snapshot(&state, 160, 40));
+}
+
+#[test]
+fn preview_image_160x40() {
+    use clifexp_platform::vfs::VPath;
+    use crate::preview::{ImageFormat, PreviewContent};
+
+    let mut state = base_state();
+    state.explorer.entries.push(make_entry("photo.png", EntryKind::File, false));
+    state.explorer.cursor = 3;
+    state.explorer.preview.path = Some(VPath::local("/home/user/projects/clifexp/photo.png"));
+    state.explorer.preview.content = Some(PreviewContent::Image {
+        format: ImageFormat::Png,
+        width: 1920,
+        height: 1080,
+        size: 245_760,
+        mtime: Some(UNIX_EPOCH + Duration::from_secs(1_766_300_000)),
+        perms: Some(Perms::Unix(0o100_644)),
+    });
+    insta::assert_snapshot!(render_snapshot(&state, 160, 40));
+}
+
+#[test]
+fn preview_metadata_160x40() {
+    use clifexp_platform::vfs::VPath;
+    use crate::preview::{PreviewContent, PreviewMeta};
+
+    let mut state = base_state();
+    state.explorer.entries.push(make_entry("archive.zip", EntryKind::File, false));
+    state.explorer.cursor = 3;
+    state.explorer.preview.path = Some(VPath::local("/home/user/projects/clifexp/archive.zip"));
+    state.explorer.preview.content = Some(PreviewContent::Metadata(PreviewMeta {
+        kind: EntryKind::File,
+        type_label: "ZIP archive".to_owned(),
+        size: Some(1_048_576),
+        mtime: Some(UNIX_EPOCH + Duration::from_secs(1_766_300_000)),
+        perms: Some(Perms::Unix(0o100_644)),
+        link_target: None,
+    }));
+    insta::assert_snapshot!(render_snapshot(&state, 160, 40));
+}

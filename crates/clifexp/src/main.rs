@@ -9,8 +9,9 @@ use std::sync::Arc;
 
 use clap::Parser;
 use clifexp::event::{
-    self, AppEvent, Effect, EffectRegistry, LoadDirHandler, TickThread, WorkerPool,
+    self, AppEvent, CancelToken, Effect, EffectRegistry, LoadDirHandler, TickThread, WorkerPool,
 };
+use clifexp::preview::LoadPreviewHandler;
 use clifexp::state::{self, AppState};
 use clifexp::terminal;
 use clifexp::ui;
@@ -83,6 +84,7 @@ fn run_ui(
     let vfs = Arc::new(VfsRegistry::with_local());
     let mut registry = EffectRegistry::<Effect, AppEvent>::new();
     registry.register(LoadDirHandler::new(Arc::clone(&vfs)));
+    registry.register(LoadPreviewHandler::new(Arc::clone(&vfs)));
     registry.register_fn(|effect: &Effect, _cancel, _tx| matches!(effect, Effect::RunCommand(_)));
     let pool = WorkerPool::new(event::default_worker_count(), registry, event_tx, |message| {
         AppEvent::WorkerError { message }
@@ -90,13 +92,24 @@ fn run_ui(
 
     let initial_cwd = app.explorer.cwd.clone();
     pool.submit(app.explorer.request_load(initial_cwd, None));
+    let mut active_preview_cancel: Option<CancelToken> = None;
 
     let loop_result = event::run_event_loop(
         &mut app,
         event_rx,
-        state::update,
+        |s, ev| {
+            let effects = state::update(s, ev);
+            tick.set_fast(s.needs_short_tick());
+            effects
+        },
         |effect| match effect {
             Effect::DecodeImage { .. } | Effect::RenderDoc { .. } | Effect::Quit => {}
+            Effect::LoadPreview { .. } => {
+                if let Some(prev) = active_preview_cancel.take() {
+                    prev.cancel();
+                }
+                active_preview_cancel = Some(pool.submit(effect));
+            }
             Effect::LoadDir { .. } | Effect::RunCommand(_) => {
                 pool.submit(effect);
             }

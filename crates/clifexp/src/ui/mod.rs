@@ -1,6 +1,7 @@
 pub mod cli;
 pub mod explorer;
 pub mod layout;
+pub mod preview;
 pub mod status;
 pub mod tabbar;
 
@@ -68,6 +69,8 @@ pub struct Theme {
     pub explorer_error: Style,
     pub explorer_dim: Style,
     pub explorer_match: Style,
+    pub preview_border: Style,
+    pub preview_label: Style,
     pub symbols: Symbols,
     pub ascii: bool,
 }
@@ -104,6 +107,8 @@ impl Theme {
                 explorer_error: Style::default().add_modifier(Modifier::BOLD | Modifier::UNDERLINED),
                 explorer_dim: Style::default().add_modifier(Modifier::DIM),
                 explorer_match: Style::default().add_modifier(Modifier::BOLD | Modifier::UNDERLINED),
+                preview_border: Style::default(),
+                preview_label: Style::default().add_modifier(Modifier::BOLD),
                 symbols,
                 ascii: config.ascii,
             }
@@ -147,6 +152,8 @@ impl Theme {
                 explorer_match: Style::default()
                     .fg(Color::Yellow)
                     .add_modifier(Modifier::BOLD | Modifier::UNDERLINED),
+                preview_border: Style::default().fg(Color::DarkGray),
+                preview_label: Style::default().fg(Color::Cyan),
                 symbols,
                 ascii: config.ascii,
             }
@@ -174,7 +181,15 @@ pub fn draw(state: &AppState, frame: &mut Frame<'_>) {
     let areas = layout::split(area);
     tabbar::render(state, frame, areas.tabbar, &theme);
     match &state.tabs.active_tab().kind {
-        TabKind::Explorer => explorer::render(state, frame, areas.viewport, &theme),
+        TabKind::Explorer => {
+            if preview::is_visible(state, areas.viewport.width) {
+                let [list_area, preview_area] = preview::split_viewport(areas.viewport);
+                explorer::render(state, frame, list_area, &theme);
+                preview::render(state, frame, preview_area, &theme);
+            } else {
+                explorer::render(state, frame, areas.viewport, &theme);
+            }
+        }
         TabKind::Output(out) => render_output_viewport(out, frame, areas.viewport),
         TabKind::Document(_) => {}
     }
