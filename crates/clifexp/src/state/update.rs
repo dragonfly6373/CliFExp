@@ -56,12 +56,14 @@ pub fn update(state: &mut AppState, event: AppEvent) -> Vec<Effect> {
         AppEvent::DirLoaded { req, path, result } => {
             let visible_rows = ExplorerState::visible_rows(state.viewport_size);
             let dir_req = state.explorer.dir_req;
+            let mut effects = Vec::new();
             let applied = dir_req.accept(req, result, |res| match res {
                 Ok(entries) => {
                     let same_dir = state.explorer.cwd == path;
                     let target_name = state.explorer.pending_select.take();
+                    let force_git = std::mem::take(&mut state.explorer.pending_git_refresh);
                     let prev_cursor = state.explorer.cursor;
-                    state.explorer.cwd = path;
+                    state.explorer.cwd = path.clone();
                     state.explorer.entries = entries;
                     state.explorer.entries_gen = state.explorer.entries_gen.wrapping_add(1);
                     if same_dir {
@@ -69,6 +71,15 @@ pub fn update(state: &mut AppState, event: AppEvent) -> Vec<Effect> {
                     } else {
                         state.explorer.clear_filter();
                         state.explorer.scroll = 0;
+                        let same_repo = state.explorer.git.as_ref().is_some_and(|g| {
+                            path.path.starts_with(&g.root)
+                                || g.alias_root
+                                    .as_ref()
+                                    .is_some_and(|alias| path.path.starts_with(alias))
+                        });
+                        if !same_repo && state.explorer.git.take().is_some() {
+                            state.explorer.git_gen = state.explorer.git_gen.wrapping_add(1);
+                        }
                     }
                     let visible_len = state.explorer.visible_len();
                     if let Some(name) = target_name
@@ -80,15 +91,42 @@ pub fn update(state: &mut AppState, event: AppEvent) -> Vec<Effect> {
                     } else {
                         state.explorer.cursor = 0;
                     }
+                    effects.push(state.explorer.request_git_load(path, force_git));
                 }
                 Err(err) => {
                     state.explorer.pending_select = None;
+                    state.explorer.pending_git_refresh = false;
                     state.status.set_error(err);
                 }
             });
             if applied {
                 state.explorer.ensure_cursor_visible(visible_rows);
                 schedule_preview(state, true);
+                state.dirty = true;
+            }
+            effects
+        }
+        AppEvent::GitStatusLoaded { req, path, result } => {
+            let git_req = state.explorer.git_req;
+            let applied = git_req.accept(req, result, |res| {
+                if state.explorer.cwd != path {
+                    return;
+                }
+                match res {
+                    Ok(status) => {
+                        if state.explorer.git != status {
+                            state.explorer.git = status;
+                            state.explorer.git_gen = state.explorer.git_gen.wrapping_add(1);
+                        }
+                    }
+                    Err(_) => {
+                        if state.explorer.git.take().is_some() {
+                            state.explorer.git_gen = state.explorer.git_gen.wrapping_add(1);
+                        }
+                    }
+                }
+            });
+            if applied {
                 state.dirty = true;
             }
             Vec::new()
@@ -480,6 +518,12 @@ fn dispatch_cli_command(state: &mut AppState, cmd: &str) -> Vec<Effect> {
             }
             Vec::new()
         }
+        "reload" => {
+            let selected = state.explorer.selected_name().map(ToOwned::to_owned);
+            let path = state.explorer.cwd.clone();
+            state.explorer.pending_git_refresh = true;
+            vec![state.explorer.request_load(path, selected)]
+        }
         _ => Vec::new(),
     }
 }
@@ -764,6 +808,7 @@ fn dispatch_action(state: &mut AppState, action: Action) -> Vec<Effect> {
         Action::Reload => {
             let selected = state.explorer.selected_name().map(ToOwned::to_owned);
             let path = state.explorer.cwd.clone();
+            state.explorer.pending_git_refresh = true;
             vec![state.explorer.request_load(path, selected)]
         }
         Action::GoHome => {
@@ -2577,6 +2622,102 @@ mod tests {
                 truncated: false,
             })
         );
+    }
+
+    #[test]
+    fn dir_loaded_emits_git_status_request_and_reload_forces_refresh() {
+        use std::collections::HashMap;
+        use clifexp_platform::git::{GitBadge, GitRepoStatus};
+
+        let mut state = AppState::new(PathBuf::from("/repo"));
+        let dir_req = match state.explorer.request_load(VPath::local("/repo"), None) {
+            Effect::LoadDir { req, .. } => req,
+            other => panic!("expected LoadDir, got {other:?}"),
+        };
+
+        let effects = update(
+            &mut state,
+            AppEvent::DirLoaded {
+                req: dir_req,
+                path: VPath::local("/repo"),
+                result: Ok(vec![dummy_entry("a.rs")]),
+            },
+        );
+        assert_eq!(state.explorer.entries.len(), 1);
+        assert!(state.explorer.git.is_none());
+        let git_req1 = match effects.as_slice() {
+            [Effect::LoadGitStatus { req, path, force_refresh }] => {
+                assert_eq!(path, &VPath::local("/repo"));
+                assert!(!force_refresh);
+                *req
+            }
+            other => panic!("expected LoadGitStatus, got {other:?}"),
+        };
+
+        let mut badges = HashMap::new();
+        badges.insert(PathBuf::from("a.rs"), GitBadge::Modified);
+        let status = GitRepoStatus {
+            root: PathBuf::from("/repo"),
+            alias_root: None,
+            branch: Some("main".to_owned()),
+            dirty: true,
+            badges,
+            skipped: None,
+        };
+        let prev_gen = state.explorer.git_gen;
+        state.dirty = false;
+        let _ = update(
+            &mut state,
+            AppEvent::GitStatusLoaded {
+                req: git_req1,
+                path: VPath::local("/repo"),
+                result: Ok(Some(status.clone())),
+            },
+        );
+        assert_eq!(state.explorer.git, Some(status));
+        assert_ne!(state.explorer.git_gen, prev_gen);
+        assert!(state.dirty);
+
+        let reload_effs = update(&mut state, key(KeyCode::Char('r')));
+        let reload_dir_req = match reload_effs.as_slice() {
+            [Effect::LoadDir { req, .. }] => *req,
+            other => panic!("expected LoadDir on reload, got {other:?}"),
+        };
+        let reload_git_effs = update(
+            &mut state,
+            AppEvent::DirLoaded {
+                req: reload_dir_req,
+                path: VPath::local("/repo"),
+                result: Ok(vec![dummy_entry("a.rs")]),
+            },
+        );
+        let git_req2 = match reload_git_effs.as_slice() {
+            [Effect::LoadGitStatus { req, force_refresh, .. }] => {
+                assert!(*force_refresh);
+                *req
+            }
+            other => panic!("expected LoadGitStatus with force_refresh, got {other:?}"),
+        };
+
+        let _ = update(
+            &mut state,
+            AppEvent::GitStatusLoaded {
+                req: git_req1,
+                path: VPath::local("/repo"),
+                result: Ok(None),
+            },
+        );
+        assert!(state.explorer.git.is_some());
+
+        let _ = update(
+            &mut state,
+            AppEvent::GitStatusLoaded {
+                req: git_req2,
+                path: VPath::local("/repo"),
+                result: Ok(None),
+            },
+        );
+        assert!(state.explorer.git.is_none());
     }
 
     #[test]

@@ -72,6 +72,15 @@ fn build_segments(state: &AppState, theme: &Theme) -> Vec<String> {
                 segs.push(format!("filter: {}", state.explorer.filter));
             }
 
+            if let Some(git) = &state.explorer.git {
+                if let Some(label) = git.branch_label() {
+                    segs.push(label);
+                }
+                if let Some(reason) = git.skipped {
+                    segs.push(reason.status_note().to_owned());
+                }
+            }
+
             if state.status.active_jobs > 0 {
                 let spinner = if theme.ascii {
                     SPINNER_ASCII[usize::from(state.status.spinner_tick) % SPINNER_ASCII.len()]

@@ -700,3 +700,131 @@ fn preview_metadata_160x40() {
     }));
     insta::assert_snapshot!(render_snapshot(&state, 160, 40));
 }
+
+
+#[test]
+fn git_badges_arrive_after_dir_loaded_before_and_after_render() {
+    use std::collections::HashMap;
+    use clifexp_platform::git::{GitBadge, GitRepoStatus};
+    use clifexp_platform::vfs::VPath;
+
+    let repo_root = PathBuf::from("/home/user/projects/clifexp");
+    let mut state = AppState::new(repo_root.clone());
+    state.config.home_dir = Some(PathBuf::from("/home/user"));
+    state.config.file.preview.enabled = false;
+
+    let dir_req = match state.explorer.request_load(VPath::local(repo_root.clone()), None) {
+        crate::event::Effect::LoadDir { req, .. } => req,
+        other => panic!("expected LoadDir, got {other:?}"),
+    };
+    let entries = vec![
+        make_entry("conflict_dir", EntryKind::Dir, false),
+        make_entry("modified.rs", EntryKind::File, false),
+        make_entry("staged.rs", EntryKind::File, false),
+        make_entry("untracked.rs", EntryKind::File, false),
+        make_entry("clean.rs", EntryKind::File, false),
+    ];
+    let effects = update(
+        &mut state,
+        AppEvent::DirLoaded {
+            req: dir_req,
+            path: VPath::local(repo_root.clone()),
+            result: Ok(entries),
+        },
+    );
+    let git_req = match effects.as_slice() {
+        [crate::event::Effect::LoadGitStatus { req, .. }] => *req,
+        other => panic!("expected LoadGitStatus, got {other:?}"),
+    };
+
+    let (before_buf, _) = render_frame(&state, 100, 12);
+    for row in 2..7 {
+        assert_eq!(before_buf[(0, row)].symbol(), " ");
+    }
+    let before_status: String = (0..100).map(|x| before_buf[(x, 10)].symbol()).collect();
+    assert!(!before_status.contains("main"));
+
+    let mut badges = HashMap::new();
+    badges.insert(PathBuf::from("conflict_dir"), GitBadge::Conflict);
+    badges.insert(PathBuf::from("modified.rs"), GitBadge::Modified);
+    badges.insert(PathBuf::from("staged.rs"), GitBadge::Staged);
+    badges.insert(PathBuf::from("untracked.rs"), GitBadge::Untracked);
+    let _ = update(
+        &mut state,
+        AppEvent::GitStatusLoaded {
+            req: git_req,
+            path: VPath::local(repo_root.clone()),
+            result: Ok(Some(GitRepoStatus {
+                root: repo_root,
+                alias_root: None,
+                branch: Some("main".to_owned()),
+                dirty: true,
+                badges,
+                skipped: None,
+            })),
+        },
+    );
+
+    let (after_buf, _) = render_frame(&state, 100, 12);
+    assert_eq!(after_buf[(0, 2)].symbol(), "!");
+    assert_eq!(after_buf[(0, 2)].style().fg, Some(Color::Red));
+    assert!(after_buf[(0, 2)].style().add_modifier.contains(Modifier::BOLD));
+
+    assert_eq!(after_buf[(0, 3)].symbol(), "M");
+    assert_eq!(after_buf[(0, 3)].style().fg, Some(Color::Yellow));
+
+    assert_eq!(after_buf[(0, 4)].symbol(), "S");
+    assert_eq!(after_buf[(0, 4)].style().fg, Some(Color::Green));
+
+    assert_eq!(after_buf[(0, 5)].symbol(), "U");
+    assert_eq!(after_buf[(0, 5)].style().fg, Some(Color::Red));
+    assert!(after_buf[(0, 5)].style().add_modifier.contains(Modifier::DIM));
+
+    assert_eq!(after_buf[(0, 6)].symbol(), " ");
+
+    let after_status: String = (0..100).map(|x| after_buf[(x, 10)].symbol()).collect();
+    assert!(after_status.contains("main*"));
+}
+
+#[test]
+fn git_status_detached_head_large_repo_and_non_repo() {
+    use std::collections::HashMap;
+    use clifexp_platform::git::{GitRepoStatus, GitSkipReason};
+
+    let mut state = base_state();
+    state.config.file.preview.enabled = false;
+    state.explorer.git = Some(GitRepoStatus {
+        root: PathBuf::from("/home/user/projects/clifexp"),
+        alias_root: None,
+        branch: Some("@a1b2c3d".to_owned()),
+        dirty: false,
+        badges: HashMap::new(),
+        skipped: None,
+    });
+    let (detached_buf, _) = render_frame(&state, 100, 12);
+    let detached_status: String = (0..100).map(|x| detached_buf[(x, 10)].symbol()).collect();
+    assert!(detached_status.contains("@a1b2c3d"));
+    assert!(!detached_status.contains("@a1b2c3d*"));
+
+    state.explorer.git = Some(GitRepoStatus {
+        root: PathBuf::from("/home/user/projects/clifexp"),
+        alias_root: None,
+        branch: Some("main".to_owned()),
+        dirty: false,
+        badges: HashMap::new(),
+        skipped: Some(GitSkipReason::LargeRepo),
+    });
+    state.explorer.git_gen = state.explorer.git_gen.wrapping_add(1);
+    let (large_buf, _) = render_frame(&state, 120, 12);
+    let large_status: String = (0..120).map(|x| large_buf[(x, 10)].symbol()).collect();
+    assert!(large_status.contains("git: skipped (large repo)"));
+    assert_eq!(large_buf[(0, 2)].symbol(), " ");
+
+    state.explorer.git = None;
+    state.explorer.git_gen = state.explorer.git_gen.wrapping_add(1);
+    let (non_repo_buf, _) = render_frame(&state, 100, 12);
+    let non_repo_status: String = (0..100).map(|x| non_repo_buf[(x, 10)].symbol()).collect();
+    assert!(!non_repo_status.contains("main"));
+    assert!(!non_repo_status.contains("git:"));
+    assert_eq!(non_repo_buf[(0, 2)].symbol(), " ");
+}
