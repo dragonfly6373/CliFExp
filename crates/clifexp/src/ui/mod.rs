@@ -67,6 +67,7 @@ pub struct Theme {
     pub explorer_broken: Style,
     pub explorer_error: Style,
     pub explorer_dim: Style,
+    pub explorer_match: Style,
     pub symbols: Symbols,
     pub ascii: bool,
 }
@@ -102,6 +103,7 @@ impl Theme {
                 explorer_broken: Style::default().add_modifier(Modifier::UNDERLINED),
                 explorer_error: Style::default().add_modifier(Modifier::BOLD | Modifier::UNDERLINED),
                 explorer_dim: Style::default().add_modifier(Modifier::DIM),
+                explorer_match: Style::default().add_modifier(Modifier::BOLD | Modifier::UNDERLINED),
                 symbols,
                 ascii: config.ascii,
             }
@@ -142,6 +144,9 @@ impl Theme {
                 explorer_broken: Style::default().fg(Color::Red),
                 explorer_error: Style::default().fg(Color::Red).add_modifier(Modifier::BOLD),
                 explorer_dim: Style::default().fg(Color::DarkGray),
+                explorer_match: Style::default()
+                    .fg(Color::Yellow)
+                    .add_modifier(Modifier::BOLD | Modifier::UNDERLINED),
                 symbols,
                 ascii: config.ascii,
             }

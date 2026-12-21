@@ -9,11 +9,13 @@ use clifexp_platform::listing::ListOptions;
 use clifexp_platform::meta::Entry;
 use clifexp_platform::path::normalize_user_path;
 use clifexp_platform::vfs::VPath;
+use nucleo_matcher::Matcher;
 
 use crate::event::Effect;
 
 use crate::state::cli::CliState;
 use crate::state::clock::{Clock, SystemClock};
+use crate::state::filter::{filter_entries, new_matcher};
 use crate::state::keymap::PendingKey;
 use crate::state::req::ReqSlot;
 
@@ -543,6 +545,8 @@ pub struct CachedRow {
     pub badge: String,
     /// Display name cell (including symlink target or error tag).
     pub name: String,
+    /// Matched character indices in `name` for active filter highlighting.
+    pub match_indices: Vec<u32>,
     /// Right-aligned human-readable size cell.
     pub size: String,
     /// Formatted modification time cell.
@@ -586,7 +590,9 @@ pub struct ExplorerState {
     pub cwd: VPath,
     /// Loaded directory entries.
     pub entries: Vec<Entry>,
-    /// Selected row index.
+    /// Filtered entry indices when a live filter is active (`None` when unfiltered).
+    pub filtered: Option<Vec<usize>>,
+    /// Selected row index within the visible list.
     pub cursor: usize,
     /// Vertical scroll offset.
     pub scroll: usize,
@@ -610,6 +616,8 @@ pub struct ExplorerState {
     pub dir_req: ReqSlot,
     /// Lazily populated formatted row cache.
     pub row_cache: RefCell<Option<RowFormatCache>>,
+    /// Reusable fuzzy matcher instance.
+    pub matcher: RefCell<Option<Matcher>>,
 }
 
 impl Clone for ExplorerState {
@@ -617,6 +625,7 @@ impl Clone for ExplorerState {
         Self {
             cwd: self.cwd.clone(),
             entries: self.entries.clone(),
+            filtered: self.filtered.clone(),
             cursor: self.cursor,
             scroll: self.scroll,
             filter: self.filter.clone(),
@@ -629,6 +638,7 @@ impl Clone for ExplorerState {
             pending_select: self.pending_select.clone(),
             dir_req: self.dir_req,
             row_cache: RefCell::new(None),
+            matcher: RefCell::new(None),
         }
     }
 }
@@ -637,6 +647,7 @@ impl PartialEq for ExplorerState {
     fn eq(&self, other: &Self) -> bool {
         self.cwd == other.cwd
             && self.entries == other.entries
+            && self.filtered == other.filtered
             && self.cursor == other.cursor
             && self.scroll == other.scroll
             && self.filter == other.filter
@@ -660,6 +671,7 @@ impl ExplorerState {
         Self {
             cwd,
             entries: Vec::new(),
+            filtered: None,
             cursor: 0,
             scroll: 0,
             filter: String::new(),
@@ -672,7 +684,53 @@ impl ExplorerState {
             pending_select: None,
             dir_req: ReqSlot::new(),
             row_cache: RefCell::new(None),
+            matcher: RefCell::new(None),
         }
+    }
+
+    /// Returns `true` when a live filter query is active.
+    #[must_use]
+    pub fn is_filtered(&self) -> bool {
+        !self.filter.is_empty()
+    }
+
+    /// Returns the number of visible entries (filtered if a filter is active).
+    #[must_use]
+    pub fn visible_len(&self) -> usize {
+        self.filtered.as_ref().map_or(self.entries.len(), Vec::len)
+    }
+
+    /// Maps a visible row index to its underlying index in `entries`.
+    #[must_use]
+    pub fn visible_entry_index(&self, row: usize) -> Option<usize> {
+        match &self.filtered {
+            Some(indices) => indices.get(row).copied(),
+            None => (row < self.entries.len()).then_some(row),
+        }
+    }
+
+    /// Returns the entry at visible row `row`, if in bounds.
+    #[must_use]
+    pub fn visible_entry(&self, row: usize) -> Option<&Entry> {
+        self.visible_entry_index(row)
+            .and_then(|idx| self.entries.get(idx))
+    }
+
+    /// Finds the visible row index of the first entry named `name`.
+    #[must_use]
+    pub fn visible_position_by_name(&self, name: &str) -> Option<usize> {
+        match &self.filtered {
+            Some(indices) => indices
+                .iter()
+                .position(|&idx| self.entries.get(idx).is_some_and(|e| e.name == name)),
+            None => self.entries.iter().position(|e| e.name == name),
+        }
+    }
+
+    /// Returns the underlying index in `entries` of the currently selected row.
+    #[must_use]
+    pub fn selected_entry_index(&self) -> Option<usize> {
+        self.visible_entry_index(self.cursor)
     }
 
     /// Computes the number of visible data rows for a terminal size.
@@ -687,12 +745,13 @@ impl ExplorerState {
 
     /// Clamps cursor and scroll offset so the cursor stays within the visible window.
     pub fn ensure_cursor_visible(&mut self, visible_rows: usize) {
-        if self.entries.is_empty() {
+        let len = self.visible_len();
+        if len == 0 {
             self.cursor = 0;
             self.scroll = 0;
             return;
         }
-        let last = self.entries.len() - 1;
+        let last = len - 1;
         if self.cursor > last {
             self.cursor = last;
         }
@@ -702,7 +761,7 @@ impl ExplorerState {
         } else if self.cursor >= self.scroll + page {
             self.scroll = self.cursor + 1 - page;
         }
-        let max_scroll = self.entries.len().saturating_sub(page);
+        let max_scroll = len.saturating_sub(page);
         if self.scroll > max_scroll {
             self.scroll = max_scroll;
         }
@@ -710,11 +769,12 @@ impl ExplorerState {
 
     /// Moves the cursor down by `steps` rows with clamping and scroll-follow.
     pub fn move_cursor_down(&mut self, steps: usize, visible_rows: usize) -> bool {
-        if self.entries.is_empty() {
+        let len = self.visible_len();
+        if len == 0 {
             return false;
         }
         let prev = (self.cursor, self.scroll);
-        let last = self.entries.len() - 1;
+        let last = len - 1;
         self.cursor = self.cursor.saturating_add(steps).min(last);
         self.ensure_cursor_visible(visible_rows);
         (self.cursor, self.scroll) != prev
@@ -722,7 +782,7 @@ impl ExplorerState {
 
     /// Moves the cursor up by `steps` rows with clamping and scroll-follow.
     pub fn move_cursor_up(&mut self, steps: usize, visible_rows: usize) -> bool {
-        if self.entries.is_empty() {
+        if self.visible_len() == 0 {
             return false;
         }
         let prev = (self.cursor, self.scroll);
@@ -743,7 +803,7 @@ impl ExplorerState {
 
     /// Moves the cursor to the last entry with scroll-follow.
     pub fn move_cursor_last(&mut self, visible_rows: usize) -> bool {
-        let Some(last) = self.entries.len().checked_sub(1) else {
+        let Some(last) = self.visible_len().checked_sub(1) else {
             return false;
         };
         let prev = (self.cursor, self.scroll);
@@ -752,20 +812,59 @@ impl ExplorerState {
         (self.cursor, self.scroll) != prev
     }
 
-    /// Updates the filter text and bumps `filter_gen` when it changes.
+    /// Updates the filter text, recomputes filtered indices, and preserves cursor if it still matches.
     pub fn set_filter(&mut self, value: &str) {
-        if self.filter != value {
-            self.filter.clear();
-            self.filter.push_str(value);
-            self.filter_gen = self.filter_gen.wrapping_add(1);
+        if self.filter == value {
+            return;
+        }
+        let prev_entry = self.selected_entry_index();
+        self.filter.clear();
+        self.filter.push_str(value);
+        self.filter_gen = self.filter_gen.wrapping_add(1);
+        if self.filter.is_empty() {
+            self.filtered = None;
+            self.cursor = prev_entry.filter(|&i| i < self.entries.len()).unwrap_or(0);
+            if self.entries.is_empty() {
+                self.scroll = 0;
+            }
+        } else {
+            let mut slot = self.matcher.borrow_mut();
+            let matcher = slot.get_or_insert_with(new_matcher);
+            let matched = filter_entries(&self.entries, &self.filter, matcher);
+            self.cursor = prev_entry
+                .and_then(|target| matched.iter().position(|&idx| idx == target))
+                .unwrap_or(0);
+            if matched.is_empty() {
+                self.scroll = 0;
+            }
+            self.filtered = Some(matched);
         }
     }
 
-    /// Clears the filter text and bumps `filter_gen` if it was non-empty.
+    /// Recomputes `filtered` against the current `entries` without changing `filter`.
+    pub fn recompute_filter(&mut self) {
+        if self.filter.is_empty() {
+            self.filtered = None;
+            return;
+        }
+        let mut slot = self.matcher.borrow_mut();
+        let matcher = slot.get_or_insert_with(new_matcher);
+        self.filtered = Some(filter_entries(&self.entries, &self.filter, matcher));
+        self.filter_gen = self.filter_gen.wrapping_add(1);
+    }
+
+    /// Clears the filter text and restores cursor to the previously selected entry.
     pub fn clear_filter(&mut self) {
-        if !self.filter.is_empty() {
-            self.filter.clear();
-            self.filter_gen = self.filter_gen.wrapping_add(1);
+        if self.filter.is_empty() && self.filtered.is_none() {
+            return;
+        }
+        let prev_entry = self.selected_entry_index();
+        self.filter.clear();
+        self.filtered = None;
+        self.filter_gen = self.filter_gen.wrapping_add(1);
+        self.cursor = prev_entry.filter(|&i| i < self.entries.len()).unwrap_or(0);
+        if self.entries.is_empty() {
+            self.scroll = 0;
         }
     }
 
@@ -783,7 +882,7 @@ impl ExplorerState {
     /// Returns the currently selected entry, if any.
     #[must_use]
     pub fn selected_entry(&self) -> Option<&Entry> {
-        self.entries.get(self.cursor)
+        self.visible_entry(self.cursor)
     }
 
     /// Returns the name of the currently selected entry, if any.

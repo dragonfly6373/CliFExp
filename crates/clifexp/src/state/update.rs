@@ -11,8 +11,7 @@ use crate::state::keymap::{
     Action, KeyContext, PENDING_KEY_TIMEOUT, PendingKey, is_chord_prefix, lookup_chord, lookup_key,
 };
 use crate::state::types::{
-    AppState, CliMode, ConfirmAction, ConfirmState, ExplorerState, Focus, MessageLevel, Overlay,
-    TabKind,
+    AppState, CliMode, ConfirmAction, ConfirmState, ExplorerState, Focus, MessageLevel, Overlay, TabKind,
 };
 
 /// Pure state transition function: consumes an `AppEvent`, mutates `AppState`, and returns `Effect`s.
@@ -30,7 +29,7 @@ pub fn update(state: &mut AppState, event: AppEvent) -> Vec<Effect> {
             if let Focus::Cli(mode) = state.focus {
                 state.cli.paste(&text);
                 if mode == CliMode::Filter {
-                    state.explorer.set_filter(&state.cli.buffer);
+                    apply_cli_filter(state);
                 }
                 state.dirty = true;
             }
@@ -56,7 +55,8 @@ pub fn update(state: &mut AppState, event: AppEvent) -> Vec<Effect> {
         }
         AppEvent::DirLoaded { req, path, result } => {
             let visible_rows = ExplorerState::visible_rows(state.viewport_size);
-            let applied = state.explorer.dir_req.accept(req, result, |res| match res {
+            let dir_req = state.explorer.dir_req;
+            let applied = dir_req.accept(req, result, |res| match res {
                 Ok(entries) => {
                     let same_dir = state.explorer.cwd == path;
                     let target_name = state.explorer.pending_select.take();
@@ -64,17 +64,21 @@ pub fn update(state: &mut AppState, event: AppEvent) -> Vec<Effect> {
                     state.explorer.cwd = path;
                     state.explorer.entries = entries;
                     state.explorer.entries_gen = state.explorer.entries_gen.wrapping_add(1);
+                    if same_dir {
+                        state.explorer.recompute_filter();
+                    } else {
+                        state.explorer.clear_filter();
+                        state.explorer.scroll = 0;
+                    }
+                    let visible_len = state.explorer.visible_len();
                     if let Some(name) = target_name
-                        && let Some(idx) = state.explorer.entries.iter().position(|e| e.name == name)
+                        && let Some(idx) = state.explorer.visible_position_by_name(&name)
                     {
                         state.explorer.cursor = idx;
-                    } else if same_dir && !state.explorer.entries.is_empty() {
-                        state.explorer.cursor = prev_cursor.min(state.explorer.entries.len() - 1);
+                    } else if same_dir && visible_len > 0 {
+                        state.explorer.cursor = prev_cursor.min(visible_len - 1);
                     } else {
                         state.explorer.cursor = 0;
-                    }
-                    if !same_dir {
-                        state.explorer.scroll = 0;
                     }
                 }
                 Err(err) => {
@@ -248,7 +252,7 @@ fn handle_cli_key(state: &mut AppState, mode: CliMode, key: KeyEvent) -> Vec<Eff
             _ => false,
         };
         if edited && mode == CliMode::Filter {
-            state.explorer.set_filter(&state.cli.buffer);
+            apply_cli_filter(state);
         }
         if moved {
             state.dirty = true;
@@ -262,6 +266,8 @@ fn handle_cli_key(state: &mut AppState, mode: CliMode, key: KeyEvent) -> Vec<Eff
             state.cli.clear();
             if mode == CliMode::Filter {
                 state.explorer.clear_filter();
+                let rows = ExplorerState::visible_rows(state.viewport_size);
+                state.explorer.ensure_cursor_visible(rows);
             }
             state.dirty = true;
             Vec::new()
@@ -327,7 +333,7 @@ fn handle_cli_key(state: &mut AppState, mode: CliMode, key: KeyEvent) -> Vec<Eff
         KeyCode::Backspace => {
             if state.cli.backspace() {
                 if mode == CliMode::Filter {
-                    state.explorer.set_filter(&state.cli.buffer);
+                    apply_cli_filter(state);
                 }
                 state.dirty = true;
             }
@@ -336,7 +342,7 @@ fn handle_cli_key(state: &mut AppState, mode: CliMode, key: KeyEvent) -> Vec<Eff
         KeyCode::Delete => {
             if state.cli.delete() {
                 if mode == CliMode::Filter {
-                    state.explorer.set_filter(&state.cli.buffer);
+                    apply_cli_filter(state);
                 }
                 state.dirty = true;
             }
@@ -345,7 +351,7 @@ fn handle_cli_key(state: &mut AppState, mode: CliMode, key: KeyEvent) -> Vec<Eff
         KeyCode::Char(ch) if no_ctrl_alt(key.modifiers) => {
             state.cli.push_char(ch);
             if mode == CliMode::Filter {
-                state.explorer.set_filter(&state.cli.buffer);
+                apply_cli_filter(state);
             }
             state.dirty = true;
             Vec::new()
@@ -684,6 +690,15 @@ fn dispatch_action(state: &mut AppState, action: Action) -> Vec<Effect> {
             };
             vec![state.explorer.request_load(VPath::local(home), None)]
         }
+        Action::ClearFilter => {
+            if state.explorer.is_filtered() {
+                state.explorer.clear_filter();
+                let rows = ExplorerState::visible_rows(state.viewport_size);
+                state.explorer.ensure_cursor_visible(rows);
+                state.dirty = true;
+            }
+            Vec::new()
+        }
         Action::ScrollBottom
         | Action::SearchNext
         | Action::SearchPrev
@@ -723,6 +738,12 @@ fn cycle_image(state: &mut AppState, forward: bool) -> Vec<Effect> {
     };
     state.dirty = true;
     vec![Effect::DecodeImage { req, path }]
+}
+
+fn apply_cli_filter(state: &mut AppState) {
+    state.explorer.set_filter(&state.cli.buffer);
+    let rows = ExplorerState::visible_rows(state.viewport_size);
+    state.explorer.ensure_cursor_visible(rows);
 }
 
 fn enter_cli(state: &mut AppState, mode: CliMode) {
@@ -1904,11 +1925,7 @@ mod tests {
     fn reload_restores_cursor_to_previous_name() {
         let mut state = new_state();
         state.explorer.cwd = VPath::local("/work");
-        state.explorer.entries = vec![
-            dummy_entry("a.txt"),
-            dummy_entry("b.txt"),
-            dummy_entry("c.txt"),
-        ];
+        state.explorer.entries = vec![dummy_entry("a.txt"), dummy_entry("b.txt"), dummy_entry("c.txt")];
         state.explorer.cursor = 1;
 
         let effects = update(&mut state, key(KeyCode::Char('r')));
@@ -2203,9 +2220,136 @@ mod tests {
     }
 
     #[test]
+    fn explorer_live_filter_smart_case_enter_keeps_and_esc_clears() {
+        let mut state = new_state();
+        state.viewport_size = (100, 20);
+        state.explorer.entries = vec![
+            dummy_entry("Cargo.toml"),
+            dummy_entry("crates"),
+            dummy_entry("README.md"),
+            dummy_entry("src"),
+        ];
+
+        let _ = update(&mut state, key(KeyCode::Char('/')));
+        assert_eq!(state.focus, Focus::Cli(CliMode::Filter));
+        type_text(&mut state, "cr");
+        assert_eq!(state.explorer.filter, "cr");
+        assert_eq!(state.explorer.visible_len(), 2);
+
+        let _ = update(&mut state, key_mod(KeyCode::Char('u'), KeyModifiers::CONTROL));
+        type_text(&mut state, "CR");
+        assert_eq!(state.explorer.visible_len(), 0);
+
+        let _ = update(&mut state, key_mod(KeyCode::Char('u'), KeyModifiers::CONTROL));
+        type_text(&mut state, "Cargo");
+        assert_eq!(state.explorer.visible_len(), 1);
+        assert_eq!(state.explorer.selected_name(), Some("Cargo.toml"));
+
+        let _ = update(&mut state, key(KeyCode::Enter));
+        assert_eq!(state.focus, Focus::Viewport);
+        assert_eq!(state.explorer.filter, "Cargo");
+        assert_eq!(state.explorer.visible_len(), 1);
+
+        let _ = update(&mut state, key(KeyCode::Esc));
+        assert!(state.explorer.filter.is_empty());
+        assert!(state.explorer.filtered.is_none());
+        assert_eq!(state.explorer.visible_len(), 4);
+        assert_eq!(state.explorer.selected_name(), Some("Cargo.toml"));
+    }
+
+    #[test]
+    fn explorer_live_filter_cursor_stays_if_still_matches_else_first() {
+        let mut state = new_state();
+        state.viewport_size = (100, 20);
+        state.explorer.entries = vec![
+            dummy_entry("alpha.rs"),
+            dummy_entry("beta.rs"),
+            dummy_entry("gamma.rs"),
+            dummy_entry("delta.txt"),
+        ];
+        state.explorer.cursor = 1;
+
+        let _ = update(&mut state, key(KeyCode::Char('/')));
+        type_text(&mut state, "rs");
+        assert_eq!(state.explorer.visible_len(), 3);
+        assert_eq!(state.explorer.selected_name(), Some("beta.rs"));
+
+        let _ = update(&mut state, key_mod(KeyCode::Char('u'), KeyModifiers::CONTROL));
+        type_text(&mut state, "del");
+        assert_eq!(state.explorer.visible_len(), 1);
+        assert_eq!(state.explorer.cursor, 0);
+        assert_eq!(state.explorer.selected_name(), Some("delta.txt"));
+
+        let _ = update(&mut state, key(KeyCode::Esc));
+        assert_eq!(state.focus, Focus::Viewport);
+        assert!(state.explorer.filter.is_empty());
+        assert_eq!(state.explorer.selected_name(), Some("delta.txt"));
+        assert_eq!(state.explorer.cursor, 3);
+    }
+
+    #[test]
+    fn explorer_live_filter_clears_on_cd_and_recomputes_on_reload() {
+        let mut state = new_state();
+        state.viewport_size = (100, 20);
+        state.explorer.entries = vec![dummy_dir_entry("sub", "/tmp/sub"), dummy_entry("notes.txt")];
+
+        let _ = update(&mut state, key(KeyCode::Char('/')));
+        type_text(&mut state, "sub");
+        let _ = update(&mut state, key(KeyCode::Enter));
+        assert_eq!(state.explorer.filter, "sub");
+
+        let effects = update(&mut state, key(KeyCode::Enter));
+        let req = match effects.as_slice() {
+            [Effect::LoadDir { req, path, .. }] => {
+                assert_eq!(path.path, PathBuf::from("/tmp/sub"));
+                *req
+            }
+            other => panic!("expected LoadDir, got {other:?}"),
+        };
+        let _ = update(
+            &mut state,
+            AppEvent::DirLoaded {
+                req,
+                path: VPath::local("/tmp/sub"),
+                result: Ok(vec![dummy_entry("alpha.rs"), dummy_entry("beta.rs")]),
+            },
+        );
+        assert!(state.explorer.filter.is_empty());
+        assert!(state.explorer.filtered.is_none());
+        assert_eq!(state.explorer.visible_len(), 2);
+
+        let _ = update(&mut state, key(KeyCode::Char('/')));
+        type_text(&mut state, "bet");
+        let _ = update(&mut state, key(KeyCode::Enter));
+        assert_eq!(state.explorer.visible_len(), 1);
+
+        let effects = update(&mut state, key(KeyCode::Char('r')));
+        let req = match effects.as_slice() {
+            [Effect::LoadDir { req, .. }] => *req,
+            other => panic!("expected LoadDir, got {other:?}"),
+        };
+        let _ = update(
+            &mut state,
+            AppEvent::DirLoaded {
+                req,
+                path: VPath::local("/tmp/sub"),
+                result: Ok(vec![
+                    dummy_entry("alpha.rs"),
+                    dummy_entry("beta.rs"),
+                    dummy_entry("betting.rs"),
+                ]),
+            },
+        );
+        assert_eq!(state.explorer.filter, "bet");
+        assert_eq!(state.explorer.visible_len(), 2);
+        assert_eq!(state.explorer.selected_name(), Some("beta.rs"));
+    }
+
+    #[test]
     fn state_module_has_no_fs_or_process_usage() {
         let sources = [
             ("cli.rs", include_str!("cli.rs")),
+            ("filter.rs", include_str!("filter.rs")),
             ("keymap.rs", include_str!("keymap.rs")),
             ("mod.rs", include_str!("mod.rs")),
             ("req.rs", include_str!("req.rs")),

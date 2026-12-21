@@ -70,6 +70,8 @@ pub enum Action {
     Reload,
     /// Navigate to the home directory.
     GoHome,
+    /// Clear the active Explorer live filter.
+    ClearFilter,
     /// Request quitting the application.
     Quit,
     /// Advance to the next image in the modal gallery.
@@ -123,6 +125,7 @@ impl Action {
         Self::ToggleHidden,
         Self::Reload,
         Self::GoHome,
+        Self::ClearFilter,
         Self::Quit,
         Self::ImageNext,
         Self::ImagePrev,
@@ -144,7 +147,7 @@ impl Action {
     pub const fn cli_command(self) -> &'static str {
         match self {
             Self::FocusCliCommand => ":",
-            Self::FocusCliFilter => "/",
+            Self::FocusCliFilter | Self::ClearFilter => "/",
             Self::NextTab | Self::CursorDown | Self::ImageNext | Self::ScrollDown => ":next",
             Self::PrevTab | Self::CursorUp | Self::ImagePrev | Self::ScrollUp => ":prev",
             Self::GoToTab(_) => ":tab",
@@ -408,6 +411,11 @@ pub const EXPLORER_BINDINGS: &[KeyBinding] = &[
         code: KeyCode::Char('~'),
         modifiers: NONE,
         action: Action::GoHome,
+    },
+    KeyBinding {
+        code: KeyCode::Esc,
+        modifiers: NONE,
+        action: Action::ClearFilter,
     },
     KeyBinding {
         code: KeyCode::Char('q'),

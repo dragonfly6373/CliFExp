@@ -2,12 +2,16 @@ use clifexp_platform::meta::{Entry, EntryKind, format_mtime, format_perms, forma
 use ratatui::Frame;
 use ratatui::layout::{Constraint, Rect};
 use ratatui::style::{Modifier, Style};
+use ratatui::text::{Line, Span};
 use ratatui::widgets::{Cell, Row, Table, TableState};
 
-use crate::state::{AppState, CachedRow, RowCacheKey, RowFormatCache};
+use crate::state::{
+    AppState, CachedRow, RowCacheKey, RowFormatCache, match_indices_with, new_matcher, parse_pattern,
+};
 use crate::ui::Theme;
 
 pub const EMPTY_LABEL: &str = "(empty)";
+pub const NO_MATCHES_LABEL: &str = "(no matches)";
 pub const WIDTH_PERMS: u16 = 100;
 pub const WIDTH_MTIME: u16 = 75;
 pub const WIDTH_SIZE: u16 = 55;
@@ -68,10 +72,16 @@ pub fn render_with_cache(
     let header = build_header(cols, theme);
 
     let entries = &state.explorer.entries;
-    if entries.is_empty() {
+    let total = state.explorer.visible_len();
+    if entries.is_empty() || total == 0 {
+        let label = if entries.is_empty() {
+            EMPTY_LABEL
+        } else {
+            NO_MATCHES_LABEL
+        };
         let mut cells = Vec::with_capacity(5);
         cells.push(Cell::from(" "));
-        cells.push(Cell::from(EMPTY_LABEL));
+        cells.push(Cell::from(label));
         if cols.show_size {
             cells.push(Cell::from(""));
         }
@@ -97,9 +107,9 @@ pub fn render_with_cache(
         return;
     }
 
-    let cursor = state.explorer.cursor.min(entries.len() - 1);
-    let offset = compute_offset(state.explorer.scroll, cursor, entries.len(), visible_rows);
-    let end = (offset + visible_rows).min(entries.len());
+    let cursor = state.explorer.cursor.min(total - 1);
+    let offset = compute_offset(state.explorer.scroll, cursor, total, visible_rows);
+    let end = (offset + visible_rows).min(total);
 
     let date_format = state.config.file.ui.date_format.as_str();
     let key = RowCacheKey {
@@ -118,18 +128,39 @@ pub fn render_with_cache(
     let cache = cache_slot.get_or_insert_with(|| RowFormatCache::new(key.clone()));
     cache.ensure_key(&key);
 
-    for (idx, entry) in entries.iter().enumerate().take(end).skip(offset) {
-        cache
-            .rows
-            .entry(idx)
-            .or_insert_with(|| format_entry(entry, date_format));
+    let active_pattern = state
+        .explorer
+        .is_filtered()
+        .then(|| parse_pattern(&state.explorer.filter));
+    let mut matcher_slot = state.explorer.matcher.borrow_mut();
+    let mut char_buf = Vec::new();
+
+    for row_idx in offset..end {
+        let Some(entry_idx) = state.explorer.visible_entry_index(row_idx) else {
+            continue;
+        };
+        let entry = &entries[entry_idx];
+        cache.rows.entry(entry_idx).or_insert_with(|| {
+            let indices = if let Some(pattern) = &active_pattern {
+                let matcher = matcher_slot.get_or_insert_with(new_matcher);
+                match_indices_with(&entry.name, pattern, matcher, &mut char_buf)
+            } else {
+                Vec::new()
+            };
+            format_entry_with_matches(entry, date_format, indices)
+        });
     }
+    drop(matcher_slot);
 
     let mut rows = Vec::with_capacity(end - offset);
-    for (idx, entry) in entries.iter().enumerate().take(end).skip(offset) {
-        if let Some(cached) = cache.rows.get(&idx) {
+    for row_idx in offset..end {
+        let Some(entry_idx) = state.explorer.visible_entry_index(row_idx) else {
+            continue;
+        };
+        let entry = &entries[entry_idx];
+        if let Some(cached) = cache.rows.get(&entry_idx) {
             let style = entry_style(entry, theme);
-            rows.push(build_row(cached, cols, style));
+            rows.push(build_row(cached, cols, style, theme.explorer_match));
         }
     }
 
@@ -159,6 +190,11 @@ pub fn compute_offset(scroll: usize, cursor: usize, total: usize, visible_rows: 
 
 #[must_use]
 pub fn format_entry(entry: &Entry, date_format: &str) -> CachedRow {
+    format_entry_with_matches(entry, date_format, Vec::new())
+}
+
+#[must_use]
+pub fn format_entry_with_matches(entry: &Entry, date_format: &str, match_indices: Vec<u32>) -> CachedRow {
     let name = if let Some(err) = &entry.error {
         format!("{} [{err}]", entry.name)
     } else if matches!(entry.kind, EntryKind::Dir) {
@@ -186,6 +222,7 @@ pub fn format_entry(entry: &Entry, date_format: &str) -> CachedRow {
     CachedRow {
         badge: " ".to_owned(),
         name,
+        match_indices,
         size,
         mtime,
         perms,
@@ -208,10 +245,18 @@ fn build_header(cols: ColumnLayout, theme: &Theme) -> Row<'static> {
     Row::new(cells).style(theme.explorer_header)
 }
 
-fn build_row<'a>(cached: &'a CachedRow, cols: ColumnLayout, style: Style) -> Row<'a> {
+fn build_row<'a>(cached: &'a CachedRow, cols: ColumnLayout, style: Style, match_style: Style) -> Row<'a> {
     let mut cells = Vec::with_capacity(5);
     cells.push(Cell::from(cached.badge.as_str()));
-    cells.push(Cell::from(cached.name.as_str()));
+    if cached.match_indices.is_empty() {
+        cells.push(Cell::from(cached.name.as_str()));
+    } else {
+        cells.push(Cell::from(build_highlighted_name(
+            &cached.name,
+            &cached.match_indices,
+            match_style,
+        )));
+    }
     if cols.show_size {
         cells.push(Cell::from(cached.size.as_str()));
     }
@@ -222,6 +267,49 @@ fn build_row<'a>(cached: &'a CachedRow, cols: ColumnLayout, style: Style) -> Row
         cells.push(Cell::from(cached.perms.as_str()));
     }
     Row::new(cells).style(style)
+}
+
+fn build_highlighted_name<'a>(name: &'a str, match_indices: &[u32], highlight: Style) -> Line<'a> {
+    let mut spans = Vec::new();
+    let mut m_pos = 0usize;
+    let mut run_start = 0usize;
+    let mut run_matched = false;
+    let mut started = false;
+
+    for (char_idx, (byte_idx, _)) in name.char_indices().enumerate() {
+        while m_pos < match_indices.len()
+            && usize::try_from(match_indices[m_pos]).unwrap_or(usize::MAX) < char_idx
+        {
+            m_pos += 1;
+        }
+        let is_match = m_pos < match_indices.len()
+            && usize::try_from(match_indices[m_pos]).unwrap_or(usize::MAX) == char_idx;
+        if !started {
+            run_start = byte_idx;
+            run_matched = is_match;
+            started = true;
+        } else if is_match != run_matched {
+            let slice = &name[run_start..byte_idx];
+            if run_matched {
+                spans.push(Span::styled(slice, highlight));
+            } else {
+                spans.push(Span::raw(slice));
+            }
+            run_start = byte_idx;
+            run_matched = is_match;
+        }
+    }
+
+    if started && run_start < name.len() {
+        let slice = &name[run_start..];
+        if run_matched {
+            spans.push(Span::styled(slice, highlight));
+        } else {
+            spans.push(Span::raw(slice));
+        }
+    }
+
+    Line::from(spans)
 }
 
 fn entry_style(entry: &Entry, theme: &Theme) -> Style {

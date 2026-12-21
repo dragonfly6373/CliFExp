@@ -542,3 +542,29 @@ fn explorer_row_cache_only_formats_visible_rows_and_invalidates_on_key_change() 
         assert_eq!(cache.rows.len(), 16);
     }
 }
+
+#[test]
+fn explorer_filtered_highlight_120x20() {
+    let mut state = rich_explorer_state();
+    state.explorer.set_filter("cr");
+    let (buffer, cursor) = render_frame(&state, 120, 20);
+    let status_row: String = (0..120).map(|x| buffer[(x, 18)].symbol()).collect();
+    assert!(status_row.contains("filter: cr"));
+
+    let mut highlighted_chars = Vec::new();
+    for y in 2..4u16 {
+        for x in 0..40u16 {
+            let cell = &buffer[(x, y)];
+            if cell.style().fg == Some(Color::Yellow)
+                && cell.style().add_modifier.contains(Modifier::UNDERLINED)
+            {
+                highlighted_chars.push(cell.symbol().to_owned());
+            }
+        }
+    }
+    assert!(
+        highlighted_chars.len() >= 4,
+        "expected matched characters to be highlighted, got {highlighted_chars:?}"
+    );
+    insta::assert_snapshot!(format_snapshot(&buffer, cursor));
+}
