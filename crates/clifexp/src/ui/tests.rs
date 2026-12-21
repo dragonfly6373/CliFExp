@@ -2,9 +2,10 @@ use std::ffi::OsStr;
 use std::fmt::Write as _;
 use std::path::PathBuf;
 use std::sync::Arc;
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, UNIX_EPOCH};
 
-use clifexp_platform::meta::{Entry, EntryKind};
+use clifexp_platform::config::SortBy;
+use clifexp_platform::meta::{Entry, EntryKind, Perms};
 use ratatui::Terminal;
 use ratatui::backend::TestBackend;
 use ratatui::buffer::Buffer;
@@ -337,4 +338,207 @@ fn message_expires_after_4s_via_tick_and_restores_status_line() {
     let after_row: String = (0..100).map(|x| after[(x, 28)].symbol()).collect();
     assert!(!after_row.contains("copied 3 files"));
     assert!(after_row.contains("~/projects/clifexp"));
+}
+
+fn rich_explorer_state() -> AppState {
+    let mut state = AppState::new(PathBuf::from("/home/user/projects/clifexp"));
+    state.config.home_dir = Some(PathBuf::from("/home/user"));
+    let ts = Some(UNIX_EPOCH + Duration::from_secs(1_700_000_000));
+    state.explorer.entries = vec![
+        Entry {
+            name: "crates".to_owned(),
+            path: PathBuf::from("/home/user/projects/clifexp/crates"),
+            kind: EntryKind::Dir,
+            size: Some(4096),
+            mtime: ts,
+            perms: Some(Perms::Unix(0o755)),
+            is_hidden: false,
+            link_target: None,
+            error: None,
+        },
+        Entry {
+            name: "Cargo.toml".to_owned(),
+            path: PathBuf::from("/home/user/projects/clifexp/Cargo.toml"),
+            kind: EntryKind::File,
+            size: Some(2560),
+            mtime: ts,
+            perms: Some(Perms::Unix(0o644)),
+            is_hidden: false,
+            link_target: None,
+            error: None,
+        },
+        Entry {
+            name: "README.md".to_owned(),
+            path: PathBuf::from("/home/user/projects/clifexp/README.md"),
+            kind: EntryKind::File,
+            size: Some(15_360),
+            mtime: ts,
+            perms: Some(Perms::Unix(0o644)),
+            is_hidden: false,
+            link_target: None,
+            error: None,
+        },
+    ];
+    state.explorer.cursor = 1;
+    state
+}
+
+#[test]
+fn explorer_normal_dir_120x20() {
+    let state = rich_explorer_state();
+    insta::assert_snapshot!(render_snapshot(&state, 120, 20));
+}
+
+#[test]
+fn explorer_narrow_width_80x20_drops_perms() {
+    let state = rich_explorer_state();
+    insta::assert_snapshot!(render_snapshot(&state, 80, 20));
+}
+
+#[test]
+fn explorer_narrow_width_60x20_drops_perms_and_mtime() {
+    let state = rich_explorer_state();
+    insta::assert_snapshot!(render_snapshot(&state, 60, 20));
+}
+
+#[test]
+fn explorer_narrow_width_45x20_drops_size_too() {
+    let state = rich_explorer_state();
+    insta::assert_snapshot!(render_snapshot(&state, 45, 20));
+}
+
+#[test]
+fn explorer_symlinks_and_broken_links_120x20() {
+    let mut state = AppState::new(PathBuf::from("/home/user/links"));
+    state.config.home_dir = Some(PathBuf::from("/home/user"));
+    let ts = Some(UNIX_EPOCH + Duration::from_secs(1_700_000_000));
+    state.explorer.entries = vec![
+        Entry {
+            name: "docs-link".to_owned(),
+            path: PathBuf::from("/home/user/links/docs-link"),
+            kind: EntryKind::Link {
+                target_is_dir: true,
+                broken: false,
+            },
+            size: Some(12),
+            mtime: ts,
+            perms: Some(Perms::Unix(0o777)),
+            is_hidden: false,
+            link_target: Some(PathBuf::from("../docs")),
+            error: None,
+        },
+        Entry {
+            name: "readme-link".to_owned(),
+            path: PathBuf::from("/home/user/links/readme-link"),
+            kind: EntryKind::Link {
+                target_is_dir: false,
+                broken: false,
+            },
+            size: Some(9),
+            mtime: ts,
+            perms: Some(Perms::Unix(0o777)),
+            is_hidden: false,
+            link_target: Some(PathBuf::from("README.md")),
+            error: None,
+        },
+        Entry {
+            name: "dangling".to_owned(),
+            path: PathBuf::from("/home/user/links/dangling"),
+            kind: EntryKind::Link {
+                target_is_dir: false,
+                broken: true,
+            },
+            size: Some(14),
+            mtime: ts,
+            perms: Some(Perms::Unix(0o777)),
+            is_hidden: false,
+            link_target: Some(PathBuf::from("missing_target")),
+            error: None,
+        },
+    ];
+    insta::assert_snapshot!(render_snapshot(&state, 120, 20));
+}
+
+#[test]
+fn explorer_empty_dir_100x20() {
+    let mut state = AppState::new(PathBuf::from("/home/user/empty"));
+    state.config.home_dir = Some(PathBuf::from("/home/user"));
+    let (buffer, cursor) = render_frame(&state, 100, 20);
+    let buf = &buffer;
+    let body: String = (1..18)
+        .flat_map(|y| (0..100).map(move |x| buf[(x, y)].symbol()))
+        .collect();
+    assert!(body.contains("(empty)"));
+    insta::assert_snapshot!(format_snapshot(&buffer, cursor));
+}
+
+#[test]
+fn explorer_error_entries_120x20() {
+    let mut state = AppState::new(PathBuf::from("/home/user/restricted"));
+    state.config.home_dir = Some(PathBuf::from("/home/user"));
+    let ts = Some(UNIX_EPOCH + Duration::from_secs(1_700_000_000));
+    state.explorer.entries = vec![
+        Entry {
+            name: "ok.txt".to_owned(),
+            path: PathBuf::from("/home/user/restricted/ok.txt"),
+            kind: EntryKind::File,
+            size: Some(64),
+            mtime: ts,
+            perms: Some(Perms::Unix(0o644)),
+            is_hidden: false,
+            link_target: None,
+            error: None,
+        },
+        Entry {
+            name: "secret.key".to_owned(),
+            path: PathBuf::from("/home/user/restricted/secret.key"),
+            kind: EntryKind::Unknown,
+            size: None,
+            mtime: None,
+            perms: None,
+            is_hidden: false,
+            link_target: None,
+            error: Some("Permission denied".to_owned()),
+        },
+    ];
+    insta::assert_snapshot!(render_snapshot(&state, 120, 20));
+}
+
+#[test]
+fn explorer_row_cache_only_formats_visible_rows_and_invalidates_on_key_change() {
+    let mut state = AppState::new(PathBuf::from("/tmp/big"));
+    state.explorer.entries = (0..10_000)
+        .map(|i| make_entry(&format!("item_{i:05}.txt"), EntryKind::File, false))
+        .collect();
+    state.explorer.cursor = 500;
+    state.explorer.scroll = 490;
+
+    let _ = render_frame(&state, 120, 20);
+    {
+        let cache = state.explorer.row_cache.borrow();
+        let cache = cache.as_ref().expect("cache populated");
+        assert_eq!(cache.rows.len(), 16);
+        assert!(cache.rows.contains_key(&490));
+        assert!(cache.rows.contains_key(&505));
+        assert!(!cache.rows.contains_key(&0));
+    }
+
+    state.explorer.sort = SortBy::Size;
+    let _ = render_frame(&state, 120, 20);
+    {
+        let cache = state.explorer.row_cache.borrow();
+        let cache = cache.as_ref().expect("cache repopulated");
+        assert_eq!(cache.key.sort, SortBy::Size);
+        assert_eq!(cache.rows.len(), 16);
+    }
+
+    state.explorer.set_filter("item_005");
+    let _ = render_frame(&state, 80, 20);
+    {
+        let cache = state.explorer.row_cache.borrow();
+        let cache = cache.as_ref().expect("cache invalidated on width/filter");
+        assert_eq!(cache.key.width, 80);
+        assert_eq!(cache.key.filter_gen, 1);
+        assert_eq!(cache.rows.len(), 16);
+    }
 }

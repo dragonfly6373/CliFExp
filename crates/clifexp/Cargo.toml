@@ -28,8 +28,20 @@ signal-hook.workspace = true
 [target.'cfg(windows)'.dependencies]
 ctrlc.workspace = true
 
+[lib]
+bench = false
+
+[[bin]]
+name = "clifexp"
+bench = false
+
 [dev-dependencies]
+criterion.workspace = true
 insta.workspace = true
+
+[[bench]]
+name = "explorer"
+harness = false
 
 [lints]
 workspace = true

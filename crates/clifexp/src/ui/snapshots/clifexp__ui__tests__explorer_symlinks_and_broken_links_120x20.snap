@@ -1,0 +1,51 @@
+---
+source: crates/clifexp/src/ui/tests.rs
+expression: "render_snapshot(&state, 120, 20)"
+---
+┌────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────┐
+│[1: Explorer ~/links]                                                                                                   │
+│  Name                                                                                  Size Modified         Perms     │
+│  docs-link -> ../docs                                                                    12 2023-11-14 22:13 lrwxrwxrwx│
+│  readme-link -> README.md                                                                 9 2023-11-14 22:13 lrwxrwxrwx│
+│  dangling -> missing_target                                                              14 2023-11-14 22:13 lrwxrwxrwx│
+│                                                                                                                        │
+│                                                                                                                        │
+│                                                                                                                        │
+│                                                                                                                        │
+│                                                                                                                        │
+│                                                                                                                        │
+│                                                                                                                        │
+│                                                                                                                        │
+│                                                                                                                        │
+│                                                                                                                        │
+│                                                                                                                        │
+│                                                                                                                        │
+│                                                                                                                        │
+│~/links │ 3 items                                                                                                       │
+│Press : for commands, / to filter                                                                                       │
+└────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────┘
+styles:
+  row 0 [0..21]: fg=Cyan bg=DarkGray mod=BOLD|REVERSED
+  row 0 [21..120]: fg=White bg=DarkGray
+  row 1 [0..120]: fg=DarkGray mod=BOLD
+  row 2 [0..120]: mod=DIM|REVERSED
+  row 3 [0..120]: mod=DIM
+  row 4 [0..120]: fg=Red
+  row 5 [0..120]: default
+  row 6 [0..120]: default
+  row 7 [0..120]: default
+  row 8 [0..120]: default
+  row 9 [0..120]: default
+  row 10 [0..120]: default
+  row 11 [0..120]: default
+  row 12 [0..120]: default
+  row 13 [0..120]: default
+  row 14 [0..120]: default
+  row 15 [0..120]: default
+  row 16 [0..120]: default
+  row 17 [0..120]: default
+  row 18 [0..7]: fg=White bg=DarkGray
+  row 18 [7..10]: fg=Gray bg=DarkGray
+  row 18 [10..120]: fg=White bg=DarkGray
+  row 19 [0..33]: fg=DarkGray
+  row 19 [33..120]: default

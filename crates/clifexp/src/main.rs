@@ -1,9 +1,5 @@
 mod cli;
-mod event;
 mod image;
-mod state;
-mod terminal;
-mod ui;
 
 use std::io::{self, Write as _};
 use std::mem::ManuallyDrop;
@@ -12,15 +8,18 @@ use std::process::ExitCode;
 use std::sync::Arc;
 
 use clap::Parser;
+use clifexp::event::{
+    self, AppEvent, Effect, EffectRegistry, LoadDirHandler, TickThread, WorkerPool,
+};
+use clifexp::state::{self, AppState};
+use clifexp::terminal;
+use clifexp::ui;
 use clifexp_engine as _;
 use clifexp_platform::config::{self, LoadOutcome};
 use clifexp_platform::vfs::VfsRegistry;
 use clifexp_render as _;
 use ratatui::Terminal;
 use ratatui::backend::CrosstermBackend;
-
-use crate::event::{AppEvent, Effect, EffectRegistry, LoadDirHandler, TickThread, WorkerPool};
-use crate::state::AppState;
 
 fn main() -> ExitCode {
     let args = cli::Args::parse();
@@ -73,6 +72,9 @@ fn run_ui(
     app.config.home_dir = home_dir_from_env();
 
     let mut term = ManuallyDrop::new(Terminal::new(CrosstermBackend::new(io::stdout()))?);
+    if let Ok(size) = term.size() {
+        app.viewport_size = (size.width, size.height);
+    }
     term.draw(|frame| ui::draw(&app, frame))?;
     panic_if_requested();
 

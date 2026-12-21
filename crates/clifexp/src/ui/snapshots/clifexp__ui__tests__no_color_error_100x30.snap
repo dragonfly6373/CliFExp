@@ -4,10 +4,10 @@ expression: "format_snapshot(&buffer, cursor)"
 ---
 ┌────────────────────────────────────────────────────────────────────────────────────────────────────┐
 │[1: Explorer ~/projects/clifexp]                                                                    │
-│                                                                                                    │
-│                                                                                                    │
-│                                                                                                    │
-│                                                                                                    │
+│  Name                                                              Size Modified         Perms     │
+│  src/                                                                 - -                ?         │
+│  Cargo.toml                                                         128 -                ?         │
+│  .gitignore                                                         128 -                ?         │
 │                                                                                                    │
 │                                                                                                    │
 │                                                                                                    │
@@ -37,10 +37,10 @@ expression: "format_snapshot(&buffer, cursor)"
 styles:
   row 0 [0..32]: mod=REVERSED
   row 0 [32..100]: default
-  row 1 [0..100]: default
-  row 2 [0..100]: default
+  row 1 [0..100]: mod=BOLD|UNDERLINED
+  row 2 [0..100]: mod=BOLD|REVERSED
   row 3 [0..100]: default
-  row 4 [0..100]: default
+  row 4 [0..100]: mod=DIM
   row 5 [0..100]: default
   row 6 [0..100]: default
   row 7 [0..100]: default

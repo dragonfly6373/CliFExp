@@ -4,10 +4,10 @@ expression: "render_snapshot(&state, 100, 30)"
 ---
 ┌────────────────────────────────────────────────────────────────────────────────────────────────────┐
 │[1: Explorer ~/projects/clifexp]                                                                    │
-│                                                                                                    │
-│                                                                                                    │
-│                                                                                                    │
-│                                                                                                    │
+│  Name                                                              Size Modified         Perms     │
+│  src/                                                                 - -                ?         │
+│  Cargo.toml                                                         128 -                ?         │
+│  .gitignore                                                         128 -                ?         │
 │                                                                                                    │
 │                                                                                                    │
 │                                                                                                    │
@@ -37,10 +37,10 @@ expression: "render_snapshot(&state, 100, 30)"
 styles:
   row 0 [0..32]: fg=Cyan bg=DarkGray mod=BOLD|REVERSED
   row 0 [32..100]: fg=White bg=DarkGray
-  row 1 [0..100]: default
-  row 2 [0..100]: default
+  row 1 [0..100]: fg=DarkGray mod=BOLD
+  row 2 [0..100]: fg=Blue mod=BOLD|REVERSED
   row 3 [0..100]: default
-  row 4 [0..100]: default
+  row 4 [0..100]: fg=DarkGray
   row 5 [0..100]: default
   row 6 [0..100]: default
   row 7 [0..100]: default

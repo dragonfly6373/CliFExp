@@ -24,6 +24,7 @@ impl ReqSlot {
     }
 
     /// Issues and stores the next `ReqId`.
+    #[allow(clippy::should_implement_trait)]
     pub fn next(&mut self) -> ReqId {
         self.latest = ReqId(self.latest.0.wrapping_add(1));
         self.latest

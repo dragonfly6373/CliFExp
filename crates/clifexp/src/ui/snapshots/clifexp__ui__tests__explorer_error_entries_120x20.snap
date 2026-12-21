@@ -1,0 +1,51 @@
+---
+source: crates/clifexp/src/ui/tests.rs
+expression: "render_snapshot(&state, 120, 20)"
+---
+┌────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────┐
+│[1: Explorer ~/restricted]                                                                                              │
+│  Name                                                                                  Size Modified         Perms     │
+│  ok.txt                                                                                  64 2023-11-14 22:13 -rw-r--r--│
+│  secret.key [Permission denied]                                                           ? -                ?         │
+│                                                                                                                        │
+│                                                                                                                        │
+│                                                                                                                        │
+│                                                                                                                        │
+│                                                                                                                        │
+│                                                                                                                        │
+│                                                                                                                        │
+│                                                                                                                        │
+│                                                                                                                        │
+│                                                                                                                        │
+│                                                                                                                        │
+│                                                                                                                        │
+│                                                                                                                        │
+│                                                                                                                        │
+│~/restricted │ 2 items                                                                                                  │
+│Press : for commands, / to filter                                                                                       │
+└────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────┘
+styles:
+  row 0 [0..26]: fg=Cyan bg=DarkGray mod=BOLD|REVERSED
+  row 0 [26..120]: fg=White bg=DarkGray
+  row 1 [0..120]: fg=DarkGray mod=BOLD
+  row 2 [0..120]: mod=REVERSED
+  row 3 [0..120]: fg=Red mod=BOLD
+  row 4 [0..120]: default
+  row 5 [0..120]: default
+  row 6 [0..120]: default
+  row 7 [0..120]: default
+  row 8 [0..120]: default
+  row 9 [0..120]: default
+  row 10 [0..120]: default
+  row 11 [0..120]: default
+  row 12 [0..120]: default
+  row 13 [0..120]: default
+  row 14 [0..120]: default
+  row 15 [0..120]: default
+  row 16 [0..120]: default
+  row 17 [0..120]: default
+  row 18 [0..12]: fg=White bg=DarkGray
+  row 18 [12..15]: fg=Gray bg=DarkGray
+  row 18 [15..120]: fg=White bg=DarkGray
+  row 19 [0..33]: fg=DarkGray
+  row 19 [33..120]: default

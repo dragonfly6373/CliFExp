@@ -371,6 +371,7 @@ dependencies = [
  "clifexp-engine",
  "clifexp-platform",
  "clifexp-render",
+ "criterion",
  "crossbeam-channel",
  "crossterm",
  "ctrlc",
