@@ -8,7 +8,9 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 
+use clifexp_platform::listing::{self, ListOptions};
 use clifexp_platform::meta::Entry;
+use clifexp_platform::vfs::{VPath, VfsRegistry};
 use crossbeam_channel::{Receiver, RecvTimeoutError, Sender};
 use crossterm::event::{self as term_event, Event, KeyEvent};
 
@@ -48,10 +50,9 @@ pub enum AppEvent {
     WorkerError {
         message: String,
     },
-    #[allow(dead_code)]
     DirLoaded {
         req: ReqId,
-        path: PathBuf,
+        path: VPath,
         result: Result<Vec<Entry>, String>,
     },
     #[allow(dead_code)]
@@ -81,6 +82,11 @@ pub enum AppEvent {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Effect {
+    LoadDir {
+        req: ReqId,
+        path: VPath,
+        opts: ListOptions,
+    },
     DecodeImage {
         req: ReqId,
         path: PathBuf,
@@ -149,6 +155,35 @@ impl<Eff: 'static, Ev: 'static> EffectExecutor<Eff, Ev> for EffectRegistry<Eff, 
                 return;
             }
         }
+    }
+}
+
+pub struct LoadDirHandler {
+    vfs: Arc<VfsRegistry>,
+}
+
+impl LoadDirHandler {
+    pub const fn new(vfs: Arc<VfsRegistry>) -> Self {
+        Self { vfs }
+    }
+}
+
+impl EffectHandler<Effect, AppEvent> for LoadDirHandler {
+    fn handle(&self, effect: &Effect, cancel: &CancelToken, tx: &Sender<AppEvent>) -> bool {
+        let Effect::LoadDir { req, path, opts } = effect else {
+            return false;
+        };
+        if cancel.is_cancelled() {
+            return true;
+        }
+        let result = listing::list_vpath(&self.vfs, path, opts)
+            .map_err(|err| format!("{}: {err}", path.path.display()));
+        let _ = tx.send(AppEvent::DirLoaded {
+            req: *req,
+            path: path.clone(),
+            result,
+        });
+        true
     }
 }
 
@@ -585,5 +620,84 @@ mod tests {
         let start = Instant::now();
         pool.shutdown_within(Duration::from_millis(50));
         assert!(start.elapsed() < SHUTDOWN_TIMEOUT);
+    }
+
+    #[test]
+    fn load_dir_handler_lists_vfs_and_reports_errors() {
+        use std::io::Write as _;
+        use std::path::Path;
+
+        use clifexp_platform::vfs::{BackendId, MemFs, VirtualFs, WriteOpts};
+
+        let mem = Arc::new(MemFs::new());
+        mem.create_dir(Path::new("/docs")).unwrap();
+        {
+            let mut w = mem
+                .create_write(Path::new("/docs/file10.txt"), WriteOpts::default())
+                .unwrap();
+            w.write_all(b"10").unwrap();
+        }
+        {
+            let mut w = mem
+                .create_write(Path::new("/docs/file2.txt"), WriteOpts::default())
+                .unwrap();
+            w.write_all(b"2").unwrap();
+        }
+
+        let mut vfs_reg = VfsRegistry::new();
+        vfs_reg.register(mem);
+        let mut eff_reg = EffectRegistry::new();
+        eff_reg.register(LoadDirHandler::new(Arc::new(vfs_reg)));
+
+        let (tx, rx) = crossbeam_channel::unbounded();
+        let pool = WorkerPool::new(2, eff_reg, &tx, |message| AppEvent::WorkerError { message })
+            .unwrap();
+
+        let ok_path = VPath {
+            backend: BackendId::Remote("mem".to_owned()),
+            path: PathBuf::from("/docs"),
+        };
+        let mut slot = crate::state::ReqSlot::new();
+        let req1 = slot.next();
+        pool.submit(Effect::LoadDir {
+            req: req1,
+            path: ok_path.clone(),
+            opts: ListOptions::default(),
+        });
+
+        let ev = rx.recv_timeout(Duration::from_secs(1)).unwrap();
+        match ev {
+            AppEvent::DirLoaded { req, path, result } => {
+                assert_eq!(req, req1);
+                assert_eq!(path, ok_path);
+                let entries = result.unwrap();
+                let names: Vec<&str> = entries.iter().map(|e| e.name.as_str()).collect();
+                assert_eq!(names, vec!["file2.txt", "file10.txt"]);
+            }
+            other => panic!("unexpected event: {other:?}"),
+        }
+
+        let missing_path = VPath {
+            backend: BackendId::Remote("mem".to_owned()),
+            path: PathBuf::from("/missing"),
+        };
+        let req2 = slot.next();
+        pool.submit(Effect::LoadDir {
+            req: req2,
+            path: missing_path.clone(),
+            opts: ListOptions::default(),
+        });
+
+        let ev = rx.recv_timeout(Duration::from_secs(1)).unwrap();
+        match ev {
+            AppEvent::DirLoaded { req, path, result } => {
+                assert_eq!(req, req2);
+                assert_eq!(path, missing_path);
+                assert!(result.is_err());
+            }
+            other => panic!("unexpected event: {other:?}"),
+        }
+
+        pool.shutdown();
     }
 }

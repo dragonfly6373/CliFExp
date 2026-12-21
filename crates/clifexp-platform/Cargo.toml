@@ -38,5 +38,10 @@ name = "smoke"
 harness = false
 required-features = ["test-support"]
 
+[[bench]]
+name = "listing"
+harness = false
+required-features = ["test-support"]
+
 [lints]
 workspace = true

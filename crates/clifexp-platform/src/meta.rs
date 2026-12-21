@@ -79,7 +79,7 @@ impl Entry {
         }
     }
 
-    fn from_metadata(path: PathBuf, name: String, meta: &Metadata) -> Self {
+    pub(crate) fn from_metadata(path: PathBuf, name: String, meta: &Metadata) -> Self {
         let ft = meta.file_type();
         let (kind, link_target) = if ft.is_symlink() {
             let target = fs::read_link(&path).ok();

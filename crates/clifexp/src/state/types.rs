@@ -2,10 +2,13 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use clifexp_platform::config::{Config as FileConfig, LoadOutcome};
+use clifexp_platform::config::{Config as FileConfig, LoadOutcome, SortBy};
+use clifexp_platform::listing::ListOptions;
 use clifexp_platform::meta::Entry;
 use clifexp_platform::path::normalize_user_path;
 use clifexp_platform::vfs::VPath;
+
+use crate::event::Effect;
 
 use crate::state::cli::CliState;
 use crate::state::clock::{Clock, SystemClock};
@@ -499,7 +502,7 @@ impl TabSet {
     }
 }
 
-/// Explorer viewport state stub (expanded in Phase 2).
+/// Explorer viewport state.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ExplorerState {
     /// Current working directory.
@@ -514,6 +517,14 @@ pub struct ExplorerState {
     pub filter: String,
     /// Whether hidden entries are shown.
     pub show_hidden: bool,
+    /// Active sort key.
+    pub sort: SortBy,
+    /// Whether sort order is reversed.
+    pub sort_reverse: bool,
+    /// Whether directories are sorted before files.
+    pub dirs_first: bool,
+    /// Entry name to restore the cursor to when the next load completes.
+    pub pending_select: Option<String>,
     /// Request tracker for directory loads.
     pub dir_req: ReqSlot,
 }
@@ -529,7 +540,45 @@ impl ExplorerState {
             scroll: 0,
             filter: String::new(),
             show_hidden: false,
+            sort: SortBy::Name,
+            sort_reverse: false,
+            dirs_first: true,
+            pending_select: None,
             dir_req: ReqSlot::new(),
+        }
+    }
+
+    /// Returns the listing options derived from the current explorer state.
+    #[must_use]
+    pub const fn list_options(&self) -> ListOptions {
+        ListOptions {
+            show_hidden: self.show_hidden,
+            sort: self.sort,
+            sort_reverse: self.sort_reverse,
+            dirs_first: self.dirs_first,
+        }
+    }
+
+    /// Returns the currently selected entry, if any.
+    #[must_use]
+    pub fn selected_entry(&self) -> Option<&Entry> {
+        self.entries.get(self.cursor)
+    }
+
+    /// Returns the name of the currently selected entry, if any.
+    #[must_use]
+    pub fn selected_name(&self) -> Option<&str> {
+        self.selected_entry().map(|e| e.name.as_str())
+    }
+
+    /// Issues a new `Effect::LoadDir` request and records the optional cursor target name.
+    pub fn request_load(&mut self, path: VPath, select_name: Option<String>) -> Effect {
+        self.pending_select = select_name;
+        let req = self.dir_req.next();
+        Effect::LoadDir {
+            req,
+            path,
+            opts: self.list_options(),
         }
     }
 }
@@ -679,6 +728,9 @@ impl AppState {
     pub fn apply_loaded_config(&mut self, outcome: LoadOutcome) {
         self.config.show_hidden = outcome.config.general.show_hidden;
         self.explorer.show_hidden = outcome.config.general.show_hidden;
+        self.explorer.sort = outcome.config.general.sort;
+        self.explorer.sort_reverse = outcome.config.general.sort_reverse;
+        self.explorer.dirs_first = outcome.config.general.dirs_first;
         self.config.file = outcome.config;
         self.config_path = outcome.path;
         for warning in outcome.warnings {

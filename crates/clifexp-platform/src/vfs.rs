@@ -240,8 +240,16 @@ impl VirtualFs for LocalFs {
     }
 
     fn symlink_metadata(&self, p: &Path) -> io::Result<VMetadata> {
-        let _ = fs::symlink_metadata(p)?;
-        Ok(Self::entry_to_vmeta(Entry::from_path(p)))
+        let meta = fs::symlink_metadata(p)?;
+        let name = p.file_name().map_or_else(
+            || p.to_string_lossy().into_owned(),
+            |n| n.to_string_lossy().into_owned(),
+        );
+        Ok(Self::entry_to_vmeta(Entry::from_metadata(
+            p.to_path_buf(),
+            name,
+            &meta,
+        )))
     }
 
     fn open_read(&self, p: &Path) -> io::Result<Box<dyn ReadSeek + Send>> {
