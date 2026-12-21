@@ -1,3 +1,6 @@
+use std::path::Path;
+
+use clifexp_platform::path::normalize_user_path;
 use crossterm::event::{KeyCode, KeyEvent, KeyEventKind, KeyModifiers};
 
 use crate::event::{AppEvent, Effect};
@@ -76,6 +79,42 @@ pub fn update(state: &mut AppState, event: AppEvent) -> Vec<Effect> {
                     state.dirty = true;
                 }
             }
+            Vec::new()
+        }
+        AppEvent::OpenTab { path, canonical } => {
+            if matches!(state.overlay, Overlay::Image(_)) {
+                state.overlay = Overlay::None;
+            }
+            let home = state.config.home_dir.as_deref().unwrap_or_else(|| Path::new(""));
+            let canonical_path = canonical.unwrap_or_else(|| {
+                normalize_user_path(&path.to_string_lossy(), &state.explorer.cwd.path, home)
+            });
+            let (tab_id, created) = state.tabs.open_doc_canonical(path.clone(), &canonical_path);
+            state.dirty = true;
+            if created {
+                vec![Effect::RenderDoc { tab_id, path }]
+            } else {
+                Vec::new()
+            }
+        }
+        AppEvent::DocLoaded { tab_id } => {
+            if state.tabs.set_loading(tab_id, false) {
+                state.dirty = true;
+            }
+            Vec::new()
+        }
+        AppEvent::CloseTab { id } => {
+            if state.tabs.close_by_id(id) {
+                state.dirty = true;
+            }
+            Vec::new()
+        }
+        AppEvent::ShowOutput { command, lines } => {
+            if matches!(state.overlay, Overlay::Image(_)) {
+                state.overlay = Overlay::None;
+            }
+            let _ = state.tabs.open_or_replace_output(command, lines);
+            state.dirty = true;
             Vec::new()
         }
     }
@@ -298,7 +337,17 @@ fn dispatch_cli_command(state: &mut AppState, cmd: &str) -> Vec<Effect> {
         return Vec::new();
     };
     match verb {
-        "q" | "quit" => request_quit(state),
+        "q" => {
+            if state.tabs.is_explorer_active() {
+                request_quit(state)
+            } else {
+                if state.tabs.close_active() {
+                    state.dirty = true;
+                }
+                Vec::new()
+            }
+        }
+        "quit" => request_quit(state),
         "close" => {
             if matches!(state.overlay, Overlay::Image(_)) {
                 state.overlay = Overlay::None;
@@ -307,7 +356,15 @@ fn dispatch_cli_command(state: &mut AppState, cmd: &str) -> Vec<Effect> {
             Vec::new()
         }
         "tabclose" => {
-            if state.tabs.close_active() {
+            let closed = if let Some(arg) = parts.next() {
+                arg.parse::<usize>()
+                    .ok()
+                    .and_then(|n| n.checked_sub(1))
+                    .is_some_and(|idx| state.tabs.close_index(idx))
+            } else {
+                state.tabs.close_active()
+            };
+            if closed {
                 state.dirty = true;
             }
             Vec::new()
@@ -315,9 +372,11 @@ fn dispatch_cli_command(state: &mut AppState, cmd: &str) -> Vec<Effect> {
         "tab" => {
             if let Some(arg) = parts.next()
                 && let Ok(num) = arg.parse::<usize>()
-                && num >= 1
-                && state.tabs.select(num - 1)
+                && state.tabs.select_number(num)
             {
+                if matches!(state.overlay, Overlay::Image(_)) {
+                    state.overlay = Overlay::None;
+                }
                 state.dirty = true;
             }
             Vec::new()
@@ -332,7 +391,7 @@ fn active_key_context(state: &AppState) -> KeyContext {
     } else {
         match state.tabs.active_tab().kind {
             TabKind::Explorer => KeyContext::Explorer,
-            TabKind::Document(_) => KeyContext::DocumentTab,
+            TabKind::Document(_) | TabKind::Output(_) => KeyContext::DocumentTab,
         }
     }
 }
@@ -398,16 +457,11 @@ fn dispatch_action(state: &mut AppState, action: Action) -> Vec<Effect> {
             Vec::new()
         }
         Action::GoToTab(num) => {
-            let idx = if num == 9 {
-                state.tabs.tabs.len().saturating_sub(1)
-            } else {
-                usize::from(num.saturating_sub(1))
-            };
             if matches!(state.overlay, Overlay::Image(_)) {
                 state.overlay = Overlay::None;
                 state.dirty = true;
             }
-            if state.tabs.select(idx) {
+            if state.tabs.select_shortcut(num) {
                 state.dirty = true;
             }
             Vec::new()
@@ -457,12 +511,48 @@ fn dispatch_action(state: &mut AppState, action: Action) -> Vec<Effect> {
             }
             Vec::new()
         }
+        Action::ScrollDown => {
+            match &mut state.tabs.active_tab_mut().kind {
+                TabKind::Document(doc) => {
+                    doc.scroll = doc.scroll.saturating_add(1);
+                    state.dirty = true;
+                }
+                TabKind::Output(out) => {
+                    let max_scroll = out.total_lines().saturating_sub(1);
+                    if out.scroll < max_scroll {
+                        out.scroll += 1;
+                        state.dirty = true;
+                    }
+                }
+                TabKind::Explorer => {}
+            }
+            Vec::new()
+        }
+        Action::ScrollUp => {
+            match &mut state.tabs.active_tab_mut().kind {
+                TabKind::Document(doc) if doc.scroll > 0 => {
+                    doc.scroll -= 1;
+                    state.dirty = true;
+                }
+                TabKind::Output(out) if out.scroll > 0 => {
+                    out.scroll -= 1;
+                    state.dirty = true;
+                }
+                _ => {}
+            }
+            Vec::new()
+        }
         Action::ScrollTop => {
-            if let TabKind::Document(doc) = &mut state.tabs.tabs[state.tabs.active].kind
-                && doc.scroll != 0
-            {
-                doc.scroll = 0;
-                state.dirty = true;
+            match &mut state.tabs.active_tab_mut().kind {
+                TabKind::Document(doc) if doc.scroll != 0 => {
+                    doc.scroll = 0;
+                    state.dirty = true;
+                }
+                TabKind::Output(out) if out.scroll != 0 => {
+                    out.scroll = 0;
+                    state.dirty = true;
+                }
+                _ => {}
             }
             Vec::new()
         }
@@ -488,8 +578,6 @@ fn dispatch_action(state: &mut AppState, action: Action) -> Vec<Effect> {
         | Action::ParentDir
         | Action::Reload
         | Action::GoHome
-        | Action::ScrollDown
-        | Action::ScrollUp
         | Action::ScrollBottom
         | Action::SearchNext
         | Action::SearchPrev
@@ -1357,6 +1445,272 @@ mod tests {
         assert!(filter_effects.is_empty());
         assert_eq!(state.focus, Focus::Viewport);
         assert_eq!(state.explorer.filter, "foo bar");
+    }
+
+    #[test]
+    fn tab_open_dedup_by_canonical_path_and_preserves_state() {
+        let mut state = new_state();
+        let path = PathBuf::from("/tmp/docs/readme.md");
+        let effects = update(
+            &mut state,
+            AppEvent::OpenTab {
+                path: path.clone(),
+                canonical: None,
+            },
+        );
+        assert_eq!(state.tabs.len(), 2);
+        assert_eq!(state.tabs.active, 1);
+        let tab_id = state.tabs.active_id();
+        assert_eq!(
+            effects,
+            vec![Effect::RenderDoc {
+                tab_id,
+                path: path.clone(),
+            }]
+        );
+        assert!(matches!(
+            &state.tabs.active_tab().kind,
+            TabKind::Document(doc) if doc.loading
+        ));
+
+        let loaded_effects = update(&mut state, AppEvent::DocLoaded { tab_id });
+        assert!(loaded_effects.is_empty());
+        if let TabKind::Document(doc) = &mut state.tabs.active_tab_mut().kind {
+            assert!(!doc.loading);
+            doc.scroll = 15;
+            doc.search = "rust".to_owned();
+            doc.toc_visible = true;
+        }
+
+        let _ = update(
+            &mut state,
+            AppEvent::OpenTab {
+                path: PathBuf::from("/tmp/other.md"),
+                canonical: None,
+            },
+        );
+        assert_eq!(state.tabs.len(), 3);
+        assert_eq!(state.tabs.active, 2);
+
+        let dedup_effects = update(
+            &mut state,
+            AppEvent::OpenTab {
+                path: PathBuf::from("/tmp/docs/../docs/readme.md"),
+                canonical: None,
+            },
+        );
+        assert!(dedup_effects.is_empty());
+        assert_eq!(state.tabs.len(), 3);
+        assert_eq!(state.tabs.active, 1);
+        assert_eq!(state.tabs.active_id(), tab_id);
+        match &state.tabs.active_tab().kind {
+            TabKind::Document(doc) => {
+                assert_eq!(doc.scroll, 15);
+                assert_eq!(doc.search, "rust");
+                assert!(doc.toc_visible);
+                assert!(!doc.loading);
+            }
+            _ => panic!("expected document tab"),
+        }
+
+        let symlink_effects = update(
+            &mut state,
+            AppEvent::OpenTab {
+                path: PathBuf::from("/tmp/link.md"),
+                canonical: Some(PathBuf::from("/tmp/docs/readme.md")),
+            },
+        );
+        assert!(symlink_effects.is_empty());
+        assert_eq!(state.tabs.len(), 3);
+        assert_eq!(state.tabs.active_id(), tab_id);
+    }
+
+    #[test]
+    fn tab_close_active_non_active_last_and_explorer() {
+        let mut state = new_state();
+        let id_a = state.tabs.open_doc(PathBuf::from("/tmp/a.md"));
+        let id_b = state.tabs.open_doc(PathBuf::from("/tmp/b.md"));
+        let id_c = state.tabs.open_doc(PathBuf::from("/tmp/c.md"));
+        assert_eq!(state.tabs.len(), 4);
+        assert_eq!(state.tabs.active_id(), id_c);
+
+        let eff = update(&mut state, AppEvent::CloseTab { id: id_a });
+        assert!(eff.is_empty());
+        assert_eq!(state.tabs.len(), 3);
+        assert_eq!(state.tabs.active_id(), id_c);
+        assert_eq!(state.tabs.active, 2);
+
+        assert!(state.tabs.select_by_id(id_b));
+        let eff = update(&mut state, AppEvent::CloseTab { id: id_c });
+        assert!(eff.is_empty());
+        assert_eq!(state.tabs.len(), 2);
+        assert_eq!(state.tabs.active_id(), id_b);
+        assert_eq!(state.tabs.active, 1);
+
+        let id_d = state.tabs.open_doc(PathBuf::from("/tmp/d.md"));
+        assert_eq!(state.tabs.active_id(), id_d);
+        let eff = update(&mut state, key(KeyCode::Char('q')));
+        assert!(eff.is_empty());
+        assert_eq!(state.tabs.len(), 2);
+        assert_eq!(state.tabs.active_id(), id_b);
+
+        let _ = update(&mut state, key(KeyCode::Char(':')));
+        type_text(&mut state, "q");
+        let _ = update(&mut state, key(KeyCode::Enter));
+        assert!(!state.should_quit);
+        assert_eq!(state.tabs.len(), 1);
+        assert!(state.tabs.is_explorer_active());
+
+        let explorer_id = state.tabs.active_id();
+        let eff = update(&mut state, AppEvent::CloseTab { id: explorer_id });
+        assert!(eff.is_empty());
+        assert_eq!(state.tabs.len(), 1);
+        assert!(state.tabs.is_explorer_active());
+    }
+
+    #[test]
+    fn tab_wraparound_alt_9_and_tab_number() {
+        let mut state = new_state();
+        for i in 1..=10 {
+            state.tabs.open_doc(PathBuf::from(format!("/tmp/doc{i}.md")));
+        }
+        assert_eq!(state.tabs.len(), 11);
+        state.tabs.select(0);
+
+        let eff = update(
+            &mut state,
+            key_mod(KeyCode::BackTab, KeyModifiers::CONTROL | KeyModifiers::SHIFT),
+        );
+        assert!(eff.is_empty());
+        assert_eq!(state.tabs.active, 10);
+
+        let eff = update(&mut state, key_mod(KeyCode::Tab, KeyModifiers::CONTROL));
+        assert!(eff.is_empty());
+        assert_eq!(state.tabs.active, 0);
+
+        let eff = update(&mut state, key_mod(KeyCode::Char('9'), KeyModifiers::ALT));
+        assert!(eff.is_empty());
+        assert_eq!(state.tabs.active, 10);
+
+        let eff = update(&mut state, key_mod(KeyCode::Char('5'), KeyModifiers::ALT));
+        assert!(eff.is_empty());
+        assert_eq!(state.tabs.active, 4);
+
+        let _ = update(&mut state, key(KeyCode::Char(':')));
+        type_text(&mut state, "tab 11");
+        let _ = update(&mut state, key(KeyCode::Enter));
+        assert_eq!(state.tabs.active, 10);
+
+        let mut small = new_state();
+        small.tabs.open_doc(PathBuf::from("/tmp/x.md"));
+        small.tabs.open_doc(PathBuf::from("/tmp/y.md"));
+        small.tabs.select(0);
+        let eff = update(&mut small, key_mod(KeyCode::Char('9'), KeyModifiers::ALT));
+        assert!(eff.is_empty());
+        assert_eq!(small.tabs.active, 2);
+
+        let eff = update(&mut small, key_mod(KeyCode::Char('5'), KeyModifiers::ALT));
+        assert!(eff.is_empty());
+        assert_eq!(small.tabs.active, 2);
+    }
+
+    #[test]
+    fn tab_switching_never_emits_render_effect() {
+        let mut state = new_state();
+        let id1 = state.tabs.open_doc(PathBuf::from("/tmp/one.md"));
+        let id2 = state.tabs.open_doc(PathBuf::from("/tmp/two.md"));
+        let _ = update(&mut state, AppEvent::DocLoaded { tab_id: id1 });
+        let _ = update(&mut state, AppEvent::DocLoaded { tab_id: id2 });
+
+        if let Some(tab) = state.tabs.get_mut(id1)
+            && let TabKind::Document(doc) = &mut tab.kind
+        {
+            doc.scroll = 7;
+        }
+        if let Some(tab) = state.tabs.get_mut(id2)
+            && let TabKind::Document(doc) = &mut tab.kind
+        {
+            doc.scroll = 21;
+        }
+
+        let switch_events = [
+            key_mod(KeyCode::Tab, KeyModifiers::CONTROL),
+            key_mod(KeyCode::BackTab, KeyModifiers::CONTROL | KeyModifiers::SHIFT),
+            key_mod(KeyCode::Char('.'), KeyModifiers::ALT),
+            key_mod(KeyCode::Char(','), KeyModifiers::ALT),
+            key_mod(KeyCode::Char('1'), KeyModifiers::ALT),
+            key_mod(KeyCode::Char('2'), KeyModifiers::ALT),
+            key_mod(KeyCode::Char('3'), KeyModifiers::ALT),
+            key_mod(KeyCode::Char('9'), KeyModifiers::ALT),
+            key_mod(KeyCode::Char('1'), KeyModifiers::CONTROL),
+        ];
+        for ev in switch_events {
+            let effects = update(&mut state, ev);
+            assert!(effects.is_empty(), "tab switch must not emit effects");
+        }
+
+        let eff_g = update(&mut state, key(KeyCode::Char('g')));
+        let eff_t = update(&mut state, key(KeyCode::Char('t')));
+        assert!(eff_g.is_empty());
+        assert!(eff_t.is_empty());
+
+        assert!(matches!(
+            &state.tabs.get(id1).expect("tab1").kind,
+            TabKind::Document(doc) if doc.scroll == 7 && !doc.loading
+        ));
+        assert!(matches!(
+            &state.tabs.get(id2).expect("tab2").kind,
+            TabKind::Document(doc) if doc.scroll == 21 && !doc.loading
+        ));
+    }
+
+    #[test]
+    fn output_tab_is_reusable_and_resets_scroll_on_replace() {
+        let mut state = new_state();
+        let eff = update(
+            &mut state,
+            AppEvent::ShowOutput {
+                command: "ls -la".to_owned(),
+                lines: vec!["line 1".to_owned(), "line 2".to_owned()],
+            },
+        );
+        assert!(eff.is_empty());
+        assert_eq!(state.tabs.len(), 2);
+        let out_id = state.tabs.output_tab_id().expect("output tab");
+        assert_eq!(state.tabs.active_id(), out_id);
+
+        let _ = update(&mut state, key(KeyCode::Char('j')));
+        assert!(matches!(
+            &state.tabs.active_tab().kind,
+            TabKind::Output(out) if out.scroll == 1
+        ));
+
+        let _ = update(&mut state, key_mod(KeyCode::Char('1'), KeyModifiers::ALT));
+        assert!(state.tabs.is_explorer_active());
+
+        let eff = update(
+            &mut state,
+            AppEvent::ShowOutput {
+                command: "grep foo".to_owned(),
+                lines: vec!["match 1".to_owned(), "match 2".to_owned(), "match 3".to_owned()],
+            },
+        );
+        assert!(eff.is_empty());
+        assert_eq!(state.tabs.len(), 2);
+        assert_eq!(state.tabs.output_tab_id(), Some(out_id));
+        assert_eq!(state.tabs.active_id(), out_id);
+        match &state.tabs.active_tab().kind {
+            TabKind::Output(out) => {
+                assert_eq!(out.command, "grep foo");
+                assert_eq!(out.lines.len(), 3);
+                assert_eq!(out.scroll, 0);
+            }
+            _ => panic!("expected output tab"),
+        }
+
+        let _ = update(&mut state, key(KeyCode::Char('q')));
+        assert_eq!(state.tabs.output_tab_id(), None);
+        assert_eq!(state.tabs.len(), 1);
     }
 
     #[test]

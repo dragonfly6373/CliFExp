@@ -9,9 +9,12 @@ mod tests;
 use std::ffi::OsStr;
 
 use ratatui::Frame;
+use ratatui::layout::Rect;
 use ratatui::style::{Color, Modifier, Style};
+use ratatui::text::Line;
+use ratatui::widgets::Paragraph;
 
-use crate::state::{AppState, Config};
+use crate::state::{AppState, Config, OutputTabState, TabKind};
 
 #[derive(Debug, Clone, Copy)]
 pub struct Symbols {
@@ -140,6 +143,28 @@ pub fn draw(state: &AppState, frame: &mut Frame<'_>) {
     }
     let areas = layout::split(area);
     tabbar::render(state, frame, areas.tabbar, &theme);
+    if let TabKind::Output(out) = &state.tabs.active_tab().kind {
+        render_output_viewport(out, frame, areas.viewport);
+    }
     status::render(state, frame, areas.status, &theme);
     cli::render(state, frame, areas.cli, &theme);
+}
+
+fn render_output_viewport(out: &OutputTabState, frame: &mut Frame<'_>, area: Rect) {
+    if area.width == 0 || area.height == 0 {
+        return;
+    }
+    let mut all_lines: Vec<Line<'_>> = Vec::with_capacity(out.total_lines());
+    if !out.command.is_empty() {
+        all_lines.push(Line::from(format!("$ {}", out.command)));
+    }
+    for line in &out.lines {
+        all_lines.push(Line::from(line.as_str()));
+    }
+    let visible: Vec<Line<'_>> = all_lines
+        .into_iter()
+        .skip(out.scroll)
+        .take(usize::from(area.height))
+        .collect();
+    frame.render_widget(Paragraph::new(visible), area);
 }

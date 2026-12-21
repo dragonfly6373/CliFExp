@@ -12,7 +12,7 @@ use clifexp_platform::meta::Entry;
 use crossbeam_channel::{Receiver, RecvTimeoutError, Sender};
 use crossterm::event::{self as term_event, Event, KeyEvent};
 
-use crate::state::ReqId;
+use crate::state::{ReqId, TabId};
 use crate::terminal;
 
 pub const TICK_INTERVAL: Duration = Duration::from_millis(250);
@@ -59,11 +59,37 @@ pub enum AppEvent {
         req: ReqId,
         result: Result<(u32, u32), String>,
     },
+    #[allow(dead_code)]
+    OpenTab {
+        path: PathBuf,
+        canonical: Option<PathBuf>,
+    },
+    #[allow(dead_code)]
+    DocLoaded {
+        tab_id: TabId,
+    },
+    #[allow(dead_code)]
+    CloseTab {
+        id: TabId,
+    },
+    #[allow(dead_code)]
+    ShowOutput {
+        command: String,
+        lines: Vec<String>,
+    },
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Effect {
-    DecodeImage { req: ReqId, path: PathBuf },
+    DecodeImage {
+        req: ReqId,
+        path: PathBuf,
+    },
+    #[allow(dead_code)]
+    RenderDoc {
+        tab_id: TabId,
+        path: PathBuf,
+    },
     RunCommand(String),
     Quit,
 }
