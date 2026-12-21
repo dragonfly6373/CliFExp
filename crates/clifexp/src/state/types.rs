@@ -160,6 +160,8 @@ pub struct DocTabState {
     pub toc_visible: bool,
     /// Whether the document is still rendering.
     pub loading: bool,
+    /// Optional truncation notice when a text document exceeds the 20 MB guard.
+    pub truncated_banner: Option<String>,
 }
 
 /// State for the reusable command Output tab.
@@ -325,6 +327,7 @@ impl TabSet {
                 search: String::new(),
                 toc_visible: false,
                 loading: true,
+                truncated_banner: None,
             }),
         });
         self.active = self.tabs.len() - 1;
@@ -370,6 +373,15 @@ impl TabSet {
         });
         self.active = self.tabs.len() - 1;
         id
+    }
+
+    /// Sets the optional truncation banner on a document tab.
+    pub fn set_doc_truncated_banner(&mut self, id: TabId, banner: Option<String>) {
+        if let Some(tab) = self.get_mut(id)
+            && let TabKind::Document(doc) = &mut tab.kind
+        {
+            doc.truncated_banner = banner;
+        }
     }
 
     /// Updates the loading flag for the tab with `id`, returning `true` if changed.
@@ -505,6 +517,7 @@ impl TabSet {
                 search: String::new(),
                 toc_visible: false,
                 loading: false,
+                truncated_banner: None,
             }),
         });
         self.active = self.tabs.len() - 1;
@@ -660,6 +673,8 @@ pub struct ExplorerState {
     pub git_gen: u64,
     /// Request tracker for Git status loads.
     pub git_req: ReqSlot,
+    /// Request tracker for async file classification on open.
+    pub open_req: ReqSlot,
     /// Right-hand preview pane state.
     pub preview: PreviewState,
     /// Lazily populated formatted row cache.
@@ -689,6 +704,7 @@ impl Clone for ExplorerState {
             git: self.git.clone(),
             git_gen: self.git_gen,
             git_req: self.git_req,
+            open_req: self.open_req,
             preview: self.preview.clone(),
             row_cache: RefCell::new(None),
             matcher: RefCell::new(None),
@@ -716,6 +732,7 @@ impl PartialEq for ExplorerState {
             && self.git == other.git
             && self.git_gen == other.git_gen
             && self.git_req == other.git_req
+            && self.open_req == other.open_req
             && self.preview == other.preview
     }
 }
@@ -745,6 +762,7 @@ impl ExplorerState {
             git: None,
             git_gen: 0,
             git_req: ReqSlot::new(),
+            open_req: ReqSlot::new(),
             preview: PreviewState {
                 path: None,
                 content: None,

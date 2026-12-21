@@ -6,6 +6,7 @@ use std::time::SystemTime;
 use clifexp_platform::listing::{self, ListOptions, is_dir_like};
 use clifexp_platform::meta::{EntryKind, Perms};
 use clifexp_platform::vfs::{VPath, VfsRegistry, VirtualFs};
+pub use clifexp_render::classify::{ImageFormat, parse_image_header};
 use crossbeam_channel::Sender;
 
 use crate::event::{AppEvent, CancelToken, Effect, EffectHandler};
@@ -13,28 +14,6 @@ use crate::event::{AppEvent, CancelToken, Effect, EffectHandler};
 pub const PREVIEW_MAX_BYTES: usize = 64 * 1024;
 pub const PREVIEW_MAX_DIR_ENTRIES: usize = 200;
 pub const PREVIEW_MAX_TEXT_LINES: usize = 200;
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum ImageFormat {
-    Png,
-    Jpeg,
-    Gif,
-    WebP,
-    Bmp,
-}
-
-impl ImageFormat {
-    #[must_use]
-    pub const fn label(self) -> &'static str {
-        match self {
-            Self::Png => "PNG",
-            Self::Jpeg => "JPEG",
-            Self::Gif => "GIF",
-            Self::WebP => "WebP",
-            Self::Bmp => "BMP",
-        }
-    }
-}
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PreviewDirEntry {
@@ -303,133 +282,6 @@ fn sanitize_text_line(line: &str) -> String {
         }
     }
     out
-}
-
-#[must_use]
-pub fn parse_image_header(buf: &[u8]) -> Option<(ImageFormat, u32, u32)> {
-    parse_png(buf)
-        .or_else(|| parse_gif(buf))
-        .or_else(|| parse_bmp(buf))
-        .or_else(|| parse_webp(buf))
-        .or_else(|| parse_jpeg(buf))
-}
-
-fn parse_png(buf: &[u8]) -> Option<(ImageFormat, u32, u32)> {
-    if buf.len() < 24 || &buf[0..8] != b"\x89PNG\r\n\x1a\n" || &buf[12..16] != b"IHDR" {
-        return None;
-    }
-    let width = u32::from_be_bytes([buf[16], buf[17], buf[18], buf[19]]);
-    let height = u32::from_be_bytes([buf[20], buf[21], buf[22], buf[23]]);
-    (width > 0 && height > 0).then_some((ImageFormat::Png, width, height))
-}
-
-fn parse_gif(buf: &[u8]) -> Option<(ImageFormat, u32, u32)> {
-    if buf.len() < 10 || (&buf[0..6] != b"GIF87a" && &buf[0..6] != b"GIF89a") {
-        return None;
-    }
-    let width = u32::from(u16::from_le_bytes([buf[6], buf[7]]));
-    let height = u32::from(u16::from_le_bytes([buf[8], buf[9]]));
-    (width > 0 && height > 0).then_some((ImageFormat::Gif, width, height))
-}
-
-fn parse_bmp(buf: &[u8]) -> Option<(ImageFormat, u32, u32)> {
-    if buf.len() < 26 || &buf[0..2] != b"BM" {
-        return None;
-    }
-    let dib_size = u32::from_le_bytes([buf[14], buf[15], buf[16], buf[17]]);
-    let (width, height) = if dib_size == 12 {
-        let w = u32::from(u16::from_le_bytes([buf[18], buf[19]]));
-        let h = u32::from(u16::from_le_bytes([buf[20], buf[21]]));
-        (w, h)
-    } else if dib_size >= 40 {
-        let w = i32::from_le_bytes([buf[18], buf[19], buf[20], buf[21]]).unsigned_abs();
-        let h = i32::from_le_bytes([buf[22], buf[23], buf[24], buf[25]]).unsigned_abs();
-        (w, h)
-    } else {
-        return None;
-    };
-    (width > 0 && height > 0).then_some((ImageFormat::Bmp, width, height))
-}
-
-fn parse_webp(buf: &[u8]) -> Option<(ImageFormat, u32, u32)> {
-    if buf.len() < 30 || &buf[0..4] != b"RIFF" || &buf[8..12] != b"WEBP" {
-        return None;
-    }
-    let (width, height) = match &buf[12..16] {
-        b"VP8 " => {
-            if buf[23..26] != [0x9d, 0x01, 0x2a] {
-                return None;
-            }
-            let w = u32::from(u16::from_le_bytes([buf[26], buf[27]]) & 0x3fff);
-            let h = u32::from(u16::from_le_bytes([buf[28], buf[29]]) & 0x3fff);
-            (w, h)
-        }
-        b"VP8L" => {
-            if buf[20] != 0x2f {
-                return None;
-            }
-            let bits = u32::from_le_bytes([buf[21], buf[22], buf[23], buf[24]]);
-            let w = (bits & 0x3fff) + 1;
-            let h = ((bits >> 14) & 0x3fff) + 1;
-            (w, h)
-        }
-        b"VP8X" => {
-            let w = u32::from_le_bytes([buf[24], buf[25], buf[26], 0]) + 1;
-            let h = u32::from_le_bytes([buf[27], buf[28], buf[29], 0]) + 1;
-            (w, h)
-        }
-        _ => return None,
-    };
-    (width > 0 && height > 0).then_some((ImageFormat::WebP, width, height))
-}
-
-fn parse_jpeg(buf: &[u8]) -> Option<(ImageFormat, u32, u32)> {
-    if buf.len() < 4 || buf[0] != 0xff || buf[1] != 0xd8 {
-        return None;
-    }
-    let mut i = 2usize;
-    while i + 1 < buf.len() {
-        while i < buf.len() && buf[i] != 0xff {
-            i += 1;
-        }
-        while i < buf.len() && buf[i] == 0xff {
-            i += 1;
-        }
-        if i >= buf.len() {
-            break;
-        }
-        let marker = buf[i];
-        i += 1;
-        if matches!(marker, 0xd8 | 0xd9 | 0x01 | 0xd0..=0xd7) {
-            if marker == 0xd9 {
-                break;
-            }
-            continue;
-        }
-        if marker == 0xda {
-            break;
-        }
-        if i + 2 > buf.len() {
-            break;
-        }
-        let seg_len = usize::from(u16::from_be_bytes([buf[i], buf[i + 1]]));
-        if seg_len < 2 || i + seg_len > buf.len() {
-            break;
-        }
-        let is_sof = matches!(
-            marker,
-            0xc0..=0xc3 | 0xc5..=0xc7 | 0xc9..=0xcb | 0xcd..=0xcf
-        );
-        if is_sof && seg_len >= 7 {
-            let height = u32::from(u16::from_be_bytes([buf[i + 3], buf[i + 4]]));
-            let width = u32::from(u16::from_be_bytes([buf[i + 5], buf[i + 6]]));
-            if width > 0 && height > 0 {
-                return Some((ImageFormat::Jpeg, width, height));
-            }
-        }
-        i += seg_len;
-    }
-    None
 }
 
 #[cfg(test)]
