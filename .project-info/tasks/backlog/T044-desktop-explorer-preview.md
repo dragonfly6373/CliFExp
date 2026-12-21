@@ -6,11 +6,12 @@
 - **Parent Plan:** [.project-info/plans/v1.0-mvp.md] (Phase 2.5: Desktop GUI Shell)
 - **Canonical KB Docs:** Upstream: docs.rs/egui, docs.rs/egui_extras (TableBuilder)
 - **Local Specs & ADRs:** .project-info/specs/ui-layout-and-state.md §3, .project-info/specs/git-integration.md; .project-info/adr/0020-desktop-gui-egui-eframe.md
+- **UI Design Reference:** .project-info/ui-design/png/1_explorer.png, .project-info/ui-design/PencilDesign.epgz
 - **Depends on:** T043
 - **Status:** Backlog
 
 ## Objective
-Build the Desktop GUI Explorer view and resizable right-hand preview pane in `crates/clifexp`: virtualized file list (`ScrollArea::show_rows` / table) with Git badge, name (with filter match highlights & symlink target), size, mtime, and permissions columns; click/double-click + keyboard navigation; live `/` filter; and debounced preview pane (directory listing, text snippet, image metadata/thumbnail, binary metadata).
+Build the Desktop GUI Explorer view in `crates/clifexp` matching `.project-info/ui-design/png/1_explorer.png`: virtualized file list (`Name` with file-type color icons, filter match highlights, symlink target & Git badge; `Size` with folder item counts / human sizes; `Type` label; `Modified` relative/short date), list/grid view support, single-click select + double-click/Enter open, full keyboard navigation, live `/` filter, and optional split preview pane.
 
 ## Acceptance Criteria
 - [ ] Virtualized rendering handles 10,000-entry directories smoothly without UI lag

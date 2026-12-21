@@ -5,14 +5,14 @@
 - **Branch:** task/T041-cli-tab-completion
 - **Parent Plan:** [.project-info/plans/v1.0-mvp.md] (Phase 3: Command Engine)
 - **Canonical KB Docs:** EvolusKB: none applicable (no Rust/TUI coverage, searched 2026-12-18). Upstream: —
-- **Local Specs & ADRs:** .project-info/specs/command-language.md; .project-info/adr/0005-in-process-command-engine.md
+- **Local Specs & ADRs:** .project-info/specs/command-language.md, .project-info/specs/ui-layout-and-state.md; .project-info/adr/0005-in-process-command-engine.md, .project-info/adr/0020-desktop-gui-egui-eframe.md
+- **UI Design Reference:** .project-info/ui-design/png/3_command_autocomplete.png, .project-info/ui-design/PencilDesign.epgz
 - **Depends on:** T032, T014
 - **Status:** Backlog
 
 ## Objective
-Implement `Tab` in the CLI: complete the command name at word 0, flags of the current builtin when the word starts with `-`, and otherwise paths
-relative to the cwd (quoting spaces, adding a trailing separator for dirs). Multiple candidates → complete the common prefix and show up to 8 candidates in the status line.
-This is the base for the v1.5 fuzzy palette.
+Implement `Tab` completion in the CLI: complete the command name at word 0, flags of the current builtin when the word starts with `-`, and otherwise paths
+relative to the cwd (quoting spaces, adding a trailing separator for dirs). In the Desktop GUI (`.project-info/ui-design/png/3_command_autocomplete.png`), render inline ghost-text completion in the CLI bar plus a floating Autocomplete Popup anchored above it with `DIRECTORIES` (item counts, bold match highlight) and `HISTORY` (relative timestamps) sections and footer hints (`Tab complete · ↑↓ select · Enter run · Ctrl+R search history`). In `clifexp-tui`, complete the common prefix and show up to 8 candidates in the status line.
 
 ## Acceptance Criteria
 - [ ] Tests: `c<Tab>` → candidates cd/cp; `cp -<Tab>` lists flags; a path with spaces is completed with quoting; hidden files only when the prefix starts with `.`

@@ -5,7 +5,8 @@
 - **Branch:** task/T048-image-gallery-navigation
 - **Parent Plan:** [.project-info/plans/v1.0-mvp.md] (Phase 4: Floating Image Modal)
 - **Canonical KB Docs:** EvolusKB: none applicable (no Rust/TUI coverage, searched 2026-12-18). Upstream: —
-- **Local Specs & ADRs:** .project-info/specs/previews-and-renderers.md, .project-info/specs/command-language.md, .project-info/specs/ui-layout-and-state.md; —
+- **Local Specs & ADRs:** .project-info/specs/previews-and-renderers.md, .project-info/specs/command-language.md, .project-info/specs/ui-layout-and-state.md; .project-info/adr/0020-desktop-gui-egui-eframe.md
+- **UI Design Reference:** .project-info/ui-design/png/2_image_preview.png, .project-info/ui-design/PencilDesign.epgz
 - **Depends on:** T047, T025, T040
 - **Status:** Backlog
 
