@@ -24,7 +24,8 @@ Size guards: text > 20 MB → only the first 20 MB is loaded, and a banner says 
 ## 2. Image Modal (FR-3.1 – 3.4)
 
 ### 2.1 Layout
-Centered floating modal (`egui::Window` / overlay in Desktop GUI; `Block` in `clifexp-tui`) with title `<filename>` and footer `< Prev (h/p)   i/n   Next (l/n) >` (clickable Prev/Next/Close buttons in Desktop GUI). The image fits inside the modal keeping its aspect ratio.
+- **Desktop GUI (`clifexp` — ref: `.project-info/ui-design/png/2_image_preview.png`):** Dimmed backdrop over the Explorer viewport with a centered floating image canvas, `<` / `>` side navigation arrows, a floating bottom pill toolbar (zoom out, zoom %, zoom in, fit, rotate, fullscreen), and a bottom **thumbnail filmstrip** dock showing sibling images in the folder with key hints (`h / ← previous · l / → next · + zoom in · 0 fit · Esc close preview`) and `i of n` counter. Status bar mode pill switches to `VIEWER` (green).
+- **Companion TUI (`clifexp-tui`):** Centered `Block` with title `<filename>` and footer `< Prev (h/p)   i/n   Next (l/n) >`. The image fits inside the modal keeping its aspect ratio.
 
 ### 2.2 Rendering & Protocol Selection
 - **Desktop GUI (`clifexp`, primary — adr/0020):**
@@ -64,8 +65,7 @@ All renderers run on a worker, take `(bytes, width)` and produce a `StyledDoc` (
 
 Search (`/query` in a doc tab): smart-case literal search over the line texts. Matches are highlighted (reverse) and the current match uses the accent style. Status shows `match i/n`.
 
-TOC (`:toc` / `t`): a left side panel (30% width, max 40 columns) listing `outline` with indentation by level. While it is open,
-`j/k` move in the TOC, `Enter` jumps there, and `Tab` swaps focus between TOC and content.
+TOC (`:toc` / `t`): in Desktop GUI (ref: `.project-info/ui-design/png/4_document_preview.png`), a right-hand `CONTENTS` side panel listing `outline` with indentation by level and active section highlight; in `clifexp-tui`, a left side panel (30% width, max 40 columns). Pressing `t` in the floating document preview overlay promotes the document into a dedicated tab. While TOC is open, `j/k` or clicks jump to sections, and `Tab` swaps focus between TOC and content.
 
 ## 4. Archive Peek (v1.5, FR-3.5)
 

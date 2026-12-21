@@ -6,11 +6,12 @@
 - **Parent Plan:** [.project-info/plans/v1.0-mvp.md] (Phase 2.5: Desktop GUI Shell)
 - **Canonical KB Docs:** Upstream: docs.rs/eframe, docs.rs/egui
 - **Local Specs & ADRs:** .project-info/specs/ui-layout-and-state.md, .project-info/specs/architecture.md; .project-info/adr/0020-desktop-gui-egui-eframe.md
+- **UI Design Reference:** .project-info/ui-design/png/1_explorer.png, .project-info/ui-design/png/3_command_autocomplete.png, .project-info/ui-design/PencilDesign.epgz
 - **Depends on:** T042
 - **Status:** Backlog
 
 ## Objective
-Implement the primary `clifexp` native desktop application using `eframe` + `egui`: native window lifecycle, `egui::Context::request_repaint()` bridge from `WorkerPool`, top clickable tab bar (pinned Explorer + doc/output tabs), bottom status bar, and persistent integrated bottom CLI bar (`:` command mode and `/` filter/search mode with keyboard + mouse focus and history).
+Implement the primary `clifexp` native desktop application using `eframe` + `egui` following `.project-info/ui-design/png/1_explorer.png`: native window lifecycle, `egui::Context::request_repaint()` bridge from `WorkerPool`, header toolbar (app icon, back/forward history, interactive path breadcrumbs, centered folder title + path, search button, list/grid view toggle, menu), top clickable tab bar (pinned Explorer + closable doc tabs + `Output` tab + shortcut hints), left Places/Devices sidebar with bottom disk-space bar, bottom mode-badged status bar (`NORMAL`/`VIEWER`/`COMMAND`/`PREVIEW` + right-aligned sort/hidden/tab/item segments), and persistent integrated bottom CLI bar (`:` command mode and `/` filter/search mode).
 
 ## Acceptance Criteria
 - [ ] `clifexp` launches as a native desktop window on Linux, macOS, and Windows

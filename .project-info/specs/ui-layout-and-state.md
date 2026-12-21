@@ -1,22 +1,27 @@
 # Spec: UI Layout, Modes & Keymap
 
-- **Status:** Living — source: `input/wireframe.md` §1–4
+- **Status:** Living — Desktop UI visual source: `.project-info/ui-design/` (`PencilDesign.epgz`, `png/1_explorer.png`–`4_document_preview.png`, `prototype/index.html`); TUI source: `input/wireframe.md` §1–4
 - **ADRs:** 0004 (state machine), 0006 (output routing), 0020 (Desktop GUI `egui`/`eframe` + `clifexp-tui`), 0008 (TUI images)
 
 ## 1. Screen Layout
 
-### Desktop GUI (`clifexp`, `eframe`/`egui`)
-Native OS window with four docked panels from top to bottom:
+### Desktop GUI (`clifexp`, `eframe`/`egui` — ref: `.project-info/ui-design/png/1_explorer.png`–`4_document_preview.png`)
+Native OS window with docked panels matching the UI design mockups:
 
 | Region | Panel | Content |
 |---|---|---|
-| Tab bar | `TopBottomPanel::top` | `1: Explorer <cwd~>` (pinned) then `2: <name>` … Clickable tabs with close button on doc/output tabs, loading indicator, horizontal scroll on overflow. |
-| Main viewport | `CentralPanel` | Explorer (virtualized file table + resizable `SidePanel::right` preview pane) or active document/output tab (`DocViewer` + optional `SidePanel::left` TOC). |
-| Status bar | `TopBottomPanel::bottom` | Context segments separated by ` │ ` (see §5), job spinner, transient info/warn/error toast/message. |
-| Integrated CLI bar | `TopBottomPanel::bottom` | Persistent command/filter input bar (`:` command mode, `/` filter/search mode) with clickable focus, inline completion hint, and history navigation. |
+| Header toolbar | `TopBottomPanel::top` | App icon (`>_`), Back/Forward history (`←` `→`), interactive path breadcrumbs (`Home | projects | app`), centered folder title + subtitle path, Search button (`🔍`), List/Grid view toggle, Menu (`☰`). |
+| Tab bar | `TopBottomPanel::top` | Pinned Explorer tab (`~/projects/app`) + closable document tabs (`README.md ×`, `architecture.pdf ×`) + reusable `Output` tab; right-side shortcut hint (`Ctrl+Tab next tab · :q close tab`). |
+| Places sidebar | `SidePanel::left` | Quick places (`Home`, `Recent`, `Starred`, `Documents`, `Downloads`, `Pictures`, `Projects`, `Trash`), divider, Devices/Remotes (`Filesystem`, `USB Drive`, `sftp` in v2.5), and bottom disk-space bar (`182 GB free of 476 GB`). |
+| Main viewport | `CentralPanel` | Explorer file table (`Name` with file-type icons & Git badges, `Size`/item count, `Type`, `Modified`) or active document/output tab (`DocViewer` + right-hand `CONTENTS` TOC panel). |
+| Status bar | `TopBottomPanel::bottom` | Mode pill badge (`NORMAL` blue, `VIEWER` green, `COMMAND` orange, `PREVIEW` purple), context summary + inline key hints, and right-aligned `Sort · Hidden · Tab i/n · Item k/m`. |
+| Integrated CLI bar | `TopBottomPanel::bottom` | Persistent bottom command/filter bar (`>_ Type a command — ls, cd, cp, mv, rm, grep, open ...`, `: focus · ? help`) with inline ghost-text completion and floating Autocomplete Popup (`DIRECTORIES` + `HISTORY` sections, ref: `3_command_autocomplete.png`). |
 
-- Full mouse support (click to select, double-click to open/enter dir, scroll wheel, drag-resize preview divider, click breadcrumb/tabs/TOC/links) alongside all keyboard shortcuts in §6.
-- Floating overlays (image modal, confirm dialog, and in v1.5 command palette & archive peek) render as centered `egui::Window` / modal layers dimming the background.
+- Full mouse support (click to select, double-click to open/enter dir, scroll wheel, click breadcrumbs/sidebar/tabs/TOC/links) alongside all keyboard shortcuts in §6.
+- Floating overlays dim the Explorer viewport while keeping sidebar, header, tab bar, status bar, and CLI bar visible:
+  - **Image preview modal** (`2_image_preview.png`): centered image with `<`/`>` arrows, floating zoom/fit/rotate/fullscreen pill toolbar, and bottom thumbnail filmstrip dock.
+  - **Document preview overlay** (`4_document_preview.png`): centered rich document card with right-hand `CONTENTS` TOC sidebar, search highlights, `t open in tab` promotion, and `Esc close preview`.
+  - **Confirm dialog** (and in v1.5 command palette & archive peek).
 
 ### Companion TUI (`clifexp-tui`, `ratatui`/`crossterm`)
 Vertical `Layout` from top to bottom:

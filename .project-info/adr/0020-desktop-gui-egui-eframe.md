@@ -39,7 +39,7 @@ Because `clifexp-platform`, `clifexp-engine`, and `clifexp-render` were already 
 - **Dropping TUI entirely:** Rejected by decision; keeping `clifexp-tui` preserves completed Phase 1/2 TUI work for terminal/SSH users at low maintenance cost because both frontends share the same core crates.
 
 ## Consequences
-- `clifexp` desktop binary requires standard OS GUI libraries (X11/Wayland + OpenGL/Vulkan on Linux, AppKit/Metal on macOS, Win32/DirectX/OpenGL on Windows); fully static musl linking applies to `clifexp-tui`, while `clifexp` desktop links only standard OS system libraries.
-- Phase 2.5 (`T042`–`T044`) is added to the v1.0 MVP plan to split `clifexp-tui` / shared core and build the `eframe`/`egui` desktop shell, Explorer, Preview pane, and integrated CLI bar.
-- Phase 4 image modal tasks pivot to `egui` GPU textures; terminal-protocol-specific tasks (`T045`, `T049`) are scoped to `clifexp-tui` only.
+- `clifexp` desktop binary requires standard OS GUI libraries (X11/Wayland + OpenGL/Vulkan on Linux, AppKit/Metal on macOS, Win32/DirectX/OpenGL on Windows); `clifexp-tui` remains a first-class, actively maintained single static binary (including Linux musl) for headless Linux servers and SSH environments without GUI.
+- Phase 2.5 (`T042`–`T044`) is added to the v1.0 MVP plan to split `clifexp-tui` / shared `clifexp-core` and build the `eframe`/`egui` desktop shell, Explorer, Preview, and integrated CLI bar.
+- Phase 4 and Phase 5 keep both frontends in sync: shared workers/renderers (`T046`, `T048`, `StyledDoc`) serve both binaries, while `T045` and `T049` remain active TUI tasks for `clifexp-tui`.
 
