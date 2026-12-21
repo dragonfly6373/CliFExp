@@ -1,3 +1,4 @@
+use clifexp_platform::git::GitBadge;
 use clifexp_platform::meta::{Entry, EntryKind, format_mtime, format_perms, format_size};
 use ratatui::Frame;
 use ratatui::layout::{Constraint, Rect};
@@ -119,6 +120,7 @@ pub fn render_with_cache(
         dirs_first: state.explorer.dirs_first,
         filter_gen: state.explorer.filter_gen,
         entries_gen: state.explorer.entries_gen,
+        git_gen: state.explorer.git_gen,
         entries_len: entries.len(),
         date_format: date_format.to_owned(),
         ascii: theme.ascii,
@@ -147,7 +149,12 @@ pub fn render_with_cache(
             } else {
                 Vec::new()
             };
-            format_entry_with_matches(entry, date_format, indices)
+            let badge = state
+                .explorer
+                .git
+                .as_ref()
+                .and_then(|g| g.badge_for(&entry.path));
+            format_entry_with_badge(entry, date_format, indices, badge)
         });
     }
     drop(matcher_slot);
@@ -160,7 +167,7 @@ pub fn render_with_cache(
         let entry = &entries[entry_idx];
         if let Some(cached) = cache.rows.get(&entry_idx) {
             let style = entry_style(entry, theme);
-            rows.push(build_row(cached, cols, style, theme.explorer_match));
+            rows.push(build_row(cached, cols, style, theme));
         }
     }
 
@@ -195,6 +202,16 @@ pub fn format_entry(entry: &Entry, date_format: &str) -> CachedRow {
 
 #[must_use]
 pub fn format_entry_with_matches(entry: &Entry, date_format: &str, match_indices: Vec<u32>) -> CachedRow {
+    format_entry_with_badge(entry, date_format, match_indices, None)
+}
+
+#[must_use]
+pub fn format_entry_with_badge(
+    entry: &Entry,
+    date_format: &str,
+    match_indices: Vec<u32>,
+    badge: Option<GitBadge>,
+) -> CachedRow {
     let name = if let Some(err) = &entry.error {
         format!("{} [{err}]", entry.name)
     } else if matches!(entry.kind, EntryKind::Dir) {
@@ -220,7 +237,8 @@ pub fn format_entry_with_matches(entry: &Entry, date_format: &str, match_indices
     let perms = format_perms(entry.kind, entry.perms.as_ref());
 
     CachedRow {
-        badge: " ".to_owned(),
+        badge: badge.map_or(" ", GitBadge::symbol).to_owned(),
+        badge_kind: badge,
         name,
         match_indices,
         size,
@@ -245,16 +263,23 @@ fn build_header(cols: ColumnLayout, theme: &Theme) -> Row<'static> {
     Row::new(cells).style(theme.explorer_header)
 }
 
-fn build_row<'a>(cached: &'a CachedRow, cols: ColumnLayout, style: Style, match_style: Style) -> Row<'a> {
+fn build_row<'a>(cached: &'a CachedRow, cols: ColumnLayout, style: Style, theme: &Theme) -> Row<'a> {
     let mut cells = Vec::with_capacity(5);
-    cells.push(Cell::from(cached.badge.as_str()));
+    if let Some(kind) = cached.badge_kind {
+        cells.push(Cell::from(Span::styled(
+            cached.badge.as_str(),
+            badge_style(kind, theme),
+        )));
+    } else {
+        cells.push(Cell::from(cached.badge.as_str()));
+    }
     if cached.match_indices.is_empty() {
         cells.push(Cell::from(cached.name.as_str()));
     } else {
         cells.push(Cell::from(build_highlighted_name(
             &cached.name,
             &cached.match_indices,
-            match_style,
+            theme.explorer_match,
         )));
     }
     if cols.show_size {
@@ -267,6 +292,15 @@ fn build_row<'a>(cached: &'a CachedRow, cols: ColumnLayout, style: Style, match_
         cells.push(Cell::from(cached.perms.as_str()));
     }
     Row::new(cells).style(style)
+}
+
+const fn badge_style(badge: GitBadge, theme: &Theme) -> Style {
+    match badge {
+        GitBadge::Staged => theme.git_staged,
+        GitBadge::Modified => theme.git_modified,
+        GitBadge::Untracked => theme.git_untracked,
+        GitBadge::Conflict => theme.git_conflict,
+    }
 }
 
 fn build_highlighted_name<'a>(name: &'a str, match_indices: &[u32], highlight: Style) -> Line<'a> {

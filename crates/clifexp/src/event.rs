@@ -8,9 +8,10 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 
+use clifexp_platform::git::{GitQueryOptions, GitRepoStatus, GitStatusCache};
 use clifexp_platform::listing::{self, ListOptions};
 use clifexp_platform::meta::Entry;
-use clifexp_platform::vfs::{VPath, VfsRegistry};
+use clifexp_platform::vfs::{VPath, VfsCaps, VfsRegistry};
 use crossbeam_channel::{Receiver, RecvTimeoutError, Sender};
 use crossterm::event::{self as term_event, Event, KeyEvent};
 
@@ -57,6 +58,11 @@ pub enum AppEvent {
         path: VPath,
         result: Result<Vec<Entry>, String>,
     },
+    GitStatusLoaded {
+        req: ReqId,
+        path: VPath,
+        result: Result<Option<GitRepoStatus>, String>,
+    },
     PreviewLoaded {
         req: ReqId,
         path: VPath,
@@ -93,6 +99,11 @@ pub enum Effect {
         req: ReqId,
         path: VPath,
         opts: ListOptions,
+    },
+    LoadGitStatus {
+        req: ReqId,
+        path: VPath,
+        force_refresh: bool,
     },
     LoadPreview {
         req: ReqId,
@@ -191,6 +202,69 @@ impl EffectHandler<Effect, AppEvent> for LoadDirHandler {
         let result = listing::list_vpath(&self.vfs, path, opts)
             .map_err(|err| format!("{}: {err}", path.path.display()));
         let _ = tx.send(AppEvent::DirLoaded {
+            req: *req,
+            path: path.clone(),
+            result,
+        });
+        true
+    }
+}
+
+pub struct LoadGitStatusHandler {
+    vfs: Arc<VfsRegistry>,
+    cache: Arc<GitStatusCache>,
+    opts: GitQueryOptions,
+}
+
+impl LoadGitStatusHandler {
+    #[must_use]
+    pub fn new(vfs: Arc<VfsRegistry>) -> Self {
+        Self::with_options(vfs, GitQueryOptions::default())
+    }
+
+    #[must_use]
+    pub fn with_options(vfs: Arc<VfsRegistry>, opts: GitQueryOptions) -> Self {
+        Self {
+            vfs,
+            cache: Arc::new(GitStatusCache::new()),
+            opts,
+        }
+    }
+
+    #[must_use]
+    pub fn cache(&self) -> Arc<GitStatusCache> {
+        Arc::clone(&self.cache)
+    }
+}
+
+impl EffectHandler<Effect, AppEvent> for LoadGitStatusHandler {
+    fn handle(&self, effect: &Effect, cancel: &CancelToken, tx: &Sender<AppEvent>) -> bool {
+        let Effect::LoadGitStatus {
+            req,
+            path,
+            force_refresh,
+        } = effect
+        else {
+            return false;
+        };
+        if cancel.is_cancelled() {
+            return true;
+        }
+        let supports_git = self
+            .vfs
+            .resolve(path)
+            .ok()
+            .is_some_and(|fs| fs.capabilities().contains(VfsCaps::GIT));
+        let result = if supports_git {
+            self.cache
+                .query(&path.path, self.opts, *force_refresh, || cancel.is_cancelled())
+        } else {
+            Ok(None)
+        };
+        if cancel.is_cancelled() {
+            return true;
+        }
+        let _ = tx.send(AppEvent::GitStatusLoaded {
             req: *req,
             path: path.clone(),
             result,

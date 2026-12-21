@@ -5,6 +5,7 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use clifexp_platform::config::{Config as FileConfig, LoadOutcome, SortBy};
+use clifexp_platform::git::{GitBadge, GitRepoStatus};
 use clifexp_platform::listing::ListOptions;
 use clifexp_platform::meta::Entry;
 use clifexp_platform::path::normalize_user_path;
@@ -532,6 +533,8 @@ pub struct RowCacheKey {
     pub filter_gen: u64,
     /// Entries generation counter.
     pub entries_gen: u64,
+    /// Git status generation counter.
+    pub git_gen: u64,
     /// Entry count snapshot.
     pub entries_len: usize,
     /// Configured date format string.
@@ -547,6 +550,8 @@ pub struct RowCacheKey {
 pub struct CachedRow {
     /// Git status badge cell.
     pub badge: String,
+    /// Structured Git badge for styling.
+    pub badge_kind: Option<GitBadge>,
     /// Display name cell (including symlink target or error tag).
     pub name: String,
     /// Matched character indices in `name` for active filter highlighting.
@@ -645,8 +650,16 @@ pub struct ExplorerState {
     pub dirs_first: bool,
     /// Entry name to restore the cursor to when the next load completes.
     pub pending_select: Option<String>,
+    /// Whether the next Git status load should bypass the per-repo cache.
+    pub pending_git_refresh: bool,
     /// Request tracker for directory loads.
     pub dir_req: ReqSlot,
+    /// Latest Git repository status for the current directory.
+    pub git: Option<GitRepoStatus>,
+    /// Generation counter incremented when Git status changes.
+    pub git_gen: u64,
+    /// Request tracker for Git status loads.
+    pub git_req: ReqSlot,
     /// Right-hand preview pane state.
     pub preview: PreviewState,
     /// Lazily populated formatted row cache.
@@ -671,7 +684,11 @@ impl Clone for ExplorerState {
             sort_reverse: self.sort_reverse,
             dirs_first: self.dirs_first,
             pending_select: self.pending_select.clone(),
+            pending_git_refresh: self.pending_git_refresh,
             dir_req: self.dir_req,
+            git: self.git.clone(),
+            git_gen: self.git_gen,
+            git_req: self.git_req,
             preview: self.preview.clone(),
             row_cache: RefCell::new(None),
             matcher: RefCell::new(None),
@@ -694,7 +711,11 @@ impl PartialEq for ExplorerState {
             && self.sort_reverse == other.sort_reverse
             && self.dirs_first == other.dirs_first
             && self.pending_select == other.pending_select
+            && self.pending_git_refresh == other.pending_git_refresh
             && self.dir_req == other.dir_req
+            && self.git == other.git
+            && self.git_gen == other.git_gen
+            && self.git_req == other.git_req
             && self.preview == other.preview
     }
 }
@@ -719,7 +740,11 @@ impl ExplorerState {
             sort_reverse: false,
             dirs_first: true,
             pending_select: None,
+            pending_git_refresh: false,
             dir_req: ReqSlot::new(),
+            git: None,
+            git_gen: 0,
+            git_req: ReqSlot::new(),
             preview: PreviewState {
                 path: None,
                 content: None,
@@ -944,6 +969,16 @@ impl ExplorerState {
             req,
             path,
             opts: self.list_options(),
+        }
+    }
+
+    /// Issues a new `Effect::LoadGitStatus` request for `path`.
+    pub fn request_git_load(&mut self, path: VPath, force_refresh: bool) -> Effect {
+        let req = self.git_req.next();
+        Effect::LoadGitStatus {
+            req,
+            path,
+            force_refresh,
         }
     }
 }

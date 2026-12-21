@@ -9,7 +9,8 @@ use std::sync::Arc;
 
 use clap::Parser;
 use clifexp::event::{
-    self, AppEvent, CancelToken, Effect, EffectRegistry, LoadDirHandler, TickThread, WorkerPool,
+    self, AppEvent, CancelToken, Effect, EffectRegistry, LoadDirHandler, LoadGitStatusHandler,
+    TickThread, WorkerPool,
 };
 use clifexp::preview::LoadPreviewHandler;
 use clifexp::state::{self, AppState};
@@ -82,8 +83,11 @@ fn run_ui(
     event::spawn_input_thread(event_tx.clone())?;
     let tick = TickThread::spawn(event_tx.clone(), event::TICK_INTERVAL)?;
     let vfs = Arc::new(VfsRegistry::with_local());
+    let git_handler = LoadGitStatusHandler::new(Arc::clone(&vfs));
+    let git_cache = git_handler.cache();
     let mut registry = EffectRegistry::<Effect, AppEvent>::new();
     registry.register(LoadDirHandler::new(Arc::clone(&vfs)));
+    registry.register(git_handler);
     registry.register(LoadPreviewHandler::new(Arc::clone(&vfs)));
     registry.register_fn(|effect: &Effect, _cancel, _tx| matches!(effect, Effect::RunCommand(_)));
     let pool = WorkerPool::new(event::default_worker_count(), registry, event_tx, |message| {
@@ -91,8 +95,10 @@ fn run_ui(
     })?;
 
     let initial_cwd = app.explorer.cwd.clone();
+    app.explorer.pending_git_refresh = true;
     pool.submit(app.explorer.request_load(initial_cwd, None));
     let mut active_preview_cancel: Option<CancelToken> = None;
+    let mut active_git_cancel: Option<CancelToken> = None;
 
     let loop_result = event::run_event_loop(
         &mut app,
@@ -110,7 +116,17 @@ fn run_ui(
                 }
                 active_preview_cancel = Some(pool.submit(effect));
             }
-            Effect::LoadDir { .. } | Effect::RunCommand(_) => {
+            Effect::LoadGitStatus { .. } => {
+                if let Some(prev) = active_git_cancel.take() {
+                    prev.cancel();
+                }
+                active_git_cancel = Some(pool.submit(effect));
+            }
+            Effect::RunCommand(_) => {
+                git_cache.invalidate_all();
+                pool.submit(effect);
+            }
+            Effect::LoadDir { .. } => {
                 pool.submit(effect);
             }
         },

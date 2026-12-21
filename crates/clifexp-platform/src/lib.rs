@@ -6,6 +6,7 @@
 pub mod clipboard;
 pub mod config;
 pub mod dirs;
+pub mod git;
 pub mod hidden;
 pub mod listing;
 pub mod meta;
