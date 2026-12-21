@@ -1,9 +1,12 @@
 use std::path::Path;
 
 use clifexp_platform::listing::is_dir_like;
-use clifexp_platform::meta::{Entry, EntryKind};
+use clifexp_platform::meta::{Entry, EntryKind, format_size};
 use clifexp_platform::path::normalize_user_path;
 use clifexp_platform::vfs::VPath;
+use clifexp_render::classify::{
+    OpenTarget, check_image_size_guard, classify_by_extension, is_text_truncated,
+};
 use crossterm::event::{KeyCode, KeyEvent, KeyEventKind, KeyModifiers};
 
 use crate::event::{AppEvent, Effect};
@@ -12,8 +15,8 @@ use crate::state::keymap::{
     Action, KeyContext, PENDING_KEY_TIMEOUT, PendingKey, is_chord_prefix, lookup_chord, lookup_key,
 };
 use crate::state::types::{
-    AppState, CliMode, ConfirmAction, ConfirmState, ExplorerState, Focus, MessageLevel, Overlay,
-    PREVIEW_DEBOUNCE, TabKind,
+    AppState, CliMode, ConfirmAction, ConfirmState, ExplorerState, Focus, ImageModalState,
+    MessageLevel, Overlay, PREVIEW_DEBOUNCE, TabKind,
 };
 
 /// Pure state transition function: consumes an `AppEvent`, mutates `AppState`, and returns `Effect`s.
@@ -145,6 +148,28 @@ pub fn update(state: &mut AppState, event: AppEvent) -> Vec<Effect> {
                 state.dirty = true;
             }
             Vec::new()
+        }
+        AppEvent::OpenClassified {
+            req,
+            path,
+            target,
+            size,
+            image_dimensions,
+            tab_only,
+        } => {
+            let open_req = state.explorer.open_req;
+            let mut effects = Vec::new();
+            let _ = open_req.accept(req, target, |resolved| {
+                effects = dispatch_open_target(
+                    state,
+                    &path,
+                    resolved,
+                    size,
+                    image_dimensions,
+                    tab_only,
+                );
+            });
+            effects
         }
         AppEvent::ImageDecoded { req, result } => {
             if let Overlay::Image(modal) = &mut state.overlay {
@@ -777,14 +802,7 @@ fn dispatch_action(state: &mut AppState, action: Action) -> Vec<Effect> {
             let Some(entry) = state.explorer.selected_entry().cloned() else {
                 return Vec::new();
             };
-            if is_dir_like(entry.kind) {
-                let target = VPath {
-                    backend: state.explorer.cwd.backend.clone(),
-                    path: entry.path,
-                };
-                return vec![state.explorer.request_load(target, None)];
-            }
-            open_dispatch_stub(state, &entry)
+            open_entry(state, &entry, false)
         }
         Action::ParentDir => {
             let Some(parent) = state.explorer.cwd.path.parent() else {
@@ -835,16 +853,173 @@ fn dispatch_action(state: &mut AppState, action: Action) -> Vec<Effect> {
     }
 }
 
-fn open_dispatch_stub(state: &mut AppState, entry: &Entry) -> Vec<Effect> {
+const ARCHIVE_V1_MESSAGE: &str =
+    "archive peek available in v1.5; use `unzip -l` / `tar -tf`";
+const TEXT_TRUNCATED_BANNER: &str = "file exceeds 20 MB; showing first 20 MB";
+const BINARY_TAB_ERROR: &str = "cannot open binary in a tab";
+
+fn open_entry(state: &mut AppState, entry: &Entry, tab_only: bool) -> Vec<Effect> {
     if let Some(err) = &entry.error {
         state.status.set_error(format!("{}: {err}", entry.name));
-    } else if matches!(entry.kind, EntryKind::Link { broken: true, .. }) {
-        state.status.set_error(format!("broken symlink: {}", entry.name));
-    } else {
-        state.set_info(format!("cannot open: {}", entry.name));
+        state.dirty = true;
+        return Vec::new();
     }
-    state.dirty = true;
-    Vec::new()
+    if matches!(entry.kind, EntryKind::Link { broken: true, .. }) {
+        state.status.set_error(format!("broken symlink: {}", entry.name));
+        state.dirty = true;
+        return Vec::new();
+    }
+    if is_dir_like(entry.kind) {
+        let target = VPath {
+            backend: state.explorer.cwd.backend.clone(),
+            path: entry.path.clone(),
+        };
+        return vec![state.explorer.request_load(target, None)];
+    }
+    let is_regular = matches!(
+        entry.kind,
+        EntryKind::File
+            | EntryKind::Link {
+                target_is_dir: false,
+                broken: false
+            }
+    );
+    if !is_regular {
+        state.set_info(format!("cannot open special file: {}", entry.name));
+        state.dirty = true;
+        return Vec::new();
+    }
+
+    let vpath = VPath {
+        backend: state.explorer.cwd.backend.clone(),
+        path: entry.path.clone(),
+    };
+    match classify_by_extension(&entry.path) {
+        Some(OpenTarget::Image) => {
+            if state.explorer.preview.path.as_ref() == Some(&vpath)
+                && let Some(PreviewContent::Image { width, height, .. }) =
+                    &state.explorer.preview.content
+            {
+                let dims = (*width, *height);
+                return dispatch_open_target(
+                    state,
+                    &vpath,
+                    OpenTarget::Image,
+                    entry.size,
+                    Some(dims),
+                    tab_only,
+                );
+            }
+            let req = state.explorer.open_req.next();
+            vec![Effect::ClassifyOpen {
+                req,
+                path: vpath,
+                size: entry.size,
+                tab_only,
+            }]
+        }
+        Some(target) => dispatch_open_target(state, &vpath, target, entry.size, None, tab_only),
+        None => {
+            let req = state.explorer.open_req.next();
+            vec![Effect::ClassifyOpen {
+                req,
+                path: vpath,
+                size: entry.size,
+                tab_only,
+            }]
+        }
+    }
+}
+
+fn dispatch_open_target(
+    state: &mut AppState,
+    vpath: &VPath,
+    target: OpenTarget,
+    size: Option<u64>,
+    image_dimensions: Option<(u32, u32)>,
+    tab_only: bool,
+) -> Vec<Effect> {
+    match target {
+        OpenTarget::Image => {
+            if let Some((w, h)) = image_dimensions
+                && let Err(too_large) = check_image_size_guard(w, h)
+            {
+                state.status.set_error(too_large.message());
+                state.dirty = true;
+                return Vec::new();
+            }
+            let (gallery, index) = build_image_gallery(&state.explorer, &vpath.path);
+            let mut modal = ImageModalState::new(gallery, index);
+            let req = modal.decode_req.next();
+            let path = modal.current_path().unwrap_or(&vpath.path).to_path_buf();
+            state.overlay = Overlay::Image(modal);
+            state.dirty = true;
+            vec![Effect::DecodeImage { req, path }]
+        }
+        OpenTarget::Markdown
+        | OpenTarget::Html
+        | OpenTarget::Pdf
+        | OpenTarget::Code { .. }
+        | OpenTarget::Data(_) => {
+            if matches!(state.overlay, Overlay::Image(_)) {
+                state.overlay = Overlay::None;
+            }
+            let home = state.config.home_dir.as_deref().unwrap_or_else(|| Path::new(""));
+            let canonical_path =
+                normalize_user_path(&vpath.path.to_string_lossy(), &state.explorer.cwd.path, home);
+            let (tab_id, created) = state
+                .tabs
+                .open_doc_canonical(vpath.path.clone(), &canonical_path);
+            if target.is_text_like() && size.is_some_and(is_text_truncated) {
+                state
+                    .tabs
+                    .set_doc_truncated_banner(tab_id, Some(TEXT_TRUNCATED_BANNER.to_owned()));
+                state.set_warn(TEXT_TRUNCATED_BANNER);
+            }
+            state.dirty = true;
+            if created {
+                vec![Effect::RenderDoc {
+                    tab_id,
+                    path: vpath.path.clone(),
+                }]
+            } else {
+                Vec::new()
+            }
+        }
+        OpenTarget::Archive(_) => {
+            state.set_info(ARCHIVE_V1_MESSAGE);
+            state.dirty = true;
+            Vec::new()
+        }
+        OpenTarget::Binary { mime } => {
+            if tab_only {
+                state.status.set_error(BINARY_TAB_ERROR);
+            } else {
+                let kind_label = mime.as_deref().unwrap_or("binary");
+                let size_label = format_size(size);
+                state.set_info(format!("binary file ({kind_label}, {size_label})"));
+            }
+            state.dirty = true;
+            Vec::new()
+        }
+    }
+}
+
+fn build_image_gallery(explorer: &ExplorerState, current: &Path) -> (Vec<std::path::PathBuf>, usize) {
+    let mut gallery = Vec::new();
+    for row in 0..explorer.visible_len() {
+        if let Some(entry) = explorer.visible_entry(row)
+            && (entry.path == current
+                || classify_by_extension(&entry.path).is_some_and(|t| t.is_image()))
+        {
+            gallery.push(entry.path.clone());
+        }
+    }
+    if gallery.is_empty() {
+        gallery.push(current.to_path_buf());
+    }
+    let index = gallery.iter().position(|p| p == current).unwrap_or(0);
+    (gallery, index)
 }
 
 fn cycle_image(state: &mut AppState, forward: bool) -> Vec<Effect> {
@@ -2262,7 +2437,7 @@ mod tests {
     }
 
     #[test]
-    fn explorer_open_file_calls_dispatch_stub() {
+    fn explorer_open_file_handles_text_broken_link_and_errors() {
         let mut state = new_state();
         let mut broken = dummy_entry("bad_link");
         broken.kind = EntryKind::Link {
@@ -2276,12 +2451,14 @@ mod tests {
 
         state.dirty = false;
         let effects = update(&mut state, key(KeyCode::Enter));
-        assert!(effects.is_empty());
         assert!(state.dirty);
-        let msg = state.status.message.as_ref().expect("info status");
-        assert_eq!(msg.level, MessageLevel::Info);
-        assert!(msg.text.contains("notes.txt"));
+        assert_eq!(state.tabs.len(), 2);
+        assert!(matches!(
+            effects.as_slice(),
+            [Effect::RenderDoc { path, .. }] if path == Path::new("/tmp/notes.txt")
+        ));
 
+        let _ = update(&mut state, key(KeyCode::Char('q')));
         state.explorer.cursor = 1;
         let effects = update(&mut state, key(KeyCode::Char('l')));
         assert!(effects.is_empty());
@@ -2295,6 +2472,153 @@ mod tests {
         let msg = state.status.message.as_ref().expect("entry error");
         assert_eq!(msg.level, MessageLevel::Error);
         assert!(msg.text.contains("Permission denied"));
+    }
+
+    #[test]
+    fn open_dispatch_routes_docs_data_archive_images_binary_and_size_guards() {
+        use clifexp_render::classify::{ArchiveKind, DataKind, MAX_TEXT_BYTES, OpenTarget};
+
+        let mut state = new_state();
+        let mut huge_txt = dummy_entry("huge.txt");
+        huge_txt.size = Some(MAX_TEXT_BYTES + 1);
+        state.explorer.entries = vec![
+            dummy_entry("data.csv"),
+            dummy_entry("bundle.tar.gz"),
+            dummy_entry("a.png"),
+            dummy_entry("b.jpg"),
+            dummy_entry("unknown_file"),
+            huge_txt,
+        ];
+
+        state.explorer.cursor = 0;
+        let effects = update(&mut state, key(KeyCode::Enter));
+        assert!(matches!(
+            effects.as_slice(),
+            [Effect::RenderDoc { path, .. }] if path == Path::new("/tmp/data.csv")
+        ));
+        let _ = update(&mut state, key(KeyCode::Char('q')));
+
+        state.explorer.cursor = 1;
+        let effects = update(&mut state, key(KeyCode::Enter));
+        assert!(effects.is_empty());
+        let msg = state.status.message.as_ref().expect("archive info");
+        assert_eq!(msg.level, MessageLevel::Info);
+        assert!(msg.text.contains("archive peek available in v1.5"));
+
+        state.explorer.cursor = 2;
+        let effects = update(&mut state, key(KeyCode::Enter));
+        let req = match effects.as_slice() {
+            [Effect::ClassifyOpen { req, path, .. }] => {
+                assert_eq!(path.path, Path::new("/tmp/a.png"));
+                *req
+            }
+            other => panic!("expected ClassifyOpen, got {other:?}"),
+        };
+        let img_effects = update(
+            &mut state,
+            AppEvent::OpenClassified {
+                req,
+                path: VPath::local("/tmp/a.png"),
+                target: OpenTarget::Image,
+                size: Some(42),
+                image_dimensions: Some((800, 600)),
+                tab_only: false,
+            },
+        );
+        assert!(matches!(
+            img_effects.as_slice(),
+            [Effect::DecodeImage { path, .. }] if path == Path::new("/tmp/a.png")
+        ));
+        match &state.overlay {
+            Overlay::Image(modal) => {
+                assert_eq!(
+                    modal.gallery,
+                    vec![PathBuf::from("/tmp/a.png"), PathBuf::from("/tmp/b.jpg")]
+                );
+                assert_eq!(modal.index, 0);
+            }
+            other => panic!("expected Image overlay, got {other:?}"),
+        }
+        let _ = update(&mut state, key(KeyCode::Esc));
+
+        state.explorer.cursor = 2;
+        let effects = update(&mut state, key(KeyCode::Enter));
+        let req_big = match effects.as_slice() {
+            [Effect::ClassifyOpen { req, .. }] => *req,
+            other => panic!("expected ClassifyOpen, got {other:?}"),
+        };
+        let refused = update(
+            &mut state,
+            AppEvent::OpenClassified {
+                req: req_big,
+                path: VPath::local("/tmp/a.png"),
+                target: OpenTarget::Image,
+                size: Some(42),
+                image_dimensions: Some((10_000, 6_000)),
+                tab_only: false,
+            },
+        );
+        assert!(refused.is_empty());
+        assert!(matches!(state.overlay, Overlay::None));
+        let msg = state.status.message.as_ref().expect("image too large error");
+        assert_eq!(msg.level, MessageLevel::Error);
+        assert!(msg.text.contains("50 MP"));
+
+        state.explorer.cursor = 4;
+        let effects = update(&mut state, key(KeyCode::Enter));
+        let req_bin = match effects.as_slice() {
+            [Effect::ClassifyOpen { req, .. }] => *req,
+            other => panic!("expected ClassifyOpen, got {other:?}"),
+        };
+        let bin_effects = update(
+            &mut state,
+            AppEvent::OpenClassified {
+                req: req_bin,
+                path: VPath::local("/tmp/unknown_file"),
+                target: OpenTarget::Binary {
+                    mime: Some("application/x-executable".to_owned()),
+                },
+                size: Some(2048),
+                image_dimensions: None,
+                tab_only: false,
+            },
+        );
+        assert!(bin_effects.is_empty());
+        let msg = state.status.message.as_ref().expect("binary info");
+        assert_eq!(msg.level, MessageLevel::Info);
+        assert!(msg.text.contains("application/x-executable"));
+
+        let req_tab_bin = state.explorer.open_req.next();
+        let tab_bin_effects = update(
+            &mut state,
+            AppEvent::OpenClassified {
+                req: req_tab_bin,
+                path: VPath::local("/tmp/unknown_file"),
+                target: OpenTarget::Binary { mime: None },
+                size: Some(2048),
+                image_dimensions: None,
+                tab_only: true,
+            },
+        );
+        assert!(tab_bin_effects.is_empty());
+        let msg = state.status.message.as_ref().expect("binary tab error");
+        assert_eq!(msg.level, MessageLevel::Error);
+        assert_eq!(msg.text, "cannot open binary in a tab");
+
+        state.explorer.cursor = 5;
+        let effects = update(&mut state, key(KeyCode::Enter));
+        assert!(matches!(
+            effects.as_slice(),
+            [Effect::RenderDoc { path, .. }] if path == Path::new("/tmp/huge.txt")
+        ));
+        match &state.tabs.active_tab().kind {
+            TabKind::Document(doc) => {
+                assert!(doc.truncated_banner.as_deref().is_some_and(|b| b.contains("20 MB")));
+            }
+            other => panic!("expected Document tab, got {other:?}"),
+        }
+
+        let _ = (DataKind::Csv, ArchiveKind::Zip);
     }
 
     #[test]

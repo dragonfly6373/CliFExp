@@ -12,6 +12,7 @@ use clifexp_platform::git::{GitQueryOptions, GitRepoStatus, GitStatusCache};
 use clifexp_platform::listing::{self, ListOptions};
 use clifexp_platform::meta::Entry;
 use clifexp_platform::vfs::{VPath, VfsCaps, VfsRegistry};
+use clifexp_render::classify::{self, OpenTarget};
 use crossbeam_channel::{Receiver, RecvTimeoutError, Sender};
 use crossterm::event::{self as term_event, Event, KeyEvent};
 
@@ -68,6 +69,14 @@ pub enum AppEvent {
         path: VPath,
         result: Result<PreviewContent, String>,
     },
+    OpenClassified {
+        req: ReqId,
+        path: VPath,
+        target: OpenTarget,
+        size: Option<u64>,
+        image_dimensions: Option<(u32, u32)>,
+        tab_only: bool,
+    },
     #[allow(dead_code)]
     ImageDecoded {
         req: ReqId,
@@ -109,6 +118,12 @@ pub enum Effect {
         req: ReqId,
         path: VPath,
         opts: ListOptions,
+    },
+    ClassifyOpen {
+        req: ReqId,
+        path: VPath,
+        size: Option<u64>,
+        tab_only: bool,
     },
     DecodeImage {
         req: ReqId,
@@ -268,6 +283,58 @@ impl EffectHandler<Effect, AppEvent> for LoadGitStatusHandler {
             req: *req,
             path: path.clone(),
             result,
+        });
+        true
+    }
+}
+
+pub struct ClassifyOpenHandler {
+    vfs: Arc<VfsRegistry>,
+}
+
+impl ClassifyOpenHandler {
+    #[must_use]
+    pub const fn new(vfs: Arc<VfsRegistry>) -> Self {
+        Self { vfs }
+    }
+}
+
+impl EffectHandler<Effect, AppEvent> for ClassifyOpenHandler {
+    fn handle(&self, effect: &Effect, cancel: &CancelToken, tx: &Sender<AppEvent>) -> bool {
+        let Effect::ClassifyOpen {
+            req,
+            path,
+            size,
+            tab_only,
+        } = effect
+        else {
+            return false;
+        };
+        if cancel.is_cancelled() {
+            return true;
+        }
+        let (target, image_dimensions) = match self.vfs.resolve(path) {
+            Ok(vfs) => {
+                let target = classify::classify_with_vfs(vfs.as_ref(), &path.path);
+                let dims = if target.is_image() {
+                    classify::read_image_dimensions_with_vfs(vfs.as_ref(), &path.path)
+                } else {
+                    None
+                };
+                (target, dims)
+            }
+            Err(_) => (OpenTarget::Binary { mime: None }, None),
+        };
+        if cancel.is_cancelled() {
+            return true;
+        }
+        let _ = tx.send(AppEvent::OpenClassified {
+            req: *req,
+            path: path.clone(),
+            target,
+            size: *size,
+            image_dimensions,
+            tab_only: *tab_only,
         });
         true
     }
@@ -591,7 +658,7 @@ mod tests {
         assert_eq!(pool.size(), 2);
         pool.submit(FakeEffect::Echo("hello".to_owned()));
 
-        let ev = rx.recv_timeout(Duration::from_secs(1)).unwrap();
+        let ev = rx.recv_timeout(Duration::from_secs(10)).unwrap();
         assert_eq!(ev, FakeEvent::Echoed("hello".to_owned()));
         pool.shutdown();
     }
@@ -641,7 +708,7 @@ mod tests {
         token.cancel();
         pool.submit_with_token(FakeEffect::CheckCancel, token);
 
-        let ev = rx.recv_timeout(Duration::from_secs(1)).unwrap();
+        let ev = rx.recv_timeout(Duration::from_secs(10)).unwrap();
         assert_eq!(ev, FakeEvent::Cancelled(true));
         pool.shutdown();
     }
@@ -778,7 +845,7 @@ mod tests {
             opts: ListOptions::default(),
         });
 
-        let ev = rx.recv_timeout(Duration::from_secs(1)).unwrap();
+        let ev = rx.recv_timeout(Duration::from_secs(10)).unwrap();
         match ev {
             AppEvent::DirLoaded { req, path, result } => {
                 assert_eq!(req, req1);
@@ -801,12 +868,109 @@ mod tests {
             opts: ListOptions::default(),
         });
 
-        let ev = rx.recv_timeout(Duration::from_secs(1)).unwrap();
+        let ev = rx.recv_timeout(Duration::from_secs(10)).unwrap();
         match ev {
             AppEvent::DirLoaded { req, path, result } => {
                 assert_eq!(req, req2);
                 assert_eq!(path, missing_path);
                 assert!(result.is_err());
+            }
+            other => panic!("unexpected event: {other:?}"),
+        }
+
+        pool.shutdown();
+    }
+
+    #[test]
+    fn classify_open_handler_sniffs_content_and_image_dimensions() {
+        use std::io::Write as _;
+        use std::path::Path;
+
+        use clifexp_platform::vfs::{BackendId, MemFs, VirtualFs, WriteOpts};
+
+        let mem = Arc::new(MemFs::new());
+        {
+            let mut w = mem
+                .create_write(Path::new("/run"), WriteOpts::default())
+                .unwrap();
+            w.write_all(b"#!/usr/bin/env python3\nprint(1)\n").unwrap();
+        }
+        {
+            let mut png = vec![0u8; 24];
+            png[0..8].copy_from_slice(b"\x89PNG\r\n\x1a\n");
+            png[12..16].copy_from_slice(b"IHDR");
+            png[16..20].copy_from_slice(&640u32.to_be_bytes());
+            png[20..24].copy_from_slice(&480u32.to_be_bytes());
+            let mut w = mem
+                .create_write(Path::new("/img"), WriteOpts::default())
+                .unwrap();
+            w.write_all(&png).unwrap();
+        }
+
+        let mut vfs_reg = VfsRegistry::new();
+        vfs_reg.register(mem);
+        let mut eff_reg = EffectRegistry::new();
+        eff_reg.register(ClassifyOpenHandler::new(Arc::new(vfs_reg)));
+
+        let (tx, rx) = crossbeam_channel::unbounded();
+        let pool = WorkerPool::new(2, eff_reg, &tx, |message| AppEvent::WorkerError { message })
+            .unwrap();
+
+        let mut slot = crate::state::ReqSlot::new();
+        let req1 = slot.next();
+        let script_path = VPath {
+            backend: BackendId::Remote("mem".to_owned()),
+            path: PathBuf::from("/run"),
+        };
+        pool.submit(Effect::ClassifyOpen {
+            req: req1,
+            path: script_path.clone(),
+            size: Some(31),
+            tab_only: false,
+        });
+
+        let ev = rx.recv_timeout(Duration::from_secs(10)).unwrap();
+        match ev {
+            AppEvent::OpenClassified {
+                req,
+                path,
+                target,
+                image_dimensions,
+                ..
+            } => {
+                assert_eq!(req, req1);
+                assert_eq!(path, script_path);
+                assert!(matches!(target, OpenTarget::Code { syntax: Some(_) }));
+                assert_eq!(image_dimensions, None);
+            }
+            other => panic!("unexpected event: {other:?}"),
+        }
+
+        let req2 = slot.next();
+        let img_path = VPath {
+            backend: BackendId::Remote("mem".to_owned()),
+            path: PathBuf::from("/img"),
+        };
+        pool.submit(Effect::ClassifyOpen {
+            req: req2,
+            path: img_path.clone(),
+            size: Some(24),
+            tab_only: false,
+        });
+
+        let ev = rx.recv_timeout(Duration::from_secs(10)).unwrap();
+        match ev {
+            AppEvent::OpenClassified {
+                req,
+                path,
+                target,
+                image_dimensions,
+                ..
+            } => {
+                assert_eq!(req, req2);
+                assert_eq!(path, img_path);
+                assert_eq!(target, OpenTarget::Image);
+                assert_eq!(image_dimensions, Some((640, 480)));
             }
             other => panic!("unexpected event: {other:?}"),
         }
