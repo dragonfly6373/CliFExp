@@ -11,6 +11,7 @@
 //!
 //! The step logic is generic over [`TermOps`], so it is unit-tested with a fake backend and no terminal.
 
+use std::cell::Cell;
 use std::io::{self, IsTerminal as _, Write as _};
 use std::marker::PhantomData;
 use std::panic;
@@ -191,6 +192,22 @@ impl Drop for TerminalGuard {
     }
 }
 
+thread_local! {
+    static IN_WORKER_JOB: Cell<bool> = const { Cell::new(false) };
+}
+
+pub fn with_worker_panic_guard<R>(f: impl FnOnce() -> R) -> R {
+    struct Reset;
+    impl Drop for Reset {
+        fn drop(&mut self) {
+            IN_WORKER_JOB.with(|flag| flag.set(false));
+        }
+    }
+    IN_WORKER_JOB.with(|flag| flag.set(true));
+    let _reset = Reset;
+    f()
+}
+
 /// Installs a panic hook that restores the terminal and then calls the previous hook, so the panic
 /// message prints on the normal screen with echo on (architecture.md §4 step 2).
 ///
@@ -199,6 +216,9 @@ impl Drop for TerminalGuard {
 pub fn install_panic_hook() {
     let previous = panic::take_hook();
     panic::set_hook(Box::new(move |info| {
+        if IN_WORKER_JOB.with(Cell::get) {
+            return;
+        }
         restore_after_panic();
         previous(info);
     }));
