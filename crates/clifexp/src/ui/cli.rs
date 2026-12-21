@@ -47,3 +47,4 @@ pub fn render(state: &AppState, frame: &mut Frame<'_>, area: Rect, theme: &Theme
     let cx = area.x.saturating_add(offset).min(max_x);
     frame.set_cursor_position(Position::new(cx, area.y));
 }
+

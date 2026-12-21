@@ -1,0 +1,91 @@
+---
+source: crates/clifexp/src/ui/tests.rs
+expression: "render_snapshot(&state, 160, 40)"
+---
+┌────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────┐
+│[1: Explorer ~/projects/clifexp]                                                                                                                                │
+│                                                                                                                                                                │
+│                                                                                                                                                                │
+│                                                                                                                                                                │
+│                                                                                                                                                                │
+│                                                                                                                                                                │
+│                                                                                                                                                                │
+│                                                                                                                                                                │
+│                                                                                                                                                                │
+│                                                                                                                                                                │
+│                                                                                                                                                                │
+│                                                                                                                                                                │
+│                                                                                                                                                                │
+│                                                                                                                                                                │
+│                                                                                                                                                                │
+│                                                                                                                                                                │
+│                                                                                                                                                                │
+│                                                                                                                                                                │
+│                                                                                                                                                                │
+│                                                                                                                                                                │
+│                                                                                                                                                                │
+│                                                                                                                                                                │
+│                                                                                                                                                                │
+│                                                                                                                                                                │
+│                                                                                                                                                                │
+│                                                                                                                                                                │
+│                                                                                                                                                                │
+│                                                                                                                                                                │
+│                                                                                                                                                                │
+│                                                                                                                                                                │
+│                                                                                                                                                                │
+│                                                                                                                                                                │
+│                                                                                                                                                                │
+│                                                                                                                                                                │
+│                                                                                                                                                                │
+│                                                                                                                                                                │
+│                                                                                                                                                                │
+│                                                                                                                                                                │
+│~/projects/clifexp │ 3 items (1 hidden)                                                                                                                         │
+│Press : for commands, / to filter                                                                                                                               │
+└────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────┘
+styles:
+  row 0 [0..32]: fg=Cyan bg=DarkGray mod=BOLD|REVERSED
+  row 0 [32..160]: fg=White bg=DarkGray
+  row 1 [0..160]: default
+  row 2 [0..160]: default
+  row 3 [0..160]: default
+  row 4 [0..160]: default
+  row 5 [0..160]: default
+  row 6 [0..160]: default
+  row 7 [0..160]: default
+  row 8 [0..160]: default
+  row 9 [0..160]: default
+  row 10 [0..160]: default
+  row 11 [0..160]: default
+  row 12 [0..160]: default
+  row 13 [0..160]: default
+  row 14 [0..160]: default
+  row 15 [0..160]: default
+  row 16 [0..160]: default
+  row 17 [0..160]: default
+  row 18 [0..160]: default
+  row 19 [0..160]: default
+  row 20 [0..160]: default
+  row 21 [0..160]: default
+  row 22 [0..160]: default
+  row 23 [0..160]: default
+  row 24 [0..160]: default
+  row 25 [0..160]: default
+  row 26 [0..160]: default
+  row 27 [0..160]: default
+  row 28 [0..160]: default
+  row 29 [0..160]: default
+  row 30 [0..160]: default
+  row 31 [0..160]: default
+  row 32 [0..160]: default
+  row 33 [0..160]: default
+  row 34 [0..160]: default
+  row 35 [0..160]: default
+  row 36 [0..160]: default
+  row 37 [0..160]: default
+  row 38 [0..18]: fg=White bg=DarkGray
+  row 38 [18..21]: fg=Gray bg=DarkGray
+  row 38 [21..160]: fg=White bg=DarkGray
+  row 39 [0..33]: fg=DarkGray
+  row 39 [33..160]: default
