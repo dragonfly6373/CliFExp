@@ -83,15 +83,12 @@ fn handle_tick(state: &mut AppState) {
         state.status.spinner_tick = state.status.spinner_tick.wrapping_add(1);
         state.dirty = true;
     }
-    if let Some(msg) = &mut state.status.message
-        && let Some(ticks) = msg.ticks_left
+    if let Some(msg) = &state.status.message
+        && let Some(expires_at) = msg.expires_at
+        && state.clock.now() >= expires_at
     {
-        if ticks <= 1 {
-            state.status.message = None;
-            state.dirty = true;
-        } else {
-            msg.ticks_left = Some(ticks - 1);
-        }
+        state.status.message = None;
+        state.dirty = true;
     }
 }
 
@@ -357,13 +354,16 @@ fn no_ctrl_alt(modifiers: KeyModifiers) -> bool {
 #[cfg(test)]
 mod tests {
     use std::path::PathBuf;
+    use std::sync::Arc;
+    use std::time::{Duration, Instant};
 
     use clifexp_platform::meta::{Entry, EntryKind};
     use crossterm::event::{KeyCode, KeyEvent, KeyEventKind, KeyModifiers};
 
     use super::*;
+    use crate::state::clock::FakeClock;
     use crate::state::req::ReqSlot;
-    use crate::state::types::{INFO_MESSAGE_TICKS, ImageModalState};
+    use crate::state::types::ImageModalState;
 
     fn key(code: KeyCode) -> AppEvent {
         AppEvent::Key(KeyEvent::new(code, KeyModifiers::NONE))
@@ -676,7 +676,11 @@ mod tests {
 
     #[test]
     fn resize_and_tick_behavior() {
-        let mut state = new_state();
+        let clock = Arc::new(FakeClock::new(Instant::now()));
+        let mut state = AppState::with_clock(
+            PathBuf::from("/tmp"),
+            Arc::clone(&clock) as Arc<dyn crate::state::Clock>,
+        );
 
         let _ = update(&mut state, AppEvent::Tick);
         assert!(!state.dirty);
@@ -692,13 +696,15 @@ mod tests {
         assert!(state.dirty);
 
         state.status.active_jobs = 0;
-        state.status.set_info("copied");
+        state.set_info("copied");
         state.dirty = false;
-        for _ in 0..(INFO_MESSAGE_TICKS - 1) {
-            let _ = update(&mut state, AppEvent::Tick);
-            assert!(state.status.message.is_some());
-            assert!(!state.dirty);
-        }
+
+        clock.advance(Duration::from_millis(3999));
+        let _ = update(&mut state, AppEvent::Tick);
+        assert!(state.status.message.is_some());
+        assert!(!state.dirty);
+
+        clock.advance(Duration::from_millis(1));
         let _ = update(&mut state, AppEvent::Tick);
         assert!(state.status.message.is_none());
         assert!(state.dirty);
