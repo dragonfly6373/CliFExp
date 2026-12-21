@@ -4,7 +4,7 @@
 - **Owner:** nguyen.dang@evolus.vn and Antigravity Agent
 - **Branch:** dev/phase2.5-desktop
 - **Parent Plan:** [.project-info/plans/v1.0-mvp.md] (Phase 2.5: Desktop GUI Shell)
-- **Canonical KB Docs:** Upstream: docs.rs/eframe, docs.rs/egui
+- **Canonical KB Docs:** Upstream: docs.rs/eframe, docs.rs/egui, docs.rs/egui_material_icons
 - **Local Specs & ADRs:** .project-info/specs/ui-layout-and-state.md, .project-info/specs/architecture.md; .project-info/adr/0020-desktop-gui-egui-eframe.md
 - **UI Design Reference:** .project-info/ui-design/png/1_explorer.png, .project-info/ui-design/png/3_command_autocomplete.png, .project-info/ui-design/PencilDesign.epgz
 - **Depends on:** T042
@@ -20,9 +20,9 @@ Implement the primary `clifexp` native desktop application using `eframe` + `egu
 - [ ] Bottom CLI bar supports `:` command entry, `/` live filter, history (`Up`/`Down`), `Esc`, and `Enter`
 
 ## Implementation Steps
-- [ ] Add `eframe` / `egui` dependencies (after user approval) to workspace `Cargo.toml` and `crates/clifexp`
-- [ ] Implement `CliFExpApp: eframe::App` wiring `clifexp-core::AppState`, `WorkerPool`, and `AppEvent` drain + repaint callback
-- [ ] Render top tab bar, bottom status bar, and integrated CLI bar with `egui` keyboard/mouse mapping
+- [ ] Add `eframe`, `egui`, and `egui_material_icons` (embeds the Material Icons `.ttf` font directly) dependencies (after user approval) to workspace `Cargo.toml` and `crates/clifexp`
+- [ ] Initialize `egui_material_icons::initialize(&cc.egui_ctx)` at startup and implement `CliFExpApp: eframe::App` wiring `clifexp-core::AppState`, `WorkerPool`, and `AppEvent` drain + repaint callback
+- [ ] Render header toolbar, top tab bar, Places/Devices sidebar, bottom status bar, and integrated CLI bar using `egui_material_icons` glyphs with keyboard/mouse mapping
 
 ## Session Notes & Progress Ledger
 _No sessions yet._

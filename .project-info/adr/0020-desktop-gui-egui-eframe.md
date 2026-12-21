@@ -12,8 +12,9 @@ The product goal has been redefined from a pure terminal (TUI) application to a 
 Because `clifexp-platform`, `clifexp-engine`, and `clifexp-render` were already designed with strict UI-agnostic boundaries (adr/0002, adr/0009, adr/0015), all core filesystem, Git, classification, command-engine, and document-rendering logic can be reused directly. The existing `ratatui`/`crossterm` terminal UI is still valuable for headless/SSH workflows and will be kept as a separate companion binary (`clifexp-tui`).
 
 ## Decision
-1. **Desktop GUI stack (`egui` + `eframe`):**
+1. **Desktop GUI stack (`egui` + `eframe` + `egui_material_icons`):**
    - The primary `clifexp` application is a 100% pure Rust native desktop app built on `eframe` / `egui` (GPU-accelerated immediate-mode GUI).
+   - UI icons (header toolbar, Places/Devices sidebar, tab bar, file-type icons, image modal controls, CLI prompt) use `egui_material_icons`, which embeds the Material Icons `.ttf` font directly into the binary with zero external asset dependencies.
    - Supports full mouse interaction (click, double-click, scroll, drag-resize preview split, clickable tabs/links/TOC) alongside full keyboard-first navigation and the integrated bottom CLI command bar (`:` command mode, `/` filter/search mode).
    - No WebView, Electron, or external runtime dependencies.
 
