@@ -7,6 +7,7 @@ use clifexp_platform::vfs::VPath;
 
 use crate::state::cli::CliState;
 use crate::state::clock::{Clock, SystemClock};
+use crate::state::keymap::PendingKey;
 use crate::state::req::ReqSlot;
 
 /// Duration before an info or warning status message expires (4 s).
@@ -255,6 +256,54 @@ impl TabSet {
             false
         }
     }
+
+    /// Selects the next tab, wrapping from the last tab to Explorer.
+    pub fn next(&mut self) -> bool {
+        if self.tabs.len() <= 1 {
+            return false;
+        }
+        self.active = (self.active + 1) % self.tabs.len();
+        true
+    }
+
+    /// Selects the previous tab, wrapping from Explorer to the last tab.
+    pub fn prev(&mut self) -> bool {
+        if self.tabs.len() <= 1 {
+            return false;
+        }
+        self.active = if self.active == 0 {
+            self.tabs.len() - 1
+        } else {
+            self.active - 1
+        };
+        true
+    }
+
+    /// Opens the Help placeholder tab or focuses it if already open.
+    pub fn open_help(&mut self) -> TabId {
+        for (idx, tab) in self.tabs.iter().enumerate() {
+            if tab.title == "Help"
+                && matches!(&tab.kind, TabKind::Document(doc) if doc.path == Path::new("Help"))
+            {
+                self.active = idx;
+                return tab.id;
+            }
+        }
+        let id = TabId(self.next_id);
+        self.next_id += 1;
+        self.tabs.push(Tab {
+            id,
+            title: "Help".to_owned(),
+            kind: TabKind::Document(DocTabState {
+                path: PathBuf::from("Help"),
+                scroll: 0,
+                toc_visible: false,
+                loading: false,
+            }),
+        });
+        self.active = self.tabs.len() - 1;
+        id
+    }
 }
 
 /// Explorer viewport state stub (expanded in Phase 2).
@@ -386,6 +435,8 @@ pub struct AppState {
     pub config: Config,
     /// Monotonic clock for message expiry and debouncing.
     pub clock: Arc<dyn Clock>,
+    /// Pending leading key of a multi-key chord sequence.
+    pub pending_key: Option<PendingKey>,
     /// Current terminal size `(width, height)`.
     pub viewport_size: (u16, u16),
     /// Whether the frame needs redrawing.
@@ -415,6 +466,7 @@ impl AppState {
             status: StatusLine::default(),
             config: Config::default(),
             clock,
+            pending_key: None,
             viewport_size: (0, 0),
             dirty: false,
             should_quit: false,

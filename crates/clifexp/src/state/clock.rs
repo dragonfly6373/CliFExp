@@ -45,4 +45,3 @@ impl Clock for FakeClock {
         *self.now.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
     }
 }
-
