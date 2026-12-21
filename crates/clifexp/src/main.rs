@@ -7,18 +7,15 @@ mod ui;
 
 use std::io::{self, Write as _};
 use std::mem::ManuallyDrop;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
 use clap::Parser;
 use clifexp_engine as _;
 use clifexp_platform as _;
 use clifexp_render as _;
+use ratatui::Terminal;
 use ratatui::backend::CrosstermBackend;
-use ratatui::layout::{Alignment, Constraint, Layout};
-use ratatui::text::Line;
-use ratatui::widgets::Paragraph;
-use ratatui::{Frame, Terminal};
 
 use crate::event::{AppEvent, Effect, EffectRegistry, TickThread, WorkerPool};
 use crate::state::AppState;
@@ -60,8 +57,12 @@ fn run_ui(
     event_tx: &crossbeam_channel::Sender<AppEvent>,
     event_rx: &crossbeam_channel::Receiver<AppEvent>,
 ) -> io::Result<()> {
+    let mut app = AppState::new(start_dir.to_path_buf());
+    app.config.no_color = ui::no_color_from_env();
+    app.config.home_dir = home_dir_from_env();
+
     let mut term = ManuallyDrop::new(Terminal::new(CrosstermBackend::new(io::stdout()))?);
-    term.draw(|frame| draw_placeholder(frame, start_dir))?;
+    term.draw(|frame| ui::draw(&app, frame))?;
     panic_if_requested();
 
     event::spawn_input_thread(event_tx.clone())?;
@@ -70,8 +71,6 @@ fn run_ui(
     let pool = WorkerPool::new(event::default_worker_count(), registry, event_tx, |message| {
         AppEvent::WorkerError { message }
     })?;
-
-    let mut app = AppState::new(start_dir.to_path_buf());
 
     let loop_result = event::run_event_loop(
         &mut app,
@@ -82,7 +81,7 @@ fn run_ui(
         },
         |s| s.dirty,
         |s| {
-            term.draw(|frame| draw_placeholder(frame, start_dir))?;
+            term.draw(|frame| ui::draw(s, frame))?;
             s.dirty = false;
             Ok(())
         },
@@ -99,19 +98,10 @@ fn run_ui(
     Ok(())
 }
 
-fn draw_placeholder(frame: &mut Frame<'_>, start_dir: &Path) {
-    let [_, middle, _] = Layout::vertical([Constraint::Fill(1), Constraint::Length(3), Constraint::Fill(1)])
-        .areas(frame.area());
-    let text = vec![
-        Line::from(format!(
-            "{} {}",
-            env!("CARGO_PKG_NAME"),
-            env!("CARGO_PKG_VERSION")
-        )),
-        Line::from(format!("start directory: {}", start_dir.display())),
-        Line::from("press q to quit"),
-    ];
-    frame.render_widget(Paragraph::new(text).alignment(Alignment::Center), middle);
+fn home_dir_from_env() -> Option<PathBuf> {
+    std::env::var_os("HOME")
+        .or_else(|| std::env::var_os("USERPROFILE"))
+        .map(PathBuf::from)
 }
 
 fn panic_if_requested() {

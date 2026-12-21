@@ -1,0 +1,145 @@
+pub mod cli;
+pub mod layout;
+pub mod status;
+pub mod tabbar;
+
+#[cfg(test)]
+mod tests;
+
+use std::ffi::OsStr;
+
+use ratatui::Frame;
+use ratatui::style::{Color, Modifier, Style};
+
+use crate::state::{AppState, Config};
+
+#[derive(Debug, Clone, Copy)]
+pub struct Symbols {
+    pub sep: &'static str,
+    pub overflow_left: &'static str,
+    pub overflow_right: &'static str,
+    pub ellipsis: &'static str,
+    pub cross: &'static str,
+}
+
+impl Symbols {
+    pub const UTF8: Self = Self {
+        sep: " │ ",
+        overflow_left: "‹ ",
+        overflow_right: " ›",
+        ellipsis: "…",
+        cross: "×",
+    };
+
+    pub const ASCII: Self = Self {
+        sep: " | ",
+        overflow_left: "< ",
+        overflow_right: " >",
+        ellipsis: "...",
+        cross: "x",
+    };
+}
+
+#[derive(Debug, Clone, Copy)]
+pub struct Theme {
+    pub tab_bar: Style,
+    pub tab_active: Style,
+    pub tab_inactive: Style,
+    pub tab_overflow: Style,
+    pub status_bar: Style,
+    pub status_sep: Style,
+    pub msg_info: Style,
+    pub msg_warn: Style,
+    pub msg_error: Style,
+    pub cli_prompt: Style,
+    pub cli_text: Style,
+    pub cli_hint: Style,
+    pub too_small: Style,
+    pub symbols: Symbols,
+    pub ascii: bool,
+}
+
+impl Theme {
+    #[must_use]
+    pub fn for_config(config: &Config) -> Self {
+        let symbols = if config.ascii {
+            Symbols::ASCII
+        } else {
+            Symbols::UTF8
+        };
+        if config.no_color {
+            Self {
+                tab_bar: Style::default(),
+                tab_active: Style::default().add_modifier(Modifier::REVERSED),
+                tab_inactive: Style::default(),
+                tab_overflow: Style::default().add_modifier(Modifier::BOLD),
+                status_bar: Style::default().add_modifier(Modifier::REVERSED),
+                status_sep: Style::default().add_modifier(Modifier::REVERSED),
+                msg_info: Style::default().add_modifier(Modifier::BOLD),
+                msg_warn: Style::default().add_modifier(Modifier::BOLD | Modifier::UNDERLINED),
+                msg_error: Style::default().add_modifier(Modifier::REVERSED | Modifier::BOLD),
+                cli_prompt: Style::default().add_modifier(Modifier::BOLD),
+                cli_text: Style::default(),
+                cli_hint: Style::default(),
+                too_small: Style::default().add_modifier(Modifier::BOLD),
+                symbols,
+                ascii: config.ascii,
+            }
+        } else {
+            Self {
+                tab_bar: Style::default().bg(Color::DarkGray).fg(Color::White),
+                tab_active: Style::default()
+                    .fg(Color::Cyan)
+                    .add_modifier(Modifier::REVERSED | Modifier::BOLD),
+                tab_inactive: Style::default().bg(Color::DarkGray).fg(Color::Gray),
+                tab_overflow: Style::default()
+                    .bg(Color::DarkGray)
+                    .fg(Color::Yellow)
+                    .add_modifier(Modifier::BOLD),
+                status_bar: Style::default().bg(Color::DarkGray).fg(Color::White),
+                status_sep: Style::default().bg(Color::DarkGray).fg(Color::Gray),
+                msg_info: Style::default()
+                    .bg(Color::DarkGray)
+                    .fg(Color::Cyan)
+                    .add_modifier(Modifier::BOLD),
+                msg_warn: Style::default()
+                    .bg(Color::DarkGray)
+                    .fg(Color::Yellow)
+                    .add_modifier(Modifier::BOLD),
+                msg_error: Style::default()
+                    .bg(Color::Red)
+                    .fg(Color::White)
+                    .add_modifier(Modifier::BOLD),
+                cli_prompt: Style::default().fg(Color::Cyan).add_modifier(Modifier::BOLD),
+                cli_text: Style::default(),
+                cli_hint: Style::default().fg(Color::DarkGray),
+                too_small: Style::default().fg(Color::Yellow).add_modifier(Modifier::BOLD),
+                symbols,
+                ascii: config.ascii,
+            }
+        }
+    }
+}
+
+#[must_use]
+pub fn is_no_color_env(val: Option<&OsStr>) -> bool {
+    val.is_some_and(|v| !v.is_empty())
+}
+
+#[must_use]
+pub fn no_color_from_env() -> bool {
+    is_no_color_env(std::env::var_os("NO_COLOR").as_deref())
+}
+
+pub fn draw(state: &AppState, frame: &mut Frame<'_>) {
+    let theme = Theme::for_config(&state.config);
+    let area = frame.area();
+    if layout::is_too_small(area) {
+        layout::render_too_small(frame, area, &theme);
+        return;
+    }
+    let areas = layout::split(area);
+    tabbar::render(state, frame, areas.tabbar, &theme);
+    status::render(state, frame, areas.status, &theme);
+    cli::render(state, frame, areas.cli, &theme);
+}

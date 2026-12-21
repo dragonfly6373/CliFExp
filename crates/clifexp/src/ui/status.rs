@@ -1,0 +1,111 @@
+use std::path::Path;
+
+use clifexp_platform::path::display_path;
+use ratatui::Frame;
+use ratatui::layout::Rect;
+use ratatui::text::{Line, Span};
+use ratatui::widgets::Paragraph;
+
+use crate::state::{AppState, MessageLevel, Overlay, TabKind};
+use crate::ui::Theme;
+
+const SPINNER_UTF8: [&str; 10] = ["⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏"];
+const SPINNER_ASCII: [&str; 4] = ["|", "/", "-", "\\"];
+const STATUS_CWD_MAX: usize = 40;
+
+pub fn render(state: &AppState, frame: &mut Frame<'_>, area: Rect, theme: &Theme) {
+    if area.width == 0 || area.height == 0 {
+        return;
+    }
+
+    if let Some(msg) = &state.status.message {
+        let (style, text) = match msg.level {
+            MessageLevel::Info => (theme.msg_info, msg.text.clone()),
+            MessageLevel::Warn => (theme.msg_warn, format!("WARN: {}", msg.text)),
+            MessageLevel::Error => (theme.msg_error, format!("ERROR: {}", msg.text)),
+        };
+        frame.render_widget(Paragraph::new(Line::from(text)).style(style), area);
+        return;
+    }
+
+    let segments = build_segments(state, theme);
+    let mut spans: Vec<Span<'_>> = Vec::with_capacity(segments.len().saturating_mul(2));
+    for (idx, seg) in segments.into_iter().enumerate() {
+        if idx > 0 {
+            spans.push(Span::styled(theme.symbols.sep, theme.status_sep));
+        }
+        spans.push(Span::styled(seg, theme.status_bar));
+    }
+    frame.render_widget(Paragraph::new(Line::from(spans)).style(theme.status_bar), area);
+}
+
+fn build_segments(state: &AppState, theme: &Theme) -> Vec<String> {
+    if let Overlay::Image(modal) = &state.overlay {
+        let mut segs = Vec::new();
+        let file = modal
+            .current_path()
+            .and_then(Path::file_name)
+            .map_or_else(|| "image".to_owned(), |n| n.to_string_lossy().into_owned());
+        segs.push(format!("{file} ({}/{})", modal.index + 1, modal.gallery.len()));
+        if let Some((w, h)) = modal.decoded_size {
+            segs.push(format!("{w}{}{h}", theme.symbols.cross));
+        }
+        segs.push("n/p: Next/Prev  Esc: Close".to_owned());
+        return segs;
+    }
+
+    match &state.tabs.active_tab().kind {
+        TabKind::Explorer => {
+            let mut segs = Vec::new();
+            let home = state.config.home_dir.as_deref().unwrap_or_else(|| Path::new(""));
+            segs.push(display_path(&state.explorer.cwd.path, home, STATUS_CWD_MAX));
+
+            let total = state.explorer.entries.len();
+            let hidden = state.explorer.entries.iter().filter(|e| e.is_hidden).count();
+            if hidden > 0 {
+                segs.push(format!("{total} items ({hidden} hidden)"));
+            } else {
+                segs.push(format!("{total} items"));
+            }
+
+            if !state.explorer.filter.is_empty() {
+                segs.push(format!("filter: {}", state.explorer.filter));
+            }
+
+            if state.status.active_jobs > 0 {
+                let spinner = if theme.ascii {
+                    SPINNER_ASCII[usize::from(state.status.spinner_tick) % SPINNER_ASCII.len()]
+                } else {
+                    SPINNER_UTF8[usize::from(state.status.spinner_tick) % SPINNER_UTF8.len()]
+                };
+                let label = if state.status.active_jobs == 1 {
+                    "job"
+                } else {
+                    "jobs"
+                };
+                segs.push(format!("{spinner} {} {label}", state.status.active_jobs));
+            }
+            segs
+        }
+        TabKind::Document(doc) => vec![
+            format!("TAB {}/{}", state.tabs.active + 1, state.tabs.tabs.len()),
+            doc_kind_label(&doc.path).to_owned(),
+            format!("Line {}", doc.scroll + 1),
+            "Ctrl+Tab: Next Tab  :q Close Tab".to_owned(),
+        ],
+    }
+}
+
+fn doc_kind_label(path: &Path) -> &'static str {
+    let ext = path
+        .extension()
+        .and_then(|e| e.to_str())
+        .map(str::to_ascii_lowercase);
+    match ext.as_deref() {
+        Some("md" | "markdown") => "Markdown",
+        Some("html" | "htm") => "HTML",
+        Some("pdf") => "PDF",
+        Some("rs" | "py" | "js" | "ts" | "c" | "cpp" | "h" | "go" | "java" | "toml" | "json") => "Code",
+        _ => "Text",
+    }
+}

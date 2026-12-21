@@ -1,12 +1,15 @@
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use std::time::{Duration, Instant};
 
 use clifexp_platform::meta::Entry;
 use clifexp_platform::vfs::VPath;
 
+use crate::state::clock::{Clock, SystemClock};
 use crate::state::req::ReqSlot;
 
-/// Number of 250 ms ticks before an info status message expires (4 s).
-pub const INFO_MESSAGE_TICKS: u8 = 16;
+/// Duration before an info or warning status message expires (4 s).
+pub const INFO_MESSAGE_TTL: Duration = Duration::from_secs(4);
 
 /// Input target that currently receives key events.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -354,8 +357,8 @@ pub struct StatusMessage {
     pub level: MessageLevel,
     /// Message text.
     pub text: String,
-    /// Remaining ticks until expiry (`None` clears on next key).
-    pub ticks_left: Option<u8>,
+    /// Timestamp when the message expires (`None` clears on next key).
+    pub expires_at: Option<Instant>,
 }
 
 /// Status line state including transient message and job indicators.
@@ -370,12 +373,21 @@ pub struct StatusLine {
 }
 
 impl StatusLine {
-    /// Sets an informational status message that expires after `INFO_MESSAGE_TICKS`.
-    pub fn set_info(&mut self, text: impl Into<String>) {
+    /// Sets an informational status message that expires after `INFO_MESSAGE_TTL`.
+    pub fn set_info_at(&mut self, text: impl Into<String>, now: Instant) {
         self.message = Some(StatusMessage {
             level: MessageLevel::Info,
             text: text.into(),
-            ticks_left: Some(INFO_MESSAGE_TICKS),
+            expires_at: Some(now + INFO_MESSAGE_TTL),
+        });
+    }
+
+    /// Sets a warning status message that expires after `INFO_MESSAGE_TTL`.
+    pub fn set_warn_at(&mut self, text: impl Into<String>, now: Instant) {
+        self.message = Some(StatusMessage {
+            level: MessageLevel::Warn,
+            text: text.into(),
+            expires_at: Some(now + INFO_MESSAGE_TTL),
         });
     }
 
@@ -384,7 +396,7 @@ impl StatusLine {
         self.message = Some(StatusMessage {
             level: MessageLevel::Error,
             text: text.into(),
-            ticks_left: None,
+            expires_at: None,
         });
     }
 }
@@ -394,10 +406,16 @@ impl StatusLine {
 pub struct Config {
     /// Whether hidden files are shown by default.
     pub show_hidden: bool,
+    /// Whether ANSI colors are disabled (`NO_COLOR`).
+    pub no_color: bool,
+    /// Whether to use ASCII-only box and separator glyphs.
+    pub ascii: bool,
+    /// Home directory used for `~` path shortening.
+    pub home_dir: Option<PathBuf>,
 }
 
 /// Root application state owned exclusively by the main UI thread.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone)]
 pub struct AppState {
     /// Current input focus.
     pub focus: Focus,
@@ -413,6 +431,8 @@ pub struct AppState {
     pub status: StatusLine,
     /// Active configuration.
     pub config: Config,
+    /// Monotonic clock for message expiry and debouncing.
+    pub clock: Arc<dyn Clock>,
     /// Current terminal size `(width, height)`.
     pub viewport_size: (u16, u16),
     /// Whether the frame needs redrawing.
@@ -427,6 +447,12 @@ impl AppState {
     /// Creates the initial application state rooted at `start_dir`.
     #[must_use]
     pub fn new(start_dir: PathBuf) -> Self {
+        Self::with_clock(start_dir, Arc::new(SystemClock))
+    }
+
+    /// Creates the initial application state with an injected clock.
+    #[must_use]
+    pub fn with_clock(start_dir: PathBuf, clock: Arc<dyn Clock>) -> Self {
         Self {
             focus: Focus::Viewport,
             tabs: TabSet::new(),
@@ -435,10 +461,21 @@ impl AppState {
             cli: CliState::default(),
             status: StatusLine::default(),
             config: Config::default(),
+            clock,
             viewport_size: (0, 0),
             dirty: false,
             should_quit: false,
             fatal_error: None,
         }
+    }
+
+    /// Sets an informational status message expiring 4 s from the state's clock.
+    pub fn set_info(&mut self, text: impl Into<String>) {
+        self.status.set_info_at(text, self.clock.now());
+    }
+
+    /// Sets a warning status message expiring 4 s from the state's clock.
+    pub fn set_warn(&mut self, text: impl Into<String>) {
+        self.status.set_warn_at(text, self.clock.now());
     }
 }
