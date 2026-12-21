@@ -21,7 +21,7 @@ pub use keymap::{
 pub use req::{ReqId, ReqSlot};
 pub use types::{
     AppState, CliMode, Config, ConfirmAction, ConfirmState, DocTabState, ExplorerState, Focus,
-    INFO_MESSAGE_TTL, ImageModalState, MessageLevel, Overlay, StatusLine, StatusMessage, Tab, TabId, TabKind,
-    TabSet,
+    INFO_MESSAGE_TTL, ImageModalState, MessageLevel, OutputTabState, Overlay, StatusLine, StatusMessage, Tab,
+    TabId, TabKind, TabSet,
 };
 pub use update::update;

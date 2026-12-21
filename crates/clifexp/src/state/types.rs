@@ -4,6 +4,7 @@ use std::time::{Duration, Instant};
 
 use clifexp_platform::config::{Config as FileConfig, LoadOutcome};
 use clifexp_platform::meta::Entry;
+use clifexp_platform::path::normalize_user_path;
 use clifexp_platform::vfs::VPath;
 
 use crate::state::cli::CliState;
@@ -132,17 +133,44 @@ impl TabId {
     }
 }
 
-/// State stub for an open document tab.
+/// State for an open document tab.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct DocTabState {
     /// Path of the opened document.
     pub path: PathBuf,
+    /// Normalized canonical path used for deduplication.
+    pub canonical_path: PathBuf,
     /// Vertical scroll offset in lines.
     pub scroll: usize,
+    /// Active in-document search query.
+    pub search: String,
     /// Whether the table of contents panel is visible.
     pub toc_visible: bool,
     /// Whether the document is still rendering.
     pub loading: bool,
+}
+
+/// State for the reusable command Output tab.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct OutputTabState {
+    /// Command header displayed at the top of the Output tab.
+    pub command: String,
+    /// Plain-text output lines until StyledDoc is implemented.
+    pub lines: Vec<String>,
+    /// Vertical scroll offset in lines.
+    pub scroll: usize,
+    /// Active in-document search query.
+    pub search: String,
+    /// Whether command output is still loading.
+    pub loading: bool,
+}
+
+impl OutputTabState {
+    /// Returns total display line count including the command header when present.
+    #[must_use]
+    pub fn total_lines(&self) -> usize {
+        self.lines.len() + usize::from(!self.command.is_empty())
+    }
 }
 
 /// Content variant of a tab.
@@ -152,6 +180,8 @@ pub enum TabKind {
     Explorer,
     /// Document viewer tab.
     Document(DocTabState),
+    /// Reusable command output tab.
+    Output(OutputTabState),
 }
 
 /// Single tab in the tab bar.
@@ -196,10 +226,34 @@ impl TabSet {
         }
     }
 
+    /// Returns the number of open tabs.
+    #[must_use]
+    pub const fn len(&self) -> usize {
+        self.tabs.len()
+    }
+
+    /// Returns `true` when no tabs are open (always `false` since Explorer is pinned).
+    #[must_use]
+    pub const fn is_empty(&self) -> bool {
+        self.tabs.is_empty()
+    }
+
     /// Returns the currently active tab.
     #[must_use]
     pub fn active_tab(&self) -> &Tab {
         &self.tabs[self.active]
+    }
+
+    /// Returns a mutable reference to the currently active tab.
+    #[must_use]
+    pub fn active_tab_mut(&mut self) -> &mut Tab {
+        &mut self.tabs[self.active]
+    }
+
+    /// Returns the stable `TabId` of the active tab.
+    #[must_use]
+    pub fn active_id(&self) -> TabId {
+        self.tabs[self.active].id
     }
 
     /// Returns `true` when the Explorer tab is active.
@@ -208,14 +262,39 @@ impl TabSet {
         self.active == 0
     }
 
-    /// Opens a document tab for `path` or focuses an existing tab with the same path.
+    /// Looks up a tab by its stable `TabId`.
+    #[must_use]
+    pub fn get(&self, id: TabId) -> Option<&Tab> {
+        self.tabs.iter().find(|t| t.id == id)
+    }
+
+    /// Looks up a mutable tab by its stable `TabId`.
+    #[must_use]
+    pub fn get_mut(&mut self, id: TabId) -> Option<&mut Tab> {
+        self.tabs.iter_mut().find(|t| t.id == id)
+    }
+
+    /// Returns the current zero-based index of `id`, if open.
+    #[must_use]
+    pub fn index_of(&self, id: TabId) -> Option<usize> {
+        self.tabs.iter().position(|t| t.id == id)
+    }
+
+    /// Opens a document tab for `path` or focuses an existing tab with the same normalized path.
     pub fn open_doc(&mut self, path: PathBuf) -> TabId {
+        let canonical = normalize_user_path(&path.to_string_lossy(), Path::new(""), Path::new(""));
+        self.open_doc_canonical(path, &canonical).0
+    }
+
+    /// Opens a document tab using `canonical` for deduplication, returning `(id, created)`.
+    pub fn open_doc_canonical(&mut self, path: PathBuf, canonical: &Path) -> (TabId, bool) {
+        let canonical_key = normalize_user_path(&canonical.to_string_lossy(), Path::new(""), Path::new(""));
         for (idx, tab) in self.tabs.iter().enumerate() {
             if let TabKind::Document(doc) = &tab.kind
-                && doc.path == path
+                && doc.canonical_path == canonical_key
             {
                 self.active = idx;
-                return tab.id;
+                return (tab.id, false);
             }
         }
         let id = TabId(self.next_id);
@@ -229,26 +308,110 @@ impl TabSet {
             title,
             kind: TabKind::Document(DocTabState {
                 path,
+                canonical_path: canonical_key,
                 scroll: 0,
+                search: String::new(),
                 toc_visible: false,
                 loading: true,
+            }),
+        });
+        self.active = self.tabs.len() - 1;
+        (id, true)
+    }
+
+    /// Returns the `TabId` of the reusable Output tab, if currently open.
+    #[must_use]
+    pub fn output_tab_id(&self) -> Option<TabId> {
+        self.tabs
+            .iter()
+            .find(|t| matches!(t.kind, TabKind::Output(_)))
+            .map(|t| t.id)
+    }
+
+    /// Opens the reusable Output tab or replaces its content, focusing it.
+    pub fn open_or_replace_output(&mut self, command: impl Into<String>, lines: Vec<String>) -> TabId {
+        let command = command.into();
+        for (idx, tab) in self.tabs.iter_mut().enumerate() {
+            if let TabKind::Output(out) = &mut tab.kind {
+                out.command = command;
+                out.lines = lines;
+                out.scroll = 0;
+                out.search.clear();
+                out.loading = false;
+                let id = tab.id;
+                self.active = idx;
+                return id;
+            }
+        }
+        let id = TabId(self.next_id);
+        self.next_id += 1;
+        self.tabs.push(Tab {
+            id,
+            title: "Output".to_owned(),
+            kind: TabKind::Output(OutputTabState {
+                command,
+                lines,
+                scroll: 0,
+                search: String::new(),
+                loading: false,
             }),
         });
         self.active = self.tabs.len() - 1;
         id
     }
 
+    /// Updates the loading flag for the tab with `id`, returning `true` if changed.
+    pub fn set_loading(&mut self, id: TabId, loading: bool) -> bool {
+        let Some(tab) = self.get_mut(id) else {
+            return false;
+        };
+        match &mut tab.kind {
+            TabKind::Explorer => false,
+            TabKind::Document(doc) => {
+                if doc.loading == loading {
+                    false
+                } else {
+                    doc.loading = loading;
+                    true
+                }
+            }
+            TabKind::Output(out) => {
+                if out.loading == loading {
+                    false
+                } else {
+                    out.loading = loading;
+                    true
+                }
+            }
+        }
+    }
+
     /// Closes the active tab unless it is the Explorer tab, focusing the tab to its left.
     pub fn close_active(&mut self) -> bool {
-        if self.active == 0 {
+        self.close_index(self.active)
+    }
+
+    /// Closes the tab with `id` unless it is the Explorer tab.
+    pub fn close_by_id(&mut self, id: TabId) -> bool {
+        let Some(index) = self.index_of(id) else {
+            return false;
+        };
+        self.close_index(index)
+    }
+
+    /// Closes the tab at `index` unless it is the Explorer tab (index 0).
+    pub fn close_index(&mut self, index: usize) -> bool {
+        if index == 0 || index >= self.tabs.len() {
             return false;
         }
-        self.tabs.remove(self.active);
-        self.active -= 1;
+        self.tabs.remove(index);
+        if index <= self.active {
+            self.active -= 1;
+        }
         true
     }
 
-    /// Selects the tab at `index` if in bounds.
+    /// Selects the tab at zero-based `index` if in bounds.
     pub fn select(&mut self, index: usize) -> bool {
         if index < self.tabs.len() {
             self.active = index;
@@ -256,6 +419,33 @@ impl TabSet {
         } else {
             false
         }
+    }
+
+    /// Selects the tab with stable `id` if open.
+    pub fn select_by_id(&mut self, id: TabId) -> bool {
+        let Some(index) = self.index_of(id) else {
+            return false;
+        };
+        self.active = index;
+        true
+    }
+
+    /// Selects a tab by 1-based tab number (`:tab <n>`).
+    pub fn select_number(&mut self, num: usize) -> bool {
+        num.checked_sub(1).is_some_and(|idx| self.select(idx))
+    }
+
+    /// Selects a tab via `Alt+1..9` (`9` always selects the last tab).
+    pub fn select_shortcut(&mut self, num: u8) -> bool {
+        if num == 0 {
+            return false;
+        }
+        let idx = if num == 9 {
+            self.tabs.len().saturating_sub(1)
+        } else {
+            usize::from(num - 1)
+        };
+        self.select(idx)
     }
 
     /// Selects the next tab, wrapping from the last tab to Explorer.
@@ -297,7 +487,9 @@ impl TabSet {
             title: "Help".to_owned(),
             kind: TabKind::Document(DocTabState {
                 path: PathBuf::from("Help"),
+                canonical_path: PathBuf::from("Help"),
                 scroll: 0,
+                search: String::new(),
                 toc_visible: false,
                 loading: false,
             }),

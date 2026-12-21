@@ -43,6 +43,13 @@ pub fn render(state: &AppState, frame: &mut Frame<'_>, area: Rect, theme: &Theme
                         format!("{num}: {}", tab.title)
                     }
                 }
+                TabKind::Output(out) => {
+                    if out.loading {
+                        format!("{num}: {} *", tab.title)
+                    } else {
+                        format!("{num}: {}", tab.title)
+                    }
+                }
             };
             let active = idx == state.tabs.active;
             let text = if active { format!("[{raw}]") } else { raw };

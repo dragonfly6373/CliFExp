@@ -93,6 +93,22 @@ fn build_segments(state: &AppState, theme: &Theme) -> Vec<String> {
             format!("Line {}", doc.scroll + 1),
             "Ctrl+Tab: Next Tab  :q Close Tab".to_owned(),
         ],
+        TabKind::Output(out) => {
+            let total = out.total_lines();
+            let line_seg = if total > 0 {
+                let line_no = (out.scroll + 1).min(total);
+                let pct = (line_no * 100) / total;
+                format!("Line {line_no}/{total} ({pct}%)")
+            } else {
+                "Line 1".to_owned()
+            };
+            vec![
+                format!("TAB {}/{}", state.tabs.active + 1, state.tabs.tabs.len()),
+                "Output".to_owned(),
+                line_seg,
+                "Ctrl+Tab: Next Tab  :q Close Tab".to_owned(),
+            ]
+        }
     }
 }
 

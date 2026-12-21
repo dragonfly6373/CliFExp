@@ -199,6 +199,23 @@ fn five_tabs_overflow_160x40() {
 }
 
 #[test]
+fn tabbar_loading_and_output_100x30() {
+    let mut state = base_state();
+    let _ = state
+        .tabs
+        .open_doc(PathBuf::from("/home/user/projects/clifexp/README.md"));
+    let _ = state.tabs.open_or_replace_output(
+        "ls -la",
+        vec!["drwxr-xr-x src".to_owned(), "-rw-r--r-- Cargo.toml".to_owned()],
+    );
+    let (buffer, cursor) = render_frame(&state, 100, 30);
+    let tab_row: String = (0..100).map(|x| buffer[(x, 0)].symbol()).collect();
+    assert!(tab_row.contains("2: README.md *"));
+    assert!(tab_row.contains("[3: Output]"));
+    insta::assert_snapshot!(format_snapshot(&buffer, cursor));
+}
+
+#[test]
 fn error_message_100x30() {
     let mut state = base_state();
     state.status.set_error("permission denied: /root/secret");

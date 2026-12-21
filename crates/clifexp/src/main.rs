@@ -87,7 +87,7 @@ fn run_ui(
         event_rx,
         state::update,
         |effect| match effect {
-            Effect::DecodeImage { .. } | Effect::Quit => {}
+            Effect::DecodeImage { .. } | Effect::RenderDoc { .. } | Effect::Quit => {}
             Effect::RunCommand(_) => {
                 pool.submit(effect);
             }
