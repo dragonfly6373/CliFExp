@@ -930,6 +930,8 @@ name = "clifexp-engine"
 version = "0.1.0"
 dependencies = [
  "clifexp-platform",
+ "proptest",
+ "unicode-width",
 ]
 
 [[package]]

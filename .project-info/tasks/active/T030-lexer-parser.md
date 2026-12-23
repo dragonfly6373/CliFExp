@@ -2,12 +2,12 @@
 
 ## Metadata
 - **Owner:** nguyen.dang@evolus.vn and Claude Code (Opus 5.5)
-- **Branch:** task/T030-lexer-parser
+- **Branch:** dev/init_app
 - **Parent Plan:** [.project-info/plans/v1.0-mvp.md] (Phase 3: Command Engine)
 - **Canonical KB Docs:** EvolusKB: none applicable (no Rust/TUI coverage, searched 2026-12-18). Upstream: —
 - **Local Specs & ADRs:** .project-info/specs/command-language.md; .project-info/adr/0005-in-process-command-engine.md, .project-info/adr/0013-testing-strategy.md
 - **Depends on:** T002, T004
-- **Status:** Backlog
+- **Status:** Active (activated 2026-12-23)
 
 ## Objective
 Implement the platform-aware lexer and recursive-descent parser for the grammar in command-language.md §2. It produces an AST with byte

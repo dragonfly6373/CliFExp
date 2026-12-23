@@ -37,6 +37,30 @@ word       = { unquoted | single_quoted | double_quoted | escape } ;
   Windows a lone `\` is a path separator, so `cd C:\Users\me` works unquoted.
 - `~` at the start of a word expands to the home directory (`~user` is not supported).
 
+### Lexer and parser details (T030, `clifexp_engine::syntax`)
+- Words are lists of parts: `Literal { text, quoted }`, `Var { name, quoted }` and `Tilde`. Quoted or escaped text is
+  `quoted: true`, so the expansion pass (T031) never globs it and never treats it as `~`.
+- Whitespace is space, tab, CR and LF. Operators are recognized with or without spaces around them: `&&`, `;`, `&`, and the
+  unsupported `|`, `||`, `<`, `<<`, `>`, `>>`.
+- `$NAME` needs `[A-Za-z_][A-Za-z0-9_]*`. A `$` that is not followed by a name is a literal `$` (`$1`, `$-`, `a$`).
+- `~` becomes a `Tilde` part only when it is unquoted at the start of a word and followed by the end of the word or `/`
+  (on Windows also `\`). `~user` and `~~` stay literal.
+- Inside `"…"`, a `\` that is not followed by `"`, `\` or `$` stays a literal backslash (`"C:\Users"` works on every platform).
+- A trailing `\` is the error `unterminated escape` on Unix and macOS, and a literal `\` on Windows.
+- `quote(word)` returns a form that lexes back to exactly that word on every platform. Words made only of letters, digits
+  and `_ - . / : , + = @ %` are left bare. Anything else is wrapped in `'…'`, with `'` written as `'\''`.
+- The AST is `Script { lists: Vec<AndOr>, separators: Vec<Span>, background: Option<Span> }` (spans instead of the
+  `background: bool` in adr/0005, so the gate error can point at the token). `Script::single_command()` is the v1.0
+  executor gate. It reports the earliest `;` or `&&` (a lone trailing `;` included) as `chaining is available in v1.5`,
+  otherwise a trailing `&` as `background jobs are available in v2.0`.
+- Error messages: `unterminated single quote`, `unterminated double quote` (span from the opening quote to the end of the
+  line), `unterminated escape`, `unsupported operator \`|\`: pipes are not supported`,
+  `unsupported operator \`>\`: redirections are not supported` (also `>>`, `<`, `<<`),
+  `unsupported operator \`||\`: only \`&&\` and \`;\` chain commands`, `expected a command before \`<op>\``,
+  `expected a command after \`&&\``, `expected end of line after \`&\``.
+- `ParseError::caret_line(input)` puts `^` under the span, measured in display columns (wide characters count 2, tabs are
+  kept as tabs). An empty span gets one caret. `render(input)` returns `parse error: <msg>`, the line and the caret line.
+
 ## 3. Expansion (in order)
 
 1. **Variables** (v1.0: `$HOME`, `$PWD`, and environment variables; v1.5 adds `$DIR`, `$SEL`, `$SEL1..n`).

@@ -4,6 +4,7 @@ description = "Internal crate of clifexp: in-process command language (lexer, pa
 keywords = ["clifexp", "shell", "parser", "commands"]
 categories = ["command-line-interface"]
 readme = "README.md"
+exclude = ["fuzz"]
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -12,6 +13,10 @@ repository.workspace = true
 
 [dependencies]
 clifexp-platform.workspace = true
+unicode-width.workspace = true
+
+[dev-dependencies]
+proptest.workspace = true
 
 [lints]
 workspace = true
