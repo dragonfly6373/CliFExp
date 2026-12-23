@@ -7,7 +7,7 @@
 - **Canonical KB Docs:** EvolusKB: none applicable (no Rust/TUI coverage, searched 2026-12-18). Upstream: docs.rs/globset, docs.rs/glob
 - **Local Specs & ADRs:** .project-info/specs/command-language.md, .project-info/specs/filesystem-platform.md; .project-info/adr/0005-in-process-command-engine.md
 - **Depends on:** T030, T020
-- **Status:** Active (activated 2026-12-23)
+- **Status:** Completed (user-approved 2026-12-23)
 
 ## Objective
 Implement expansion in this order: variables (env, `$HOME`, `$PWD`; array-valued variables supported structurally for v1.5 `$SEL`), tilde,
