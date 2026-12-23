@@ -1,8 +1,10 @@
 pub mod app;
 pub mod bridge;
 pub mod explorer;
+pub mod icon;
 pub mod input;
 pub mod places;
+pub mod scale;
 pub mod theme;
 pub mod timers;
 pub mod ui;

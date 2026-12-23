@@ -37,6 +37,17 @@ Dependency direction (strict, enforced by review):
 - **Desktop repaint bridge:** workers send on the sender of a `RepaintBridge` (`clifexp::bridge`). Its single forwarding thread moves each event to the app channel and then calls `egui::Context::request_repaint()`. When nothing is posted, nothing repaints.
 - **Desktop timers:** the desktop has no tick thread. `clifexp::timers::next_wake()` takes the earliest of message expiry, pending-chord expiry, preview debounce, and (only while jobs run) `last_tick + TICK_INTERVAL`. The app sends `AppEvent::Tick` when that deadline has passed, and schedules `request_repaint_after()` for the next one. An idle window uses 0 CPU ticks (measured in T043).
 - **Desktop window close:** a close request goes through `Action::Quit`. When it opens the confirm overlay (jobs running), the close is cancelled with `ViewportCommand::CancelClose`. `should_quit` sends `ViewportCommand::Close`, and `on_exit` shuts down the runtime.
+- **Desktop scale on X11:** winit only reads `Xft/DPI` and ignores the GTK window scale (XFCE/GNOME "Window Scaling 2x"), so the GUI
+  came out at half the size of GTK apps such as Thunar. Before eframe starts, `clifexp::scale::detect_x11_scale()` reads XSETTINGS
+  (`x11rb`, pure-Rust connection; already in the graph through winit) and computes the GTK scale
+  `window scale × (Gdk/UnscaledDPI or Xft/DPI) / 96 × GDK_DPI_SCALE`, where `GDK_SCALE` overrides `Gdk/WindowScalingFactor`. It is clamped to
+  0.5–4 and handed to winit as `WINIT_X11_SCALE_FACTOR` (the only `unsafe` in the binary: `set_var` in `main` before any thread starts).
+  Nothing is set when the window scale is 1 and `GDK_DPI_SCALE` is unset, under Wayland, or when the user already set `WINIT_X11_SCALE_FACTOR`.
+  egui's zoom (Ctrl +/−/0, "Zoom 100%") stays relative to that scale. Windows, macOS and Wayland get the scale from winit directly.
+- **App icon:** the source is `crates/clifexp/assets/icon/clifexp.svg` (dark tile, accent-blue folder, white `>` prompt, orange cursor).
+  `scripts/render-icons.sh` renders `png/clifexp-{16…512}.png` and `clifexp.ico`. `clifexp::icon::window_icon()` embeds the 256 px PNG as the
+  window icon (`_NET_WM_ICON` on X11, the taskbar icon on Windows). `assets/linux/clifexp.desktop` (`Icon=clifexp`, `StartupWMClass=clifexp`)
+  is for packaging (T063). Wayland shows the icon only through the installed desktop file and `app_id`.
 - **Companion TUI (`clifexp-tui`, `ratatui`/`crossterm`):** Uses the same `AppEvent` channel and `WorkerPool`, plus a detached `crossterm` input thread and 250 ms tick thread. The input thread converts each `crossterm::event::KeyEvent` to `KeyInput` (`clifexp_tui::input::key_input`) before sending `AppEvent::Key`.
 
 ```

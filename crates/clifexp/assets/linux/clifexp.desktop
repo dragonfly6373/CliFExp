@@ -1,0 +1,13 @@
+[Desktop Entry]
+Type=Application
+Name=CliFExp
+GenericName=File Explorer
+Comment=Fast file explorer with an integrated command bar, previews and document tabs
+Exec=clifexp %F
+Icon=clifexp
+Terminal=false
+Categories=System;FileTools;FileManager;Utility;
+MimeType=inode/directory;
+Keywords=files;explorer;folder;terminal;command;
+StartupWMClass=clifexp
+StartupNotify=true

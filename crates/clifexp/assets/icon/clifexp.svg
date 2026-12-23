@@ -1,0 +1,27 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="0 0 256 256">
+  <defs>
+    <linearGradient id="tile" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#343a44"/>
+      <stop offset="1" stop-color="#17191d"/>
+    </linearGradient>
+    <linearGradient id="back" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#2a6fc9"/>
+      <stop offset="1" stop-color="#1a4f99"/>
+    </linearGradient>
+    <linearGradient id="front" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#6aa8f0"/>
+      <stop offset="1" stop-color="#3584e4"/>
+    </linearGradient>
+    <linearGradient id="cursor" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#ffb85c"/>
+      <stop offset="1" stop-color="#f08a24"/>
+    </linearGradient>
+  </defs>
+  <rect x="12" y="12" width="232" height="232" rx="54" fill="url(#tile)"/>
+  <rect x="13" y="13" width="230" height="230" rx="53" fill="none" stroke="#ffffff" stroke-opacity="0.10" stroke-width="2"/>
+  <path d="M40 80 a16 16 0 0 1 16 -16 h44 a16 16 0 0 1 11.3 4.7 l15.4 15.3 h73.3 a16 16 0 0 1 16 16 v96 h-176 z" fill="url(#back)"/>
+  <rect x="32" y="104" width="192" height="116" rx="18" fill="url(#front)"/>
+  <rect x="48" y="104" width="160" height="4" rx="2" fill="#ffffff" fill-opacity="0.35"/>
+  <path d="M70 134 l32 26 l-32 26" fill="none" stroke="#ffffff" stroke-width="17" stroke-linecap="round" stroke-linejoin="round"/>
+  <rect x="118" y="178" width="58" height="17" rx="8.5" fill="url(#cursor)"/>
+</svg>

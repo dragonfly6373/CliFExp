@@ -51,6 +51,8 @@ time = { version = "0.3.55", default-features = false, features = ["std", "local
 toml = "0.8.23"
 unicode-segmentation = "1.14.0"
 unicode-width = "0.2.3"
+# Reads XSETTINGS (Gdk/WindowScalingFactor) for the desktop scale on X11. Already in the graph through winit.
+x11rb = { version = "0.13.2", default-features = false }
 
 # Test and bench tooling (adr/0013). Used as dev-dependencies, except `tempfile` (also behind
 # clifexp-platform's `test-support` feature).

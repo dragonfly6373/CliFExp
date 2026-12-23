@@ -23,6 +23,9 @@ egui.workspace = true
 egui_material_icons.workspace = true
 time.workspace = true
 
+[target.'cfg(all(unix, not(target_os = "macos")))'.dependencies]
+x11rb.workspace = true
+
 [lib]
 bench = false
 
