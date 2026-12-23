@@ -31,5 +31,7 @@ Run `Picker::from_query_stdio()` once after entering the alt screen and before t
 
 - 2026-12-23 23:29 · Touches set by the orchestrator from the code: crates/clifexp-tui/** (startup in main.rs/terminal.rs, image.rs, ui status), Cargo.toml and Cargo.lock (ratatui-image 12 per adr/0019); config image.protocol is already parsed in clifexp-platform
 
+## ## Design approved (2026-12-23)
+
 ## Session Notes & Progress Ledger
 _No sessions yet._
