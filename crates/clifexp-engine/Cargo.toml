@@ -12,11 +12,13 @@ license.workspace = true
 repository.workspace = true
 
 [dependencies]
+clap.workspace = true
 clifexp-platform.workspace = true
 globset.workspace = true
 unicode-width.workspace = true
 
 [dev-dependencies]
+clifexp-platform = { workspace = true, features = ["test-support"] }
 assert_fs.workspace = true
 proptest.workspace = true
 

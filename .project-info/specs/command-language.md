@@ -122,6 +122,27 @@ Shared conventions:
 - Exit status is modeled as `CommandOutcome { status: Ok | Err(code), stdout: Vec<String>, effects: Vec<UiEffect>, journal: Option<Transaction> }`.
 - Partial failure (some sources failed) still journals the successful ops and reports `n failed` with details in Output.
 
+### Execution details (T032, `clifexp_engine::{exec, builtins, journal}`)
+- `exec::execute(line, &ExecContext) -> CommandOutcome` runs parse → v1.0 gate (`single_command`) → expansion → dispatch with the
+  standard registry. `Registry::new(&'static [Builtin])` makes another table (tests). The command name is expanded first, so an unknown
+  command is reported before its operands are globbed. A leading `:` on the name is dropped (`:cp`, `: cp`); an empty line or a lone `:` is a no-op.
+- `ExecContext { fs: Arc<dyn VirtualFs>, cwd: VPath, home, platform, vars, selection, show_hidden, config: ExecConfig, cancel: Arc<AtomicBool> }`.
+  `ExecConfig` is the command view of the config (`delete_mode`, `trash_fallback`). `ctx.path(operand)` is step 4 of §3.
+- `CommandOutcome { command_line, status: Status::{Ok, Err(code)}, stdout, stderr, help, error_span, effects: Vec<UiEffect>, journal: Option<Transaction> }`.
+  `command_line` is the trimmed line; `error_span` is a byte span in the untrimmed line (parse, gate, expansion and unknown-command errors).
+  `help` is set for `--help` output, which routing always sends to the Output tab. `UiEffect` (v1.0 so far): `ChangeDir(path)`, `Reload`.
+- Exit codes: parse/gate error 2, expansion error 1, unknown command 127, usage error 2, I/O or other failure 1, cancelled 130.
+  A builtin that reports failures through `Output::fail` and still returns `Ok` ends with status 1; its recorded ops are still journaled.
+- Builtins implement `BuiltinArgs` (a clap derive struct plus `NAME`, `ALIASES`, `SUMMARY`, `MUTATES` and `run`) and are registered with
+  `Builtin::of::<T>()`. Every builtin gets only a long `--help` (`-h` stays free for `ls -h`/`du -h`) and no `--version`; clap colors are off.
+- Usage errors follow coreutils: `<cmd>: unrecognized option '--x'`, `<cmd>: invalid option -- 'x'`, `<cmd>: extra operand 'x'`,
+  `<cmd>: missing operand`, otherwise clap's first message line; all followed by `Try '<cmd> --help' for more information.`
+  (`--x=v` is reported as `'--x'`, which is what clap gives.)
+- Completion/help metadata: `Builtin::{usage, help, arg_spec}`. `ArgSpec` lists flags (short, long, value name, help) and operands; an
+  operand is `Path` for clap `ValueHint::{AnyPath, FilePath, ExecutablePath}`, `Dir` for `DirPath`, otherwise `Text`.
+- Journal: `Journal::record(tx)` assigns ids 1, 2, …; `render_log(utc_offset_secs)` gives `#<id> HH:MM:SS  <command line>` and one indented
+  line per op (`create  dir /p`, `copy    a -> b`, `move    a -> b`, `trash   /p`, `delete  /p (permanent)`), or `journal is empty`.
+
 ## 5. UI Commands & Context Matrix
 
 | Command | ExplorerNormal | ImageModal | DocumentTab |

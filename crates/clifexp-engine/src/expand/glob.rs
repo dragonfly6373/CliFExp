@@ -7,7 +7,7 @@ use clifexp_platform::vfs::VirtualFs;
 use globset::{GlobBuilder, GlobMatcher};
 
 use super::field::literal_component;
-use super::normalize;
+use super::normalize_operand as normalize;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct GlobError(pub String);

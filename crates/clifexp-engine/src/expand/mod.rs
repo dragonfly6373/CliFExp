@@ -99,7 +99,7 @@ impl Expander<'_> {
 
     #[must_use]
     pub fn path(&self, arg: &str) -> PathBuf {
-        normalize(arg, self.cwd, self.platform)
+        normalize_operand(arg, self.cwd, self.platform)
     }
 
     fn lookup(&self, name: &str) -> Option<VarValue> {
@@ -119,7 +119,8 @@ fn last(fields: &mut Vec<Field>) -> &mut Field {
     &mut fields[index]
 }
 
-fn normalize(text: &str, cwd: &Path, platform: Platform) -> PathBuf {
+#[must_use]
+pub fn normalize_operand(text: &str, cwd: &Path, platform: Platform) -> PathBuf {
     if text.starts_with('~') {
         normalize_user_path_for(&format!(".{}{text}", platform.separator()), cwd, cwd, platform)
     } else {
