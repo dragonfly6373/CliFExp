@@ -10,7 +10,8 @@
     "Grep",
     "Glob"
   ],
-  "approval": "plan",
+  "approval": "perTask",
+  "approvedMarker": "## Design approved (",
   "fields": {
     "Session Notes": "Session Notes & Progress Ledger"
   },
