@@ -1,5 +1,7 @@
 mod args;
 mod copy;
+mod dd;
+mod du;
 mod echo;
 mod fileops;
 mod find;
@@ -13,6 +15,8 @@ use std::fmt;
 use clap::ValueHint;
 
 pub use args::BuiltinArgs;
+pub use dd::Dd;
+pub use du::Du;
 pub use echo::Echo;
 pub use fileops::{Cp, Mkdir, Mv, Touch};
 pub use find::Find;
@@ -175,9 +179,11 @@ pub struct Registry {
     builtins: &'static [Builtin],
 }
 
-static STANDARD: [Builtin; 11] = [
+static STANDARD: [Builtin; 13] = [
     Builtin::of::<Cd>(),
     Builtin::of::<Cp>(),
+    Builtin::of::<Dd>(),
+    Builtin::of::<Du>(),
     Builtin::of::<Echo>(),
     Builtin::of::<Find>(),
     Builtin::of::<Grep>(),

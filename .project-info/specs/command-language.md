@@ -298,6 +298,27 @@ The Output tab is a normal document tab: it is scrollable, `/` search works, and
   No selected line and no other error → status 1 with `grep: no match`; an invalid pattern is a usage error (status 2).
 - New dependencies: `grep-matcher` 0.1.10, `grep-regex` 0.1.15, `grep-searcher` 0.1.18, `ignore` 0.4.35 (all pure Rust, MIT/Unlicense).
 
+### Disk builtins (T038, `clifexp_engine::builtins::{du, dd}`)
+- `du [-s] [-h] [-a] [-d N] [PATH...]` (no PATH = `.`; `-s` = `-d 0` and conflicts with `-d`). A rayon `par_iter` scan through
+  `VirtualFs` builds an ordered tree (cancel checked per entry); a sequential pass then sums it, so the output and the hard-link
+  attribution are deterministic. Sizes are apparent sizes of non-directory entries (a directory's own entry size, 4096 on ext4 and 0
+  elsewhere, is not counted, so totals agree across platforms); links are not followed and count their own length. Hard links are
+  counted once across all operands, and a repeated link is not printed with `-a`; `VMetadata.hard_link: Option<FileId { dev, ino }>`
+  is set by `LocalFs` on Unix when nlink > 1 (None elsewhere). Rows are post-order (children before the directory), `-d N` limits
+  printed depth (operand = 0), file operands are always printed. Format: `<size>  <path>` with sizes right-aligned (spaces, not GNU's
+  tab, so both frontends align); sizes are KiB rounded up, or `format_size` with `-h`. Paths follow the find rule (`./sub`, `src/x`).
+  Each row carries an `OutputLink` to its path. Unreadable directories are reported and still summed as far as possible.
+- `dd if= of= [bs=] [count=] [skip=] [seek=] [status=none|progress]`: operands are parsed by hand from clap's raw `OPERAND...`
+  (so `--help` still works). Both files are required (no stdin/stdout) and must be regular files; existing non-files, device
+  paths (`/dev/...` via metadata, `\\.\...` by prefix) and directories are refused with `dd: <p>: not a regular file`. Numbers take
+  `c w b k K KiB M MiB G GiB kB KB MB GB`; `bs` must be 1..=1G. Unknown keys: `dd: unrecognized operand '<x>'` (usage).
+  The output is built in `.<name>.clifexp-part` (first `seek×bs` bytes of the old output, zero-padded, then the copied blocks) and
+  renamed over the target, which reproduces GNU truncation after the data; the old file's permissions are kept. Cancellation is checked
+  per block and removes the part file, leaving the old output untouched. A new output journals `Create { File }`; overwriting emits
+  `UiEffect::Reload`. Summary (unless `status=none`; `progress` gives the summary only until v2.0 job progress exists):
+  `<n> bytes (<human>) copied, <full>+<partial> records in, <full>+<partial> records out`.
+- New dependency: `rayon` 1.12.
+
 ### Execution plumbing (T033, `clifexp_core::{command, state::command_flow}`)
 - Enter in command mode first tries the in-process UI commands (`q`, `quit`, `close`, `tab`, `tabclose`, `reload`; T040 adds the rest; a
   leading `:` is ignored). Anything else becomes `Effect::RunCommand(CommandRequest { req, line, cwd, home, show_hidden, config })` with the

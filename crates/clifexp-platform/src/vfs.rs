@@ -84,6 +84,27 @@ pub struct VMetadata {
     pub perms: Option<Perms>,
     pub is_hidden: bool,
     pub link_target: Option<PathBuf>,
+    pub hard_link: Option<FileId>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct FileId {
+    pub dev: u64,
+    pub ino: u64,
+}
+
+#[cfg(unix)]
+fn hard_link_id(meta: &fs::Metadata) -> Option<FileId> {
+    use std::os::unix::fs::MetadataExt as _;
+    (!meta.is_dir() && meta.nlink() > 1).then(|| FileId {
+        dev: meta.dev(),
+        ino: meta.ino(),
+    })
+}
+
+#[cfg(not(unix))]
+const fn hard_link_id(_meta: &fs::Metadata) -> Option<FileId> {
+    None
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -200,6 +221,7 @@ impl LocalFs {
             perms: entry.perms,
             is_hidden: entry.is_hidden,
             link_target: entry.link_target,
+            hard_link: None,
         }
     }
 }
@@ -255,6 +277,7 @@ impl VirtualFs for LocalFs {
             perms: entry.perms,
             is_hidden: entry.is_hidden,
             link_target: None,
+            hard_link: hard_link_id(&meta),
         })
     }
 
@@ -264,11 +287,9 @@ impl VirtualFs for LocalFs {
             || p.to_string_lossy().into_owned(),
             |n| n.to_string_lossy().into_owned(),
         );
-        Ok(Self::entry_to_vmeta(Entry::from_metadata(
-            p.to_path_buf(),
-            name,
-            &meta,
-        )))
+        let mut vmeta = Self::entry_to_vmeta(Entry::from_metadata(p.to_path_buf(), name, &meta));
+        vmeta.hard_link = hard_link_id(&meta);
+        Ok(vmeta)
     }
 
     fn open_read(&self, p: &Path) -> io::Result<Box<dyn ReadSeek + Send>> {
@@ -479,6 +500,7 @@ impl MemFs {
                 perms: None,
                 is_hidden,
                 link_target: None,
+                hard_link: None,
             },
             MemNode::File { data, mtime } => VMetadata {
                 kind: EntryKind::File,
@@ -487,6 +509,7 @@ impl MemFs {
                 perms: None,
                 is_hidden,
                 link_target: None,
+                hard_link: None,
             },
         }
     }
