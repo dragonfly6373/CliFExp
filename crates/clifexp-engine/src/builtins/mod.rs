@@ -1,5 +1,7 @@
 mod args;
+mod copy;
 mod echo;
+mod fileops;
 mod fsutil;
 mod nav;
 
@@ -9,6 +11,7 @@ use clap::ValueHint;
 
 pub use args::BuiltinArgs;
 pub use echo::Echo;
+pub use fileops::{Cp, Mkdir, Mv, Touch};
 pub use nav::{Cd, Ls, Pwd};
 
 use crate::exec::{CmdError, ExecContext, Output};
@@ -164,11 +167,15 @@ pub struct Registry {
     builtins: &'static [Builtin],
 }
 
-static STANDARD: [Builtin; 4] = [
+static STANDARD: [Builtin; 8] = [
     Builtin::of::<Cd>(),
+    Builtin::of::<Cp>(),
     Builtin::of::<Echo>(),
     Builtin::of::<Ls>(),
+    Builtin::of::<Mkdir>(),
+    Builtin::of::<Mv>(),
     Builtin::of::<Pwd>(),
+    Builtin::of::<Touch>(),
 ];
 
 impl Registry {

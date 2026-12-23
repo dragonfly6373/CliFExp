@@ -218,6 +218,27 @@ The Output tab is a normal document tab: it is scrollable, `/` search works, and
   for links. `-R` descends at most 3 levels below each operand and does not follow symlinked directories. Missing or unreadable
   operands are reported (`ls: <op>: <reason>`) and the rest is still listed (status 1). `-1` is accepted (output is always one per line).
 
+### File builtins (T035, `clifexp_engine::builtins::{fileops, copy}`)
+- `cp`/`mv` take `SOURCE... DEST`. One operand: `missing destination file operand after '<x>'` (usage). Several sources need an existing
+  directory DEST (`target '<dest>' is not a directory`). A source goes to `DEST/<name>` when DEST is a directory.
+- Conflicts: `-n` never overwrites, `-f` overwrites without asking (unless `-i` is also given), the default and `-i` ask
+  `overwrite '<path>'?` with yes/no/all/cancel (`PromptRequest::with_all`); All overwrites the rest silently, Cancel stops the command
+  (status 130). With no interactive prompter (`NoPrompter`) the answer is No, so nothing is overwritten.
+- Copies go through 1 MiB chunks into `.<name>.clifexp-part` next to the destination, then a rename; cancellation is checked per chunk,
+  and a cancelled or failed copy removes the part file. `cp` follows links for operands without `-r`; with `-r`/`-R` links are copied as
+  links (`VirtualFs::symlink`). `-p` keeps the mtime and permissions (`VirtualFs::set_permissions`). Errors inside a tree are reported and
+  the rest continues. One `FsOp::Copy { from, to }` is journaled per source that created something. `-v` prints `'src' -> 'dst'`.
+- `cp` refuses a directory without `-r` (`-r not specified; omitting directory '<x>'`), a directory into itself, and the same file.
+- `mv` renames. On `CrossesDevices` it copies the tree (links as links, attributes kept) and verifies the copied byte count against the
+  source size; it deletes the source only after a verified copy, otherwise it removes the partial copy and keeps the source. A rename
+  where source and destination are the same file (case-only rename on case-insensitive file systems) goes through a temporary name.
+  It refuses moving a directory into itself and overwriting a directory with a non-directory. Journals `FsOp::Move`; `-v` prints `renamed '…' -> '…'`.
+- `mkdir` journals `FsOp::Create { kind: Dir }` for every directory it creates; `-p` creates the missing ancestors and accepts existing
+  directories. `touch` creates empty files (`create_new`, journaled `Create { kind: File }`) or sets atime/mtime to now on existing files
+  and directories (not journaled, `UiEffect::Reload`); `-c` skips missing files. `LocalFs` hides dot names on Windows when it creates them.
+- `VirtualFs` gained default methods `symlink` and `set_permissions` (Unsupported unless a backend implements them; `LocalFs` does), and
+  `LocalFs::set_times` now works on directories and read-only files.
+
 ### Execution plumbing (T033, `clifexp_core::{command, state::command_flow}`)
 - Enter in command mode first tries the in-process UI commands (`q`, `quit`, `close`, `tab`, `tabclose`, `reload`; T040 adds the rest; a
   leading `:` is ignored). Anything else becomes `Effect::RunCommand(CommandRequest { req, line, cwd, home, show_hidden, config })` with the

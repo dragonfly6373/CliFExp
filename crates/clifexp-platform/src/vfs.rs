@@ -131,6 +131,22 @@ pub trait VirtualFs: Send + Sync {
     fn create_dir(&self, p: &Path) -> io::Result<()>;
     fn set_times(&self, p: &Path, atime: Option<SystemTime>, mtime: Option<SystemTime>) -> io::Result<()>;
     fn canonicalize(&self, p: &Path) -> io::Result<PathBuf>;
+
+    fn symlink(&self, target: &Path, link: &Path) -> io::Result<()> {
+        let _ = (target, link);
+        Err(io::Error::new(
+            io::ErrorKind::Unsupported,
+            "symbolic links are not supported",
+        ))
+    }
+
+    fn set_permissions(&self, p: &Path, perms: &Perms) -> io::Result<()> {
+        let _ = (p, perms);
+        Err(io::Error::new(
+            io::ErrorKind::Unsupported,
+            "permissions are not supported",
+        ))
+    }
 }
 
 #[derive(Default)]
@@ -316,7 +332,7 @@ impl VirtualFs for LocalFs {
     }
 
     fn set_times(&self, p: &Path, atime: Option<SystemTime>, mtime: Option<SystemTime>) -> io::Result<()> {
-        let file = OpenOptions::new().write(true).open(p)?;
+        let file = open_for_times(p)?;
         let mut times = FileTimes::new();
         if let Some(a) = atime {
             times = times.set_accessed(a);
@@ -330,6 +346,65 @@ impl VirtualFs for LocalFs {
     fn canonicalize(&self, p: &Path) -> io::Result<PathBuf> {
         fs::canonicalize(p)
     }
+
+    fn symlink(&self, target: &Path, link: &Path) -> io::Result<()> {
+        #[cfg(unix)]
+        {
+            std::os::unix::fs::symlink(target, link)
+        }
+        #[cfg(windows)]
+        {
+            let resolved = link
+                .parent()
+                .map_or_else(|| target.to_path_buf(), |parent| parent.join(target));
+            if resolved.is_dir() {
+                std::os::windows::fs::symlink_dir(target, link)
+            } else {
+                std::os::windows::fs::symlink_file(target, link)
+            }
+        }
+        #[cfg(not(any(unix, windows)))]
+        {
+            let _ = (target, link);
+            Err(io::Error::new(
+                io::ErrorKind::Unsupported,
+                "symbolic links are not supported",
+            ))
+        }
+    }
+
+    fn set_permissions(&self, p: &Path, perms: &Perms) -> io::Result<()> {
+        match perms {
+            #[cfg(unix)]
+            Perms::Unix(mode) => {
+                use std::os::unix::fs::PermissionsExt as _;
+                fs::set_permissions(p, fs::Permissions::from_mode(mode & 0o7777))
+            }
+            Perms::Windows { readonly, .. } => {
+                let mut current = fs::metadata(p)?.permissions();
+                current.set_readonly(*readonly);
+                fs::set_permissions(p, current)
+            }
+            #[cfg(not(unix))]
+            Perms::Unix(_) => Ok(()),
+        }
+    }
+}
+
+#[cfg(windows)]
+fn open_for_times(p: &Path) -> io::Result<File> {
+    use std::os::windows::fs::OpenOptionsExt as _;
+    const FILE_WRITE_ATTRIBUTES: u32 = 0x0100;
+    const FILE_FLAG_BACKUP_SEMANTICS: u32 = 0x0200_0000;
+    OpenOptions::new()
+        .access_mode(FILE_WRITE_ATTRIBUTES)
+        .custom_flags(FILE_FLAG_BACKUP_SEMANTICS)
+        .open(p)
+}
+
+#[cfg(not(windows))]
+fn open_for_times(p: &Path) -> io::Result<File> {
+    File::open(p)
 }
 
 #[derive(Debug, Clone)]
