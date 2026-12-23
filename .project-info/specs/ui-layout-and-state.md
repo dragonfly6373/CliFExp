@@ -75,6 +75,23 @@ drop columns in this order: perms, mtime, size.
   - Preview loads are debounced by 80 ms on cursor movement.
 - Rendering is virtualized: only visible rows are formatted (NFR-2).
 
+### Desktop Explorer as built (T044, `crates/clifexp/src/ui/explorer.rs`, `explorer.rs`)
+- **Columns:** `Name` | `Size` (96 px) | `Type` (150 px) | `Modified` (150 px). Name takes the remaining width. Narrow lists drop Type, then Modified, then Size. The TUI's perms column is not shown; permissions appear in the preview pane.
+  - `Name`: a Material file-type icon in the type colour (folder blue, image green, PDF red, HTML orange, code purple, data teal, archive brown, text and other grey), then the name. Live-filter matches are drawn in the accent colour and underlined. A symlink adds ` -> target` in weak text. Broken links and unreadable entries are red. The Git badge is a 16 px rounded pill after the name: `S` green, `M` amber, `U` dim red, `!` red.
+  - `Size`: `N items` for folders (background child count, `—` until it arrives), the human size for files, `—` otherwise.
+  - `Type`: derived from the extension through `classify_by_extension`, for example `Folder`, `PNG image`, `Markdown`, `Rust source`, `TOML document`, `Plain text` or `<EXT> file`. Labels are cached per extension.
+  - `Modified`: in the local timezone, `Today, HH:MM`, `Yesterday, HH:MM`, otherwise `18 Dec 2026`. Hovering a row shows the full timestamp, or the link target or error.
+- **Header:** clicking a column sorts by it (Name→`name`, Size→`size`, Type→`ext`, Modified→`mtime`). Clicking the sorted column again flips the direction. A Material up/down arrow marks the sorted column.
+- **Mouse:** a click selects the row (debounced preview). A double-click opens it. The wheel scrolls without moving the cursor. Mouse back/forward buttons (X1/X2) step through directory history. Rows are striped and highlight on hover.
+- **Grid view:** a virtualized tile grid with the same click, double-click and Git badge behaviour. The cursor is still a flat index.
+- **Preview pane:** a resizable right panel inside the central area, 38% of its width by default and between 220 px and 70% of it. It shows when `preview.enabled` is set and the central panel is at least `preview.min_width` columns (8 px each; 100 columns = 800 px). The header toolbar's split-view toggle and the menu's "Preview pane" switch it for the session.
+  - Header: icon, name, type and size.
+  - Directory: item count and child list.
+  - Text: the first lines in monospace with line numbers (no syntax highlighting yet), or `Empty file`.
+  - Image and other files: a large type icon and a metadata grid (format, dimensions, size, modified, permissions, link target).
+  - Error: the message in red.
+  - Until the preview for the selected entry arrives, a spinner is shown.
+
 ## 4. Tabs
 
 - `TabSet { tabs: Vec<Tab>, active: usize }`. `tabs[0]` is the Explorer and cannot be closed.

@@ -1,5 +1,6 @@
 pub mod app;
 pub mod bridge;
+pub mod explorer;
 pub mod input;
 pub mod places;
 pub mod theme;

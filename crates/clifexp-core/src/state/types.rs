@@ -1,12 +1,12 @@
 use std::cell::RefCell;
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use clifexp_platform::config::{Config as FileConfig, LoadOutcome, SortBy};
 use clifexp_platform::git::{GitBadge, GitRepoStatus};
-use clifexp_platform::listing::ListOptions;
+use clifexp_platform::listing::{ListOptions, is_dir_like};
 use clifexp_platform::meta::Entry;
 use clifexp_platform::path::normalize_user_path;
 use clifexp_platform::vfs::VPath;
@@ -676,6 +676,12 @@ pub struct ExplorerState {
     pub git_req: ReqSlot,
     /// Request tracker for async file classification on open.
     pub open_req: ReqSlot,
+    /// Whether directory loads also count the children of each sub-directory (desktop Size column).
+    pub child_counts_enabled: bool,
+    /// Child counts of the current directory's sub-directories, keyed by entry name.
+    pub child_counts: BTreeMap<String, usize>,
+    /// Request tracker for child-count loads.
+    pub child_req: ReqSlot,
     /// Back/forward directory history.
     pub history: NavHistory,
     /// Right-hand preview pane state.
@@ -708,6 +714,9 @@ impl Clone for ExplorerState {
             git_gen: self.git_gen,
             git_req: self.git_req,
             open_req: self.open_req,
+            child_counts_enabled: self.child_counts_enabled,
+            child_counts: self.child_counts.clone(),
+            child_req: self.child_req,
             history: self.history.clone(),
             preview: self.preview.clone(),
             row_cache: RefCell::new(None),
@@ -737,6 +746,9 @@ impl PartialEq for ExplorerState {
             && self.git_gen == other.git_gen
             && self.git_req == other.git_req
             && self.open_req == other.open_req
+            && self.child_counts_enabled == other.child_counts_enabled
+            && self.child_counts == other.child_counts
+            && self.child_req == other.child_req
             && self.history == other.history
             && self.preview == other.preview
     }
@@ -768,6 +780,9 @@ impl ExplorerState {
             git_gen: 0,
             git_req: ReqSlot::new(),
             open_req: ReqSlot::new(),
+            child_counts_enabled: false,
+            child_counts: BTreeMap::new(),
+            child_req: ReqSlot::new(),
             history: NavHistory::new(),
             preview: PreviewState {
                 path: None,
@@ -994,6 +1009,31 @@ impl ExplorerState {
             path,
             opts: self.list_options(),
         }
+    }
+
+    /// Issues an `Effect::CountChildren` request for the sub-directories of the current listing.
+    ///
+    /// Returns `None` when child counts are disabled or the listing has no directories.
+    pub fn request_child_counts(&mut self) -> Option<Effect> {
+        if !self.child_counts_enabled {
+            return None;
+        }
+        let dirs: Vec<String> = self
+            .entries
+            .iter()
+            .filter(|e| is_dir_like(e.kind))
+            .map(|e| e.name.clone())
+            .collect();
+        if dirs.is_empty() {
+            return None;
+        }
+        let req = self.child_req.next();
+        Some(Effect::CountChildren {
+            req,
+            path: self.cwd.clone(),
+            dirs,
+            show_hidden: self.show_hidden,
+        })
     }
 
     /// Issues a new `Effect::LoadGitStatus` request for `path`.

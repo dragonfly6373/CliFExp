@@ -1,0 +1,155 @@
+use clifexp_core::preview::PreviewContent;
+use clifexp_core::state::{AppState, MessageLevel};
+use egui::{Align, Grid, Layout, RichText, ScrollArea, Spinner, Ui};
+
+use super::UiState;
+use super::header::icon;
+use crate::explorer::{self, FileIcon};
+use crate::theme;
+
+const LARGE_ICON: f32 = 64.0;
+
+pub fn show(ui: &mut Ui, state: &AppState, ui_state: &mut UiState) {
+    let explorer = &state.explorer;
+    let Some(entry) = explorer.selected_entry() else {
+        empty(ui, "Nothing selected");
+        return;
+    };
+    let kind = ui_state.kinds.of_entry(entry);
+    let weak = ui.visuals().weak_text_color();
+    ui.add_space(8.0);
+    ui.horizontal(|ui| {
+        ui.label(
+            icon(theme::file_glyph(kind.icon))
+                .size(28.0)
+                .color(theme::file_color(kind.icon, weak)),
+        );
+        ui.vertical(|ui| {
+            ui.add(egui::Label::new(RichText::new(&entry.name).strong().size(15.0)).truncate());
+            ui.label(
+                RichText::new(format!(
+                    "{} · {}",
+                    kind.label,
+                    explorer::size_cell(entry, &explorer.child_counts)
+                ))
+                .weak(),
+            );
+        });
+    });
+    ui.separator();
+
+    let preview = &explorer.preview;
+    let current = preview.path.as_ref().is_some_and(|p| p.path == entry.path);
+    match preview.content.as_ref().filter(|_| current) {
+        Some(content) => body(ui, content, ui_state, kind.icon),
+        None => {
+            ui.add_space(16.0);
+            ui.vertical_centered(|ui| {
+                ui.add(Spinner::new());
+                ui.label(RichText::new("Loading preview").weak());
+            });
+        }
+    }
+}
+
+fn body(ui: &mut Ui, content: &PreviewContent, ui_state: &mut UiState, file_icon: FileIcon) {
+    let weak = ui.visuals().weak_text_color();
+    match content {
+        PreviewContent::Directory {
+            entries,
+            total,
+            truncated,
+        } => {
+            ui.label(RichText::new(explorer::items_label(*total)).weak());
+            ScrollArea::vertical()
+                .id_salt("preview-dir")
+                .auto_shrink([false, false])
+                .show(ui, |ui| {
+                    for child in entries {
+                        let kind = ui_state.kinds.of(&child.name, child.kind);
+                        ui.horizontal(|ui| {
+                            ui.label(
+                                icon(theme::file_glyph(kind.icon))
+                                    .size(theme::ICON_SIZE)
+                                    .color(theme::file_color(kind.icon, weak)),
+                            );
+                            let text = RichText::new(&child.name);
+                            ui.add(
+                                egui::Label::new(if child.is_hidden { text.weak() } else { text }).truncate(),
+                            );
+                        });
+                    }
+                    if *truncated {
+                        let more = total.saturating_sub(entries.len());
+                        ui.label(RichText::new(format!("… and {more} more")).weak());
+                    }
+                });
+        }
+        PreviewContent::Text { lines, .. } if lines.is_empty() => {
+            ui.add_space(12.0);
+            ui.label(RichText::new("Empty file").weak());
+        }
+        PreviewContent::Text { lines, truncated } => {
+            let gutter = lines.len().to_string().len();
+            ScrollArea::both()
+                .id_salt("preview-text")
+                .auto_shrink([false, false])
+                .show(ui, |ui| {
+                    ui.spacing_mut().item_spacing.y = 0.0;
+                    ui.spacing_mut().interact_size.y = 0.0;
+                    for (idx, line) in lines.iter().enumerate() {
+                        ui.horizontal(|ui| {
+                            ui.label(
+                                RichText::new(format!("{:>gutter$}", idx + 1))
+                                    .monospace()
+                                    .color(weak),
+                            );
+                            ui.add_space(6.0);
+                            ui.label(RichText::new(line).monospace());
+                        });
+                    }
+                    if *truncated {
+                        ui.add_space(6.0);
+                        ui.label(RichText::new("Preview truncated").weak().italics());
+                    }
+                });
+        }
+        PreviewContent::Image { .. } | PreviewContent::Metadata(_) => {
+            ui.add_space(12.0);
+            ui.vertical_centered(|ui| {
+                ui.label(
+                    icon(theme::file_glyph(file_icon))
+                        .size(LARGE_ICON)
+                        .color(theme::file_color(file_icon, weak)),
+                );
+            });
+            ui.add_space(12.0);
+            Grid::new("preview-meta")
+                .num_columns(2)
+                .spacing([12.0, 6.0])
+                .show(ui, |ui| {
+                    for (label, value) in explorer::meta_rows(content, ui_state.utc_offset) {
+                        ui.label(RichText::new(label).weak());
+                        let value = if label == "Permissions" {
+                            RichText::new(value).monospace()
+                        } else {
+                            RichText::new(value)
+                        };
+                        ui.add(egui::Label::new(value).wrap());
+                        ui.end_row();
+                    }
+                });
+        }
+        PreviewContent::Error(message) => {
+            ui.add_space(12.0);
+            ui.label(RichText::new(message).color(theme::message_color(MessageLevel::Error)));
+        }
+    }
+}
+
+fn empty(ui: &mut Ui, text: &str) {
+    ui.with_layout(Layout::top_down(Align::Center), |ui| {
+        ui.add_space(ui.available_height() / 3.0);
+        ui.label(RichText::new(text).weak());
+    });
+}

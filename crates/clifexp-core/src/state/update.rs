@@ -1,6 +1,7 @@
 use std::path::Path;
 
 use crate::input::{KeyCode, KeyInput, KeyKind, KeyModifiers};
+use clifexp_platform::config::SortBy;
 use clifexp_platform::listing::is_dir_like;
 use clifexp_platform::meta::{Entry, EntryKind, format_size};
 use clifexp_platform::path::normalize_user_path;
@@ -101,7 +102,11 @@ pub fn update(state: &mut AppState, event: AppEvent) -> Vec<Effect> {
                     } else {
                         state.explorer.cursor = 0;
                     }
+                    if !same_dir {
+                        state.explorer.child_counts.clear();
+                    }
                     effects.push(state.explorer.request_git_load(path, force_git));
+                    effects.extend(state.explorer.request_child_counts());
                 }
                 Err(err) => {
                     state.explorer.pending_select = None;
@@ -213,6 +218,50 @@ pub fn update(state: &mut AppState, event: AppEvent) -> Vec<Effect> {
         AppEvent::CloseTab { id } => {
             if state.tabs.close_by_id(id) {
                 schedule_preview(state, false);
+                state.dirty = true;
+            }
+            Vec::new()
+        }
+        AppEvent::ChildCountsLoaded { req, path, counts } => {
+            let child_req = state.explorer.child_req;
+            let applied = child_req.accept(req, counts, |counts| {
+                if state.explorer.cwd == path {
+                    state.explorer.child_counts = counts;
+                }
+            });
+            if applied {
+                state.dirty = true;
+            }
+            Vec::new()
+        }
+        AppEvent::SelectRow(row) => {
+            if select_row(state, row) {
+                schedule_preview(state, false);
+            }
+            Vec::new()
+        }
+        AppEvent::OpenRow(row) => {
+            if !state.tabs.is_explorer_active() || row >= state.explorer.visible_len() {
+                return Vec::new();
+            }
+            let _ = select_row(state, row);
+            dispatch_action(state, Action::OpenSelected)
+        }
+        AppEvent::SetSort { sort, reverse } => {
+            if state.explorer.sort == sort && state.explorer.sort_reverse == reverse {
+                return Vec::new();
+            }
+            state.explorer.sort = sort;
+            state.explorer.sort_reverse = reverse;
+            let selected = state.explorer.selected_name().map(ToOwned::to_owned);
+            let path = state.explorer.cwd.clone();
+            state.dirty = true;
+            vec![state.explorer.request_load(path, selected)]
+        }
+        AppEvent::SetPreviewEnabled(enabled) => {
+            if state.config.file.preview.enabled != enabled {
+                state.config.file.preview.enabled = enabled;
+                schedule_preview(state, true);
                 state.dirty = true;
             }
             Vec::new()
@@ -1049,6 +1098,25 @@ fn cycle_image(state: &mut AppState, forward: bool) -> Vec<Effect> {
     };
     state.dirty = true;
     vec![Effect::DecodeImage { req, path }]
+}
+
+fn select_row(state: &mut AppState, row: usize) -> bool {
+    if !state.tabs.is_explorer_active() || row >= state.explorer.visible_len() {
+        return false;
+    }
+    if let Focus::Cli(_) = state.focus {
+        state.focus = Focus::Viewport;
+        state.cli.clear();
+        state.dirty = true;
+    }
+    if state.explorer.cursor == row {
+        return false;
+    }
+    state.explorer.cursor = row;
+    let rows = ExplorerState::visible_rows(state.viewport_size);
+    state.explorer.ensure_cursor_visible(rows);
+    state.dirty = true;
+    true
 }
 
 fn focus_explorer(state: &mut AppState) {
@@ -3111,6 +3179,175 @@ mod tests {
         assert!(!state.needs_short_tick());
         clock.advance(Duration::from_millis(100));
         assert!(update(&mut state, AppEvent::Tick).is_empty());
+    }
+
+    #[test]
+    fn select_row_moves_cursor_releases_cli_and_schedules_preview() {
+        let clock = Arc::new(FakeClock::new(Instant::now()));
+        let mut state = AppState::with_clock(PathBuf::from("/tmp"), clock.clone());
+        state.viewport_size = (160, 40);
+        state.explorer.entries = vec![dummy_entry("a.txt"), dummy_entry("b.txt"), dummy_entry("c.txt")];
+
+        assert!(update(&mut state, AppEvent::SelectRow(2)).is_empty());
+        assert_eq!(state.explorer.cursor, 2);
+        assert!(state.needs_short_tick());
+        clock.advance(PREVIEW_DEBOUNCE);
+        assert!(matches!(
+            update(&mut state, AppEvent::Tick).as_slice(),
+            [Effect::LoadPreview { path, .. }] if path.path == Path::new("/tmp/c.txt")
+        ));
+
+        let _ = update(&mut state, AppEvent::SelectRow(9));
+        assert_eq!(state.explorer.cursor, 2);
+
+        let _ = update(&mut state, key(KeyCode::Char('/')));
+        type_text(&mut state, "a");
+        assert_eq!(state.explorer.visible_len(), 1);
+        let _ = update(&mut state, AppEvent::SelectRow(0));
+        assert_eq!(state.focus, Focus::Viewport);
+        assert_eq!(state.explorer.filter, "a");
+        assert_eq!(state.explorer.selected_name(), Some("a.txt"));
+
+        let _ = state.tabs.open_doc(PathBuf::from("/tmp/a.md"));
+        state.explorer.clear_filter();
+        let _ = update(&mut state, AppEvent::SelectRow(1));
+        assert_eq!(state.explorer.selected_name(), Some("a.txt"));
+    }
+
+    #[test]
+    fn open_row_selects_then_opens_directory_or_ignores_out_of_range() {
+        let mut state = new_state();
+        state.explorer.entries = vec![dummy_dir_entry("src", "/tmp/src"), dummy_entry("a.txt")];
+        assert!(update(&mut state, AppEvent::OpenRow(5)).is_empty());
+        let effects = update(&mut state, AppEvent::OpenRow(0));
+        let (_, path) = load_req(&effects);
+        assert_eq!(path, PathBuf::from("/tmp/src"));
+        assert_eq!(state.explorer.cursor, 0);
+    }
+
+    #[test]
+    fn set_sort_reloads_with_new_options_and_keeps_selection() {
+        let mut state = new_state();
+        state.explorer.entries = vec![dummy_entry("a.txt"), dummy_entry("b.txt")];
+        state.explorer.cursor = 1;
+        assert!(
+            update(
+                &mut state,
+                AppEvent::SetSort {
+                    sort: SortBy::Name,
+                    reverse: false
+                }
+            )
+            .is_empty()
+        );
+        let effects = update(
+            &mut state,
+            AppEvent::SetSort {
+                sort: SortBy::Size,
+                reverse: true,
+            },
+        );
+        match effects.as_slice() {
+            [Effect::LoadDir { opts, .. }] => {
+                assert_eq!(opts.sort, SortBy::Size);
+                assert!(opts.sort_reverse);
+            }
+            other => panic!("expected LoadDir, got {other:?}"),
+        }
+        assert_eq!(state.explorer.pending_select.as_deref(), Some("b.txt"));
+        assert_eq!(state.explorer.sort, SortBy::Size);
+    }
+
+    #[test]
+    fn set_preview_enabled_toggles_scheduling() {
+        let clock = Arc::new(FakeClock::new(Instant::now()));
+        let mut state = AppState::with_clock(PathBuf::from("/tmp"), clock.clone());
+        state.viewport_size = (160, 40);
+        state.explorer.entries = vec![dummy_entry("a.txt")];
+        let _ = update(&mut state, AppEvent::SetPreviewEnabled(false));
+        assert!(!state.config.file.preview.enabled);
+        assert!(!state.needs_short_tick());
+        let _ = update(&mut state, AppEvent::SetPreviewEnabled(true));
+        assert!(state.is_preview_visible());
+        assert!(state.needs_short_tick());
+    }
+
+    #[test]
+    fn child_counts_requested_after_load_only_when_enabled_and_stale_dropped() {
+        let mut state = new_state();
+        let effects = update(&mut state, AppEvent::Navigate(PathBuf::from("/srv")));
+        let (req, _) = load_req(&effects);
+        let entries = vec![
+            dummy_dir_entry("a", "/srv/a"),
+            dummy_entry("f.txt"),
+            dummy_dir_entry("b", "/srv/b"),
+        ];
+        let effects = update(
+            &mut state,
+            AppEvent::DirLoaded {
+                req,
+                path: VPath::local("/srv"),
+                result: Ok(entries.clone()),
+            },
+        );
+        assert!(matches!(effects.as_slice(), [Effect::LoadGitStatus { .. }]));
+
+        state.explorer.child_counts_enabled = true;
+        let effects = update(&mut state, AppEvent::Action(Action::Reload));
+        let (req, _) = load_req(&effects);
+        let effects = update(
+            &mut state,
+            AppEvent::DirLoaded {
+                req,
+                path: VPath::local("/srv"),
+                result: Ok(entries),
+            },
+        );
+        let count_req = match effects.as_slice() {
+            [
+                Effect::LoadGitStatus { .. },
+                Effect::CountChildren {
+                    req,
+                    dirs,
+                    path,
+                    show_hidden,
+                },
+            ] => {
+                assert_eq!(dirs, &["a".to_owned(), "b".to_owned()]);
+                assert_eq!(path.path, PathBuf::from("/srv"));
+                assert!(!show_hidden);
+                *req
+            }
+            other => panic!("expected git + count effects, got {other:?}"),
+        };
+        let counts: std::collections::BTreeMap<String, usize> =
+            [("a".to_owned(), 3), ("b".to_owned(), 0)].into_iter().collect();
+        let Some(Effect::CountChildren { req: fresh_req, .. }) = state.explorer.request_child_counts() else {
+            panic!("expected a second CountChildren");
+        };
+        let _ = update(
+            &mut state,
+            AppEvent::ChildCountsLoaded {
+                req: count_req,
+                path: VPath::local("/srv"),
+                counts: counts.clone(),
+            },
+        );
+        assert!(state.explorer.child_counts.is_empty());
+        let _ = update(
+            &mut state,
+            AppEvent::ChildCountsLoaded {
+                req: fresh_req,
+                path: VPath::local("/srv"),
+                counts,
+            },
+        );
+        assert_eq!(state.explorer.child_counts.get("a"), Some(&3));
+
+        let effects = update(&mut state, AppEvent::Navigate(PathBuf::from("/srv/a")));
+        let (req, _) = load_req(&effects);
+        let _ = finish_load(&mut state, req, "/srv/a");
+        assert!(state.explorer.child_counts.is_empty());
     }
 
     #[test]

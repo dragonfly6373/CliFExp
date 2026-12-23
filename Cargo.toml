@@ -44,6 +44,8 @@ serde_ignored = "0.1.14"
 # Unix SIGTERM/SIGHUP/SIGINT (architecture.md §4). Kept on 0.3 because crossterm 0.29 already depends on it (no duplicate).
 signal-hook = "0.3.18"
 syntect = { version = "5.3", default-features = false, features = ["default-fancy"] }
+# Local UTC offset for the desktop Modified column, read once in main() before any thread starts (T044).
+time = { version = "0.3.55", default-features = false, features = ["std", "local-offset"] }
 toml = "0.8.23"
 unicode-segmentation = "1.14.0"
 unicode-width = "0.2.3"

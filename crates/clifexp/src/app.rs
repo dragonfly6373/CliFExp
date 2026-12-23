@@ -10,6 +10,7 @@ use clifexp_platform::config::LoadOutcome;
 use clifexp_platform::vfs::VfsRegistry;
 use crossbeam_channel::Receiver;
 use egui::{Context, ViewportCommand};
+use time::UtcOffset;
 
 use crate::bridge::RepaintBridge;
 use crate::input::KeyTranslator;
@@ -37,11 +38,13 @@ impl CliFExpApp {
         start_dir: PathBuf,
         loaded_config: LoadOutcome,
         home_dir: Option<PathBuf>,
+        utc_offset: UtcOffset,
     ) -> io::Result<Self> {
         crate::theme::apply(ctx);
         let mut state = AppState::new(start_dir);
         state.apply_loaded_config(loaded_config);
         state.config.home_dir = home_dir;
+        state.explorer.child_counts_enabled = true;
 
         let (app_tx, rx) = crossbeam_channel::unbounded();
         let waker = ctx.clone();
@@ -54,6 +57,7 @@ impl CliFExpApp {
 
         let ui_state = UiState {
             places: places::build(&KnownDirs::detect(state.config.home_dir.as_deref())),
+            utc_offset,
             ..UiState::default()
         };
         Ok(Self {

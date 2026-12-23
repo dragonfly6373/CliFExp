@@ -6,8 +6,8 @@ use clifexp_platform::vfs::VfsRegistry;
 use crossbeam_channel::Sender;
 
 use crate::event::{
-    self, AppEvent, CancelToken, ClassifyOpenHandler, Effect, EffectRegistry, LoadDirHandler,
-    LoadGitStatusHandler, WorkerPool,
+    self, AppEvent, CancelToken, ClassifyOpenHandler, CountChildrenHandler, Effect, EffectRegistry,
+    LoadDirHandler, LoadGitStatusHandler, WorkerPool,
 };
 use crate::preview::LoadPreviewHandler;
 
@@ -18,6 +18,7 @@ pub struct EffectRuntime {
     preview_cancel: Option<CancelToken>,
     git_cancel: Option<CancelToken>,
     open_cancel: Option<CancelToken>,
+    count_cancel: Option<CancelToken>,
 }
 
 impl EffectRuntime {
@@ -33,6 +34,7 @@ impl EffectRuntime {
         registry.register(git_handler);
         registry.register(LoadPreviewHandler::new(Arc::clone(vfs)));
         registry.register(ClassifyOpenHandler::new(Arc::clone(vfs)));
+        registry.register(CountChildrenHandler::new(Arc::clone(vfs)));
         registry.register_fn(|effect: &Effect, _cancel, _tx| matches!(effect, Effect::RunCommand(_)));
         let pool = WorkerPool::new(event::default_worker_count(), registry, event_tx, |message| {
             AppEvent::WorkerError { message }
@@ -43,6 +45,7 @@ impl EffectRuntime {
             preview_cancel: None,
             git_cancel: None,
             open_cancel: None,
+            count_cancel: None,
         })
     }
 
@@ -58,6 +61,9 @@ impl EffectRuntime {
             }
             Effect::ClassifyOpen { .. } => {
                 replace_token(&mut self.open_cancel, self.pool.submit(effect));
+            }
+            Effect::CountChildren { .. } => {
+                replace_token(&mut self.count_cancel, self.pool.submit(effect));
             }
             Effect::RunCommand(_) => {
                 self.git_cache.invalidate_all();
@@ -110,6 +116,48 @@ mod tests {
         });
         let event = rx.recv_timeout(Duration::from_secs(5)).expect("dir event");
         assert!(matches!(event, AppEvent::DirLoaded { req: r, .. } if r == req));
+        runtime.shutdown();
+    }
+
+    #[test]
+    fn count_children_counts_entries_and_honours_hidden() {
+        use clifexp_platform::vfs::{MemFs, VirtualFs as _, WriteOpts};
+
+        let mem = MemFs::new();
+        let backend = mem.id();
+        for dir in ["/p", "/p/a", "/p/a/sub", "/p/b"] {
+            mem.create_dir(Path::new(dir)).expect("mkdir");
+        }
+        for file in ["/p/a/one.txt", "/p/a/.hidden"] {
+            drop(
+                mem.create_write(Path::new(file), WriteOpts::default())
+                    .expect("write"),
+            );
+        }
+        let mut registry = VfsRegistry::with_local();
+        registry.register(Arc::new(mem));
+        let (tx, rx) = crossbeam_channel::unbounded();
+        let mut runtime = EffectRuntime::new(&Arc::new(registry), &tx).expect("runtime");
+        for show_hidden in [false, true] {
+            let req = ReqSlot::new().next();
+            runtime.dispatch(Effect::CountChildren {
+                req,
+                path: VPath {
+                    backend: backend.clone(),
+                    path: Path::new("/p").to_path_buf(),
+                },
+                dirs: vec!["a".to_owned(), "b".to_owned(), "missing".to_owned()],
+                show_hidden,
+            });
+            let event = rx.recv_timeout(Duration::from_secs(5)).expect("count event");
+            let AppEvent::ChildCountsLoaded { counts, .. } = event else {
+                panic!("expected ChildCountsLoaded, got {event:?}");
+            };
+            let expected_a = if show_hidden { 3 } else { 2 };
+            assert_eq!(counts.get("a"), Some(&expected_a));
+            assert_eq!(counts.get("b"), Some(&0));
+            assert!(!counts.contains_key("missing"));
+        }
         runtime.shutdown();
     }
 }

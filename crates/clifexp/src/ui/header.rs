@@ -4,7 +4,7 @@ use egui::{Align, Align2, Button, FontId, Layout, RichText, Ui};
 use egui_material_icons::MaterialIcon;
 use egui_material_icons::icons::{
     ICON_ARROW_BACK, ICON_ARROW_FORWARD, ICON_GRID_VIEW, ICON_HOME, ICON_MENU, ICON_SEARCH, ICON_TERMINAL,
-    ICON_VIEW_LIST,
+    ICON_VERTICAL_SPLIT, ICON_VIEW_LIST,
 };
 
 use super::{DrawCtx, ViewMode};
@@ -42,6 +42,18 @@ pub fn show(ui: &mut Ui, ctx: &mut DrawCtx<'_>) {
 
         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
             menu(ui, ctx);
+            ui.add_space(4.0);
+            let preview_on = state.config.file.preview.enabled;
+            if ui
+                .add(Button::selectable(
+                    preview_on,
+                    icon(ICON_VERTICAL_SPLIT).size(ICON_SIZE),
+                ))
+                .on_hover_text(preview_hint(state))
+                .clicked()
+            {
+                ctx.intents.push(AppEvent::SetPreviewEnabled(!preview_on));
+            }
             ui.add_space(4.0);
             let grid = ctx.ui_state.view_mode == ViewMode::Grid;
             if ui
@@ -121,6 +133,10 @@ fn breadcrumbs(ui: &mut Ui, crumbs: &[Crumb], intents: &mut Vec<AppEvent>) {
 fn menu(ui: &mut Ui, ctx: &mut DrawCtx<'_>) {
     let state = ctx.state;
     let _ = ui.menu_button(icon(ICON_MENU).size(ICON_SIZE), |ui| {
+        let mut preview = state.config.file.preview.enabled;
+        if ui.checkbox(&mut preview, "Preview pane").clicked() {
+            ctx.intents.push(AppEvent::SetPreviewEnabled(preview));
+        }
         let mut hidden = state.explorer.show_hidden;
         if ui.checkbox(&mut hidden, "Show hidden files (.)").clicked() {
             ctx.intents.push(AppEvent::Action(Action::ToggleHidden));
@@ -136,6 +152,15 @@ fn menu(ui: &mut Ui, ctx: &mut DrawCtx<'_>) {
             ctx.intents.push(AppEvent::Action(Action::Quit));
         }
     });
+}
+
+fn preview_hint(state: &clifexp_core::state::AppState) -> String {
+    let min = state.config.file.preview.min_width;
+    if state.config.file.preview.enabled && !state.is_preview_visible() && state.tabs.is_explorer_active() {
+        format!("Preview pane (window too narrow: needs {min} columns)")
+    } else {
+        "Preview pane".to_owned()
+    }
 }
 
 pub fn icon(icon: MaterialIcon) -> RichText {

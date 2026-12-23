@@ -13,6 +13,7 @@ readme.workspace = true
 [dependencies]
 clifexp-core.workspace = true
 clifexp-platform.workspace = true
+clifexp-render.workspace = true
 
 clap.workspace = true
 crossbeam-channel.workspace = true
@@ -20,6 +21,7 @@ directories.workspace = true
 eframe.workspace = true
 egui.workspace = true
 egui_material_icons.workspace = true
+time.workspace = true
 
 [lib]
 bench = false

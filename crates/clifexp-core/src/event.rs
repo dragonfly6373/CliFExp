@@ -1,5 +1,6 @@
 use std::any::Any;
 use std::cell::Cell;
+use std::collections::BTreeMap;
 use std::io;
 use std::num::NonZero;
 use std::panic::{self, AssertUnwindSafe};
@@ -9,7 +10,9 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 
+use clifexp_platform::config::SortBy;
 use clifexp_platform::git::{GitQueryOptions, GitRepoStatus, GitStatusCache};
+use clifexp_platform::hidden::is_hidden_name;
 use clifexp_platform::listing::{self, ListOptions};
 use clifexp_platform::meta::Entry;
 use clifexp_platform::vfs::{VPath, VfsCaps, VfsRegistry};
@@ -23,6 +26,8 @@ use crate::state::{Action, ReqId, TabId};
 pub const TICK_INTERVAL: Duration = Duration::from_millis(250);
 pub const SHORT_TICK_INTERVAL: Duration = Duration::from_millis(20);
 pub const SHUTDOWN_TIMEOUT: Duration = Duration::from_millis(200);
+pub const CHILD_COUNT_MAX_DIRS: usize = 2_000;
+pub const CHILD_COUNT_MAX_ENTRIES: usize = 100_000;
 
 #[allow(dead_code)]
 #[derive(Debug, Clone, Default)]
@@ -95,9 +100,21 @@ pub enum AppEvent {
     CloseTab {
         id: TabId,
     },
+    ChildCountsLoaded {
+        req: ReqId,
+        path: VPath,
+        counts: BTreeMap<String, usize>,
+    },
     Action(Action),
     Navigate(PathBuf),
     SelectTab(TabId),
+    SelectRow(usize),
+    OpenRow(usize),
+    SetSort {
+        sort: SortBy,
+        reverse: bool,
+    },
+    SetPreviewEnabled(bool),
     #[allow(dead_code)]
     ShowOutput {
         command: String,
@@ -127,6 +144,12 @@ pub enum Effect {
         path: VPath,
         size: Option<u64>,
         tab_only: bool,
+    },
+    CountChildren {
+        req: ReqId,
+        path: VPath,
+        dirs: Vec<String>,
+        show_hidden: bool,
     },
     DecodeImage {
         req: ReqId,
@@ -286,6 +309,57 @@ impl EffectHandler<Effect, AppEvent> for LoadGitStatusHandler {
             req: *req,
             path: path.clone(),
             result,
+        });
+        true
+    }
+}
+
+pub struct CountChildrenHandler {
+    vfs: Arc<VfsRegistry>,
+}
+
+impl CountChildrenHandler {
+    #[must_use]
+    pub const fn new(vfs: Arc<VfsRegistry>) -> Self {
+        Self { vfs }
+    }
+}
+
+impl EffectHandler<Effect, AppEvent> for CountChildrenHandler {
+    fn handle(&self, effect: &Effect, cancel: &CancelToken, tx: &Sender<AppEvent>) -> bool {
+        let Effect::CountChildren {
+            req,
+            path,
+            dirs,
+            show_hidden,
+        } = effect
+        else {
+            return false;
+        };
+        let Ok(vfs) = self.vfs.resolve(path) else {
+            return true;
+        };
+        let mut counts = BTreeMap::new();
+        for name in dirs.iter().take(CHILD_COUNT_MAX_DIRS) {
+            if cancel.is_cancelled() {
+                return true;
+            }
+            if let Ok(iter) = vfs.read_dir(&path.path.join(name)) {
+                let count = iter
+                    .take(CHILD_COUNT_MAX_ENTRIES)
+                    .filter_map(Result::ok)
+                    .filter(|de| *show_hidden || !is_hidden_name(&de.name))
+                    .count();
+                let _ = counts.insert(name.clone(), count);
+            }
+        }
+        if cancel.is_cancelled() {
+            return true;
+        }
+        let _ = tx.send(AppEvent::ChildCountsLoaded {
+            req: *req,
+            path: path.clone(),
+            counts,
         });
         true
     }

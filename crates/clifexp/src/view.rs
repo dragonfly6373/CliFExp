@@ -431,7 +431,10 @@ mod tests {
         let view = status_view(&s);
         assert_eq!(view.mode, Mode::Normal);
         assert_eq!(view.context, ["2 items", "b.md (10 B)"]);
-        assert_eq!(view.right, ["Sort: Name asc", "Hidden: off", "Tab 1/1", "Item 2/2"]);
+        assert_eq!(
+            view.right,
+            ["Sort: Name asc", "Hidden: off", "Tab 1/1", "Item 2/2"]
+        );
         assert!(view.message.is_none());
 
         press(&mut s, KeyCode::Char('/'));

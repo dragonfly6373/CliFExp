@@ -12,6 +12,7 @@ const MIN_WINDOW: [f32; 2] = [720.0, 480.0];
 const DEFAULT_WINDOW: [f32; 2] = [1280.0, 800.0];
 
 fn main() -> ExitCode {
+    let utc_offset = time::UtcOffset::current_local_offset().unwrap_or(time::UtcOffset::UTC);
     let args = cli::Args::parse();
     if args.print_default_config {
         if let Err(err) = io::stdout().write_all(config::DEFAULT_CONFIG_TOML.as_bytes()) {
@@ -35,7 +36,13 @@ fn main() -> ExitCode {
         "clifexp",
         options,
         Box::new(move |cc| {
-            let app = CliFExpApp::new(&cc.egui_ctx, start_dir, loaded_config, home_dir_from_env())?;
+            let app = CliFExpApp::new(
+                &cc.egui_ctx,
+                start_dir,
+                loaded_config,
+                home_dir_from_env(),
+                utc_offset,
+            )?;
             Ok(Box::new(app))
         }),
     );

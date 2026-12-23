@@ -30,8 +30,10 @@ Dependency direction (strict, enforced by review):
 - **Desktop GUI (`clifexp`, `eframe`/`egui`, T043):** the eframe app (`CliFExpApp`) runs on the main GUI thread and owns `AppState` and GPU textures (`egui::TextureHandle`). Each frame does the following:
   - `raw_input_hook` takes the keyboard events out of egui's raw input and turns them into `AppEvent`s (`clifexp::input::KeyTranslator`). egui widgets never see keys, so the core keymap stays the only key handler.
   - `App::logic` drains those key events and the `crossbeam_channel::Receiver`, runs pure `update()`, and dispatches the `Effect`s through `EffectRuntime`.
-  - `App::ui` draws the panels from `&AppState`. Panels never mutate state: clicks become intent events (`AppEvent::Action`, `Navigate`, `SelectTab`, `CloseTab`, `Key`), which go through `update()` after the frame, followed by a repaint.
-  - The central panel's size is reported as `AppEvent::Resize(cols, rows)` in cell units: an 8 px column, a 28 px row, plus `EXPLORER_CHROME_ROWS`. This is so `ExplorerState::visible_rows()` and the preview width gate work unchanged.
+  - `App::ui` draws the panels from `&AppState`. Panels never mutate state: clicks become intent events (`AppEvent::Action`, `Navigate`, `SelectTab`, `CloseTab`, `SelectRow`, `OpenRow`, `SetSort`, `SetPreviewEnabled`, `Key`), which go through `update()` after the frame, followed by a repaint.
+  - The central panel's size is reported as `AppEvent::Resize(cols, rows)` in cell units. The width is the whole central panel (list plus preview) in 8 px columns. The rows are the list body below its 28 px header, in 28 px rows, plus `EXPLORER_CHROME_ROWS`. This is so `ExplorerState::visible_rows()` and the preview width gate work unchanged.
+  - The Explorer list owns its pixel scroll offset (`egui::ScrollArea::show_viewport`). Only the visible rows are laid out. The core's `ExplorerState.scroll` is not used for drawing. When the cursor, filter or listing changes, the list scrolls the least it needs to show the cursor (`clifexp::explorer::reveal_offset`), or centres the cursor after a cwd change. Wheel scrolling never moves the cursor.
+  - `main()` reads the local UTC offset with `time::UtcOffset::current_local_offset()` before any thread starts, because it is unsound on Unix once threads exist. It falls back to UTC. The Modified column and the preview use it.
 - **Desktop repaint bridge:** workers send on the sender of a `RepaintBridge` (`clifexp::bridge`). Its single forwarding thread moves each event to the app channel and then calls `egui::Context::request_repaint()`. When nothing is posted, nothing repaints.
 - **Desktop timers:** the desktop has no tick thread. `clifexp::timers::next_wake()` takes the earliest of message expiry, pending-chord expiry, preview debounce, and (only while jobs run) `last_tick + TICK_INTERVAL`. The app sends `AppEvent::Tick` when that deadline has passed, and schedules `request_repaint_after()` for the next one. An idle window uses 0 CPU ticks (measured in T043).
 - **Desktop window close:** a close request goes through `Action::Quit`. When it opens the confirm overlay (jobs running), the close is cancelled with `ViewportCommand::CancelClose`. `should_quit` sends `ViewportCommand::Close`, and `on_exit` shuts down the runtime.
@@ -94,6 +96,17 @@ Frontend intent events (T043) let a mouse-driven UI reuse the pure `update()`:
 `AppEvent::Action(Action)` dispatches any keymap action (toolbar buttons, menus). `AppEvent::Navigate(PathBuf)` loads a directory
 (breadcrumbs, sidebar places); it accepts an absolute path, a cwd-relative path or `~`, and switches to the Explorer tab.
 `AppEvent::SelectTab(TabId)` and `AppEvent::CloseTab { id }` cover tab clicks.
+T044 adds the Explorer mouse intents:
+- `AppEvent::SelectRow(row)` moves the cursor to a visible row and schedules the debounced preview. When the CLI has focus, focus returns to the viewport: an active filter is kept, as with Enter, and an unsent command is dropped.
+- `AppEvent::OpenRow(row)` selects the row, then runs `Action::OpenSelected`. Desktop double-click sends it.
+- `AppEvent::SetSort { sort, reverse }` changes the sort and reloads the listing, keeping the selected name. Desktop header clicks send it.
+- `AppEvent::SetPreviewEnabled(bool)` switches `config.preview.enabled` for the session.
+
+Folder item counts (T044): when `ExplorerState.child_counts_enabled` is set (the desktop sets it, the TUI does not), a successful
+`DirLoaded` also emits `Effect::CountChildren { req, path, dirs, show_hidden }`.
+- `CountChildrenHandler` counts each sub-directory's entries through `VirtualFs::read_dir`. It caps the work at 2,000 directories and 100,000 entries per directory, and skips `.`-prefixed names unless hidden files are shown.
+- The result comes back as `AppEvent::ChildCountsLoaded`, guarded by `ExplorerState.child_req`, and fills `ExplorerState.child_counts` (keyed by entry name).
+- The counts are cleared when the cwd changes. `EffectRuntime` cancels the previous count request.
 
 `ExplorerState.history: NavHistory` keeps the back/forward stacks (100 entries each, no consecutive duplicates).
 They change only when a directory load succeeds and moves to another directory:

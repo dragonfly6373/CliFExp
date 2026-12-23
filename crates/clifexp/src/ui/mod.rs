@@ -1,14 +1,18 @@
 mod central;
 mod cli;
+mod explorer;
 mod header;
+mod preview;
 mod sidebar;
 mod status;
 mod tabbar;
 
 use clifexp_core::event::AppEvent;
-use clifexp_core::state::{AppState, Overlay};
-use egui::{Frame, Id, Margin, Modal, Panel, Ui};
+use clifexp_core::state::{Action, AppState, Overlay};
+use egui::{Frame, Id, Margin, Modal, Panel, PointerButton, Ui};
+use time::UtcOffset;
 
+use crate::explorer::FileKinds;
 use crate::places::Places;
 use crate::theme;
 
@@ -19,10 +23,25 @@ pub enum ViewMode {
     Grid,
 }
 
-#[derive(Debug, Default)]
+#[derive(Debug)]
 pub struct UiState {
     pub view_mode: ViewMode,
     pub places: Places,
+    pub kinds: FileKinds,
+    pub list: explorer::ListScroll,
+    pub utc_offset: UtcOffset,
+}
+
+impl Default for UiState {
+    fn default() -> Self {
+        Self {
+            view_mode: ViewMode::default(),
+            places: Places::default(),
+            kinds: FileKinds::default(),
+            list: explorer::ListScroll::default(),
+            utc_offset: UtcOffset::UTC,
+        }
+    }
 }
 
 pub struct DrawCtx<'a> {
@@ -58,9 +77,28 @@ pub fn draw(ui: &mut Ui, ctx: &mut DrawCtx<'_>, viewport_cells: &mut Option<(u16
             sidebar::show(ui, ctx.state, &ctx.ui_state.places, ctx.intents);
         });
     egui::CentralPanel::default().show(ui, |ui| {
-        *viewport_cells = Some(central::show(ui, ctx.state, ctx.ui_state.view_mode));
+        *viewport_cells = Some(central::show(ui, ctx));
     });
+    pointer_history(ui, ctx);
     confirm(ui, ctx.state, ctx.intents);
+}
+
+fn pointer_history(ui: &Ui, ctx: &mut DrawCtx<'_>) {
+    if !matches!(ctx.state.overlay, Overlay::None) {
+        return;
+    }
+    let (back, forward) = ui.input(|i| {
+        (
+            i.pointer.button_pressed(PointerButton::Extra1),
+            i.pointer.button_pressed(PointerButton::Extra2),
+        )
+    });
+    if back {
+        ctx.intents.push(AppEvent::Action(Action::HistoryBack));
+    }
+    if forward {
+        ctx.intents.push(AppEvent::Action(Action::HistoryForward));
+    }
 }
 
 fn confirm(ui: &Ui, state: &AppState, intents: &mut Vec<AppEvent>) {
