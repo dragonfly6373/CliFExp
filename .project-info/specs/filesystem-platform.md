@@ -59,6 +59,8 @@ Entries that can't be read (permission errors) are still listed, with `?` fields
 - On macOS, restore is implemented by moving back from the path that `trash` returns, or is marked not-undoable if unknown.
 - If trashing fails (no trash dir on a headless Linux or in a minimal container, a read-only mount boundary, a network drive on Windows), apply `general.trash_fallback` (adr/0017): `prompt` (default: `Trash unavailable on this filesystem. Permanently delete <file>? [y/N]`), `permanent`, or `error`.
 - `rm -f` never tries the trash. It deletes permanently with no prompt (adr/0017).
+- The trash is reached only through `clifexp_platform::trash::TrashBackend` (`SystemTrash` = `trash` crate, `NoTrash`; tests use fakes),
+  and only on backends with `VfsCaps::TRASH` (T036, command-language.md §4 "Remove builtin").
 
 ## 6. Clipboard (v1.5, FR-5.3)
 

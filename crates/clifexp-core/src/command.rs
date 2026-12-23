@@ -7,6 +7,7 @@ use clifexp_engine::builtins::Registry;
 use clifexp_engine::exec::{Choice, CommandOutcome, ExecConfig, ExecContext, PromptRequest, Prompter};
 use clifexp_engine::expand::Vars;
 use clifexp_platform::path::Platform;
+use clifexp_platform::trash::{SystemTrash, TrashBackend};
 use clifexp_platform::vfs::{VPath, VfsRegistry};
 use crossbeam_channel::{RecvTimeoutError, Sender};
 
@@ -81,6 +82,7 @@ pub struct RunCommandHandler {
     vfs: Arc<VfsRegistry>,
     registry: Registry,
     platform: Platform,
+    trash: Arc<dyn TrashBackend>,
 }
 
 impl RunCommandHandler {
@@ -90,12 +92,19 @@ impl RunCommandHandler {
     }
 
     #[must_use]
-    pub const fn with_registry(vfs: Arc<VfsRegistry>, registry: Registry) -> Self {
+    pub fn with_registry(vfs: Arc<VfsRegistry>, registry: Registry) -> Self {
         Self {
             vfs,
             registry,
             platform: Platform::current(),
+            trash: Arc::new(SystemTrash),
         }
+    }
+
+    #[must_use]
+    pub fn with_trash(mut self, trash: Arc<dyn TrashBackend>) -> Self {
+        self.trash = trash;
+        self
     }
 
     fn run(&self, request: &CommandRequest, cancel: &CancelToken, tx: &Sender<AppEvent>) -> CommandOutcome {
@@ -113,6 +122,7 @@ impl RunCommandHandler {
         ctx.oldpwd.clone_from(&request.oldpwd);
         ctx.utc_offset_secs = request.utc_offset_secs;
         ctx.cancel = cancel.flag();
+        ctx.trash = Arc::clone(&self.trash);
         ctx.prompter = Arc::new(ChannelPrompter {
             req: request.req,
             tx: tx.clone(),

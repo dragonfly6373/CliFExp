@@ -49,6 +49,9 @@ syntect = { version = "5.3", default-features = false, features = ["default-fanc
 # Local UTC offset for the desktop Modified column, read once in main() before any thread starts (T044).
 time = { version = "0.3.55", default-features = false, features = ["std", "local-offset"] }
 toml = "0.8.23"
+# OS trash for `rm` (adr/0017, adr/0019 §4). Unmaintained upstream, so pinned and used only behind
+# clifexp_platform::trash::TrashBackend. Default features: freedesktop without D-Bus.
+trash = "=5.4.2"
 unicode-segmentation = "1.14.0"
 unicode-width = "0.2.3"
 # Reads XSETTINGS (Gdk/WindowScalingFactor) for the desktop scale on X11. Already in the graph through winit.

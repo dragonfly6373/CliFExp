@@ -39,6 +39,7 @@ pub struct CommandOutcome {
     pub status: Status,
     pub stdout: Vec<String>,
     pub stderr: Vec<String>,
+    pub warnings: Vec<String>,
     pub help: bool,
     pub error_span: Option<Span>,
     pub effects: Vec<UiEffect>,
@@ -53,6 +54,7 @@ impl CommandOutcome {
             status: Status::Ok,
             stdout: Vec::new(),
             stderr: Vec::new(),
+            warnings: Vec::new(),
             help: false,
             error_span: None,
             effects: Vec::new(),
@@ -76,6 +78,7 @@ pub struct Output {
     name: String,
     stdout: Vec<String>,
     stderr: Vec<String>,
+    warnings: Vec<String>,
     failures: usize,
     ops: Vec<FsOp>,
     effects: Vec<UiEffect>,
@@ -114,6 +117,10 @@ impl Output {
         self.stderr.push(line.into());
     }
 
+    pub fn warn(&mut self, line: impl Into<String>) {
+        self.warnings.push(format!("{}: {}", self.name, line.into()));
+    }
+
     pub fn op(&mut self, op: FsOp) {
         self.ops.push(op);
     }
@@ -142,6 +149,11 @@ impl Output {
     }
 
     #[must_use]
+    pub fn warnings(&self) -> &[String] {
+        &self.warnings
+    }
+
+    #[must_use]
     pub fn ops(&self) -> &[FsOp] {
         &self.ops
     }
@@ -160,6 +172,7 @@ impl Output {
         let mut outcome = CommandOutcome::new(command_line);
         outcome.stdout = self.stdout;
         outcome.stderr = self.stderr;
+        outcome.warnings = self.warnings;
         outcome.effects = self.effects;
         outcome.help = self.help;
         outcome.status = match result {

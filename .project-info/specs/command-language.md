@@ -126,11 +126,13 @@ Shared conventions:
 - `exec::execute(line, &ExecContext) -> CommandOutcome` runs parse → v1.0 gate (`single_command`) → expansion → dispatch with the
   standard registry. `Registry::new(&'static [Builtin])` makes another table (tests). The command name is expanded first, so an unknown
   command is reported before its operands are globbed. A leading `:` on the name is dropped (`:cp`, `: cp`); an empty line or a lone `:` is a no-op.
-- `ExecContext { fs: Arc<dyn VirtualFs>, cwd: VPath, home, platform, vars, selection, show_hidden, config: ExecConfig, cancel: Arc<AtomicBool> }`.
+- `ExecContext { fs: Arc<dyn VirtualFs>, cwd: VPath, home, platform, vars, selection, show_hidden, config: ExecConfig, cancel: Arc<AtomicBool>, prompter, trash: Arc<dyn TrashBackend>, oldpwd, utc_offset_secs }`.
+  `trash` defaults to `NoTrash` (always unavailable); the app's `RunCommandHandler` injects `SystemTrash` (T036).
   `ExecConfig` is the command view of the config (`delete_mode`, `trash_fallback`). `ctx.path(operand)` is step 4 of §3.
-- `CommandOutcome { command_line, status: Status::{Ok, Err(code)}, stdout, stderr, help, error_span, effects: Vec<UiEffect>, journal: Option<Transaction> }`.
+- `CommandOutcome { command_line, status: Status::{Ok, Err(code)}, stdout, stderr, warnings, help, error_span, effects: Vec<UiEffect>, journal: Option<Transaction> }`.
+  `warnings` (T036, `Output::warn`, prefixed `<cmd>: `) are non-fatal notices such as a bypassed trash.
   `command_line` is the trimmed line; `error_span` is a byte span in the untrimmed line (parse, gate, expansion and unknown-command errors).
-  `help` is set for `--help` output, which routing always sends to the Output tab. `UiEffect` (v1.0 so far): `ChangeDir(path)`, `Reload`.
+  `help` is set for `--help` output, which routing always sends to the Output tab. `UiEffect` (v1.0 so far): `ChangeDir(path)`, `Reload`, `SetShowHidden(bool)`.
 - Exit codes: parse/gate error 2, expansion error 1, unknown command 127, usage error 2, I/O or other failure 1, cancelled 130.
   A builtin that reports failures through `Output::fail` and still returns `Ok` ends with status 1; its recorded ops are still journaled.
 - Builtins implement `BuiltinArgs` (a clap derive struct plus `NAME`, `ALIASES`, `SUMMARY`, `MUTATES` and `run`) and are registered with
@@ -238,6 +240,33 @@ The Output tab is a normal document tab: it is scrollable, `/` search works, and
   and directories (not journaled, `UiEffect::Reload`); `-c` skips missing files. `LocalFs` hides dot names on Windows when it creates them.
 - `VirtualFs` gained default methods `symlink` and `set_permissions` (Unsupported unless a backend implements them; `LocalFs` does), and
   `LocalFs::set_times` now works on directories and read-only files.
+
+### Remove builtin (T036, `clifexp_engine::builtins::rm`, `clifexp_platform::trash`)
+- Flags: `-r`/`-R`, `-f`, `-v`, `--permanent`, `--trash` (conflicts with `--permanent`, a usage error), `--no-preserve-root`. `rm --help`
+  states that `-f` is permanent and not undoable (adr/0017).
+- Mode: `--trash` → trash (even with `-f` or `delete_mode = "permanent"`); else `-f` → permanent, never asks; else `--permanent` or
+  `delete_mode = "permanent"` → permanent, and each **directory** operand asks `Permanently delete '<op>' and everything in it?`
+  (files are not asked, like GNU without `-i`); else trash.
+- Per operand: `symlink_metadata` (links are removed, never followed). Missing → `rm: <op>: no such file or directory`, silent with `-f`;
+  `rm -f` with no operands is a no-op, `rm` alone is `missing operand`. A directory without `-r` is `rm: <op>: is a directory` in every mode.
+- Guards run before anything else and also with `-f`/`--trash`: `rm: refusing to remove '<op>': it is a root directory | it is the home
+  directory | it is the current directory | it contains the current directory (use --no-preserve-root to override)`. `protection(path,
+  home, cwd, platform)` compares the lexically normalized operand, then again the real path (canonical parent + name for a link, so an
+  alias such as `link/sub` is caught while `rm link` removes only the link). Roots: `/`; on Windows `X:\` and `\\server\share`, also in
+  `\\?\` form. Windows and macOS compare case-insensitively. `--no-preserve-root` lifts every guard.
+- Trash: only when the backend has `VfsCaps::TRASH`; otherwise, or when `TrashBackend::trash` fails, `trash_fallback` applies:
+  `prompt` asks `Trash unavailable on this filesystem. Permanently delete <op>?` (the frontends render the `[y/n]` keys, so `[y/N]` is
+  not part of the text; No/Esc keeps it), `permanent` deletes and adds the warning `rm: trash unavailable; permanently deleted '<op>'`,
+  `error` fails with `rm: <op>: trash unavailable`. Prompts offer All/Cancel when there are several operands; All answers the rest of
+  that prompt kind, Cancel stops (status 130).
+- Permanent deletion walks the tree depth-first through `VirtualFs` (cancel checked per entry), reports each failure and goes on; an
+  operand is journaled `FsOp::DeletePermanent` only when it is fully gone. Trash journals `FsOp::Trash { original, trash_id }`.
+  Anything removed (even partially) emits `UiEffect::Reload`. `-v` prints `trashed '<op>'`, `removed '<op>'`, `removed directory '<op>'`.
+- `TrashBackend` (`clifexp_platform::trash`): `SystemTrash` wraps `trash::delete` (`trash = "=5.4.2"`, kept as is: no RUSTSEC advisory
+  on 2026-12-23, so no fork) and returns `TrashedItem { id }` = Unix seconds just before the call; T077 matches it with the original
+  path against `os_limited::list()` `time_deleted`. `NoTrash` always fails (`Unsupported`).
+- Routing: warnings go to `:messages` (Warn), are appended to the Output tab when it is shown, and the first warning replaces the
+  success status message (warning level).
 
 ### Execution plumbing (T033, `clifexp_core::{command, state::command_flow}`)
 - Enter in command mode first tries the in-process UI commands (`q`, `quit`, `close`, `tab`, `tabclose`, `reload`; T040 adds the rest; a

@@ -4,6 +4,7 @@ mod echo;
 mod fileops;
 mod fsutil;
 mod nav;
+mod rm;
 
 use std::fmt;
 
@@ -13,6 +14,7 @@ pub use args::BuiltinArgs;
 pub use echo::Echo;
 pub use fileops::{Cp, Mkdir, Mv, Touch};
 pub use nav::{Cd, Ls, Pwd};
+pub use rm::{Protected, Rm, protection};
 
 use crate::exec::{CmdError, ExecContext, Output};
 use crate::expand::Arg;
@@ -167,7 +169,7 @@ pub struct Registry {
     builtins: &'static [Builtin],
 }
 
-static STANDARD: [Builtin; 8] = [
+static STANDARD: [Builtin; 9] = [
     Builtin::of::<Cd>(),
     Builtin::of::<Cp>(),
     Builtin::of::<Echo>(),
@@ -175,6 +177,7 @@ static STANDARD: [Builtin; 8] = [
     Builtin::of::<Mkdir>(),
     Builtin::of::<Mv>(),
     Builtin::of::<Pwd>(),
+    Builtin::of::<Rm>(),
     Builtin::of::<Touch>(),
 ];
 

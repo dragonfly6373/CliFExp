@@ -146,10 +146,20 @@ fn route_output(state: &mut AppState, outcome: &CommandOutcome) {
         state.status.set_error(first);
         return;
     }
+    for warning in &outcome.warnings {
+        state.messages.push((MessageLevel::Warn, warning.clone()));
+    }
     match outcome.stdout.as_slice() {
         [] => state.set_info(format!("✓ {}", outcome.command_line)),
         [line] => state.set_info(line.clone()),
-        _ => show_output(state, outcome, outcome.stdout.clone()),
+        _ => {
+            let mut lines = outcome.stdout.clone();
+            lines.extend(outcome.warnings.iter().cloned());
+            show_output(state, outcome, lines);
+        }
+    }
+    if let Some(warning) = outcome.warnings.first() {
+        state.set_warn(warning.clone());
     }
 }
 
@@ -258,6 +268,35 @@ mod tests {
         let effects = update(&mut state, key(KeyCode::Enter));
         assert!(matches!(effects.as_slice(), [Effect::LoadDir { .. }]));
         assert!(state.commands.running.is_empty());
+    }
+
+    #[test]
+    fn warnings_override_the_success_message_and_reach_messages() {
+        let mut state = new_state();
+        let req = submit(&mut state, "rm a");
+        let mut warned = outcome("rm a", &[]);
+        warned.warnings = vec!["rm: trash unavailable; permanently deleted 'a'".to_owned()];
+        let _ = done(&mut state, req, warned);
+        let message = state.status.message.clone().unwrap();
+        assert_eq!(message.level, MessageLevel::Warn);
+        assert_eq!(message.text, "rm: trash unavailable; permanently deleted 'a'");
+        assert_eq!(
+            state.messages.last().map(|(level, text)| (*level, text.as_str())),
+            Some((
+                MessageLevel::Warn,
+                "rm: trash unavailable; permanently deleted 'a'"
+            ))
+        );
+
+        let req = submit(&mut state, "rm -v a b");
+        let mut warned = outcome("rm -v a b", &["removed 'a'", "removed 'b'"]);
+        warned.warnings = vec!["rm: w".to_owned()];
+        let _ = done(&mut state, req, warned);
+        assert_eq!(
+            output_lines(&state).unwrap(),
+            vec!["$ rm -v a b", "removed 'a'", "removed 'b'", "rm: w"]
+        );
+        assert_eq!(state.status.message.clone().unwrap().level, MessageLevel::Warn);
     }
 
     #[test]

@@ -5,6 +5,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 
 use clifexp_platform::config::{Config, DeleteMode, TrashFallback};
 use clifexp_platform::path::Platform;
+use clifexp_platform::trash::{NoTrash, TrashBackend};
 use clifexp_platform::vfs::{VPath, VirtualFs};
 
 use super::error::CmdError;
@@ -44,6 +45,7 @@ pub struct ExecContext {
     pub config: ExecConfig,
     pub cancel: Arc<AtomicBool>,
     pub prompter: Arc<dyn Prompter>,
+    pub trash: Arc<dyn TrashBackend>,
     pub oldpwd: Option<PathBuf>,
     pub utc_offset_secs: i64,
 }
@@ -62,6 +64,7 @@ impl ExecContext {
             config: ExecConfig::default(),
             cancel: Arc::new(AtomicBool::new(false)),
             prompter: Arc::new(NoPrompter),
+            trash: Arc::new(NoTrash),
             oldpwd: None,
             utc_offset_secs: 0,
         }
