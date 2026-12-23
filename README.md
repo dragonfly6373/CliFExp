@@ -2,14 +2,30 @@
 
 [![CI](https://github.com/dragonfly6373/CliFExp/actions/workflows/ci.yml/badge.svg)](https://github.com/dragonfly6373/CliFExp/actions/workflows/ci.yml)
 
-**clifexp** (CLI File Explorer) is a fast, zero-mouse terminal file explorer for Linux, macOS and Windows, written in Rust.
+**clifexp** (CLI File Explorer) is a fast, native desktop file explorer for Linux, macOS and Windows, written in pure
+Rust (`eframe`/`egui`). It works fully with the mouse or the keyboard, and has a command bar built in.
 
-- Linux-style commands (`ls`, `cp`, `mv`, `rm`, `grep`, …) typed into a persistent bottom command bar, executed natively in-process — no shell, no WSL.
-- Floating image preview with gallery navigation (Kitty / Sixel / iTerm2 / half-block / ASCII rendering).
+- Explorer table with file-type icons, folder item counts, Git status badges and the current branch, plus a grid view and
+  a resizable preview pane.
+- Linux-style commands (`ls`, `cp`, `mv`, `rm`, `grep`, …) typed into a persistent bottom command bar, executed natively
+  in-process — no shell, no WSL.
+- Floating image preview with gallery navigation.
 - Document tabs for Markdown, HTML, PDF and source code.
-- Two frontends on one shared core (`clifexp-core`): the `clifexp` desktop GUI (`eframe`/`egui`, in progress) and the `clifexp-tui` terminal companion (`ratatui`/`crossterm`), a single static binary for SSH and headless servers.
+- Two frontends on one shared core (`clifexp-core`): the `clifexp` desktop GUI and the `clifexp-tui` terminal companion
+  (`ratatui`/`crossterm`), a single static binary for SSH and headless servers.
 
-> **Status:** early development — nothing usable yet.
+> **Status:** early development. The desktop Explorer and preview pane work. Built-in commands, the image modal and
+> document tabs are not implemented yet.
+
+| Feature | Desktop (`clifexp`) | Terminal (`clifexp-tui`) |
+|---|---|---|
+| Explorer list, live `/` filter, Git badges, branch label | ✅ | ✅ |
+| Preview pane (folders, text, image and file metadata) | ✅ resizable | ✅ |
+| Folder item counts, grid view, sortable column headers | ✅ | — |
+| Tabs, CLI line editor, config loading | ✅ | ✅ |
+| Built-in commands (`ls`, `cp`, `mv`, `rm`, …) | planned (Phase 3) | planned (Phase 3) |
+| Image modal with gallery | planned (Phase 4) | planned (Phase 4) |
+| Document tabs (Markdown, HTML, PDF, code) | planned (Phase 5) | planned (Phase 5) |
 
 ## Build, Test & Run
 
@@ -51,7 +67,23 @@ cargo run -p clifexp
 cargo run -p clifexp -- /path/to/dir
 ```
 
-Press `:` to type a command or `/` to filter, `Alt+←`/`Alt+→` to go back/forward, and `q` (or close the window) to quit.
+| Input | Action |
+|---|---|
+| Click / double-click a row | Select (and preview) / open the file or enter the folder |
+| `j`/`↓`, `k`/`↑`, `gg`/`Home`, `G`/`End` | Move the cursor |
+| `Enter`/`l`/`→` | Open the file or enter the folder |
+| `Backspace`/`h`/`←` | Go to the parent folder |
+| `Alt+←`/`Alt+→`, mouse back/forward buttons | Back / forward in history |
+| `/` | Filter the list (`Esc` clears, `Enter` keeps) |
+| `:` | Type a command |
+| `.` | Show or hide hidden files |
+| `r`/`F5`, `~` | Reload, go home |
+| Column header click | Sort by that column (click again to reverse) |
+| Toolbar buttons | List / grid view, show or hide the preview pane |
+| `q` or close the window | Quit |
+
+Drag the preview pane's left edge to resize it. On narrow windows the `Type` column and then the preview pane are
+hidden automatically.
 
 ### Start the Terminal Companion (`clifexp-tui`)
 
@@ -63,7 +95,7 @@ cargo run -p clifexp-tui
 cargo run -p clifexp-tui -- /path/to/dir
 ```
 
-Press `q` to quit.
+It uses the same Explorer keys as the desktop app. Press `q` to quit.
 
 ## License
 

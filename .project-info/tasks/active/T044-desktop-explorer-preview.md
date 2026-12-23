@@ -81,3 +81,25 @@ Build the Desktop GUI Explorer view in `crates/clifexp` matching `.project-info/
   - The disk-space bar is still pending from T043, waiting on the free-space query decision.
 - **Next:** User review of T044. After approval: tick T044 in plans/v1.0-mvp.md, move the task to `tasks/completed/`, and run the Phase 2.5 exit gate. That gate needs the 3-OS CI run, which is deferred because this branch is not pushed.
 
+
+### 2026-12-23 (Session 2: review)
+- **Verified:**
+  - `cargo test --workspace`: all green (desktop 39 + 2, core 77, platform 42, render 5, tui 43 + 6 + 3).
+  - `cargo clippy --workspace --all-targets -- -D warnings`: clean.
+  - `cargo fmt --all -- --check`: fails, only in `clifexp-platform` (`listing.rs`, `meta.rs`, `path.rs`, `vfs.rs`, `windows.rs`, `benches/listing.rs`). This drift predates T044; the T044 crates are clean.
+  - Real window on Xvfb `:99`, on the repo and on a scratch git fixture:
+    - the `M`/`S`/`U` badges and `master*` render;
+    - a symlink shows its target and a broken link shows in red;
+    - click-select loads the text preview, and an image shows its PNG metadata;
+    - `/rea` gives 1 of 9 with the match highlighted;
+    - `Enter` enters a folder and `Backspace` goes back with the cursor restored;
+    - clicking the Size header twice sorts by size descending;
+    - `.` shows hidden files; the grid view renders;
+    - `q` exits with an empty stderr.
+- **Review notes (not blocking):**
+  - Clicking a row while typing a `:` command clears the typed command (`select_row` calls `cli.clear()`). Filter text survives, because it lives in `explorer.filter`.
+  - Hidden entries are not dimmed in the table, though the preview pane dims them.
+  - The Size column uses the shared `format_size` (`4.0K`, `341 B`), while the design uses `3.0 kB` and `255 bytes`.
+  - The link type label lowercases the target label ("Link to markdown").
+- **Changes:** README.md: status, a feature matrix per frontend, and the desktop mouse and keyboard table.
+- **Next:** user approval to retire T044, then the Phase 2.5 exit gate (3-OS CI deferred: branch not pushed).
