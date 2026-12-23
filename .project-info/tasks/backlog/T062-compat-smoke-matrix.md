@@ -17,6 +17,11 @@ and document the known limitations. Windows Command Prompt (conhost) is a **requ
 - [ ] A matrix table in the Session Notes with pass/fail per terminal × checklist item, with versions
 - [ ] Every fail is either fixed (with a regression test where possible) or documented as a known limitation in the README
 - [ ] The panic-restore check passes on all 3 OSes
+- [ ] Desktop HiDPI checks (open after T044, which was tested only on Xvfb at 1x/1.25x/1.5x/2x):
+  - Wayland fractional scale (GNOME/KDE);
+  - a scale change when the window moves between monitors of different DPI;
+  - Windows 125%/150% and macOS Retina;
+  - `MIN_WINDOW` (720x480 logical) clamped to the monitor at high scale on small screens.
 
 ## Implementation Steps
 - [ ] Prepare the checklist script and fixtures bundle

@@ -8,7 +8,7 @@
 - **Local Specs & ADRs:** .project-info/specs/ui-layout-and-state.md §3, .project-info/specs/git-integration.md, .project-info/specs/architecture.md §2; .project-info/adr/0020-desktop-gui-egui-eframe.md
 - **UI Design Reference:** .project-info/ui-design/png/1_explorer.png, .project-info/ui-design/PencilDesign.epgz
 - **Depends on:** T043
-- **Status:** Active (awaiting user review)
+- **Status:** Completed (user-approved 2026-12-23)
 
 ## Objective
 Build the Desktop GUI Explorer view in `crates/clifexp` matching `.project-info/ui-design/png/1_explorer.png`: virtualized file list (`Name` with file-type color icons, filter match highlights, symlink target & Git badge; `Size` with folder item counts / human sizes; `Type` label; `Modified` relative/short date), list/grid view support, single-click select + double-click/Enter open, full keyboard navigation, live `/` filter, and optional split preview pane.

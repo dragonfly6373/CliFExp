@@ -17,6 +17,7 @@ Add an interactive Settings tab/page (opened via `:settings` or shortcut) that l
 - [ ] Explorer row rendering and `RowCacheKey` reflect the active `icon_theme` and fall back safely in ASCII mode (`config.ascii = true`)
 - [ ] Interactive Settings tab lets the user navigate options, switch icon themes with live preview in the Explorer, and save changes back to `config.toml`
 - [ ] Snapshots for Settings tab and Explorer rendered with `unicode` and `emoji` icon themes (plus `NO_COLOR` and ASCII fallback)
+- [ ] Desktop: the GUI zoom level (`egui` `zoom_factor`, `Ctrl`+`+`/`-`/`0`, ☰ menu) is a setting saved as `[ui] zoom` and restored at launch. The window size can be remembered too (added after the T044 review)
 - [ ] `update()` unit tests cover opening/deduping the Settings tab, cycling/selecting icon themes, and persisting settings
 
 ## Implementation Steps
