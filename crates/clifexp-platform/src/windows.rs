@@ -11,11 +11,7 @@ unsafe extern "system" {
 }
 
 pub(crate) fn set_hidden_attribute(path: &Path) -> io::Result<()> {
-    let wide: Vec<u16> = path
-        .as_os_str()
-        .encode_wide()
-        .chain(std::iter::once(0))
-        .collect();
+    let wide: Vec<u16> = path.as_os_str().encode_wide().chain(std::iter::once(0)).collect();
     let current = unsafe { GetFileAttributesW(wide.as_ptr()) };
     if current == INVALID_FILE_ATTRIBUTES {
         return Err(io::Error::last_os_error());

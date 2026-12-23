@@ -24,7 +24,10 @@ pub struct VPath {
 impl VPath {
     #[must_use]
     pub fn local(path: impl Into<PathBuf>) -> Self {
-        Self { backend: BackendId::Local, path: path.into() }
+        Self {
+            backend: BackendId::Local,
+            path: path.into(),
+        }
     }
 }
 
@@ -100,7 +103,12 @@ pub struct WriteOpts {
 
 impl Default for WriteOpts {
     fn default() -> Self {
-        Self { create_new: false, truncate: true, append: false, no_hide: false }
+        Self {
+            create_new: false,
+            truncate: true,
+            append: false,
+            no_hide: false,
+        }
     }
 }
 
@@ -111,10 +119,7 @@ impl<T: Read + Seek + ?Sized> ReadSeek for T {}
 pub trait VirtualFs: Send + Sync {
     fn id(&self) -> BackendId;
     fn capabilities(&self) -> VfsCaps;
-    fn read_dir(
-        &self,
-        p: &Path,
-    ) -> io::Result<Box<dyn Iterator<Item = io::Result<VDirEntry>> + Send>>;
+    fn read_dir(&self, p: &Path) -> io::Result<Box<dyn Iterator<Item = io::Result<VDirEntry>> + Send>>;
     fn metadata(&self, p: &Path) -> io::Result<VMetadata>;
     fn symlink_metadata(&self, p: &Path) -> io::Result<VMetadata>;
     fn open_read(&self, p: &Path) -> io::Result<Box<dyn ReadSeek + Send>>;
@@ -124,12 +129,7 @@ pub trait VirtualFs: Send + Sync {
     fn remove_file(&self, p: &Path) -> io::Result<()>;
     fn remove_dir(&self, p: &Path) -> io::Result<()>;
     fn create_dir(&self, p: &Path) -> io::Result<()>;
-    fn set_times(
-        &self,
-        p: &Path,
-        atime: Option<SystemTime>,
-        mtime: Option<SystemTime>,
-    ) -> io::Result<()>;
+    fn set_times(&self, p: &Path, atime: Option<SystemTime>, mtime: Option<SystemTime>) -> io::Result<()>;
     fn canonicalize(&self, p: &Path) -> io::Result<PathBuf>;
 }
 
@@ -141,7 +141,9 @@ pub struct VfsRegistry {
 impl VfsRegistry {
     #[must_use]
     pub fn new() -> Self {
-        Self { backends: HashMap::new() }
+        Self {
+            backends: HashMap::new(),
+        }
     }
 
     #[must_use]
@@ -205,15 +207,16 @@ impl VirtualFs for LocalFs {
         }
     }
 
-    fn read_dir(
-        &self,
-        p: &Path,
-    ) -> io::Result<Box<dyn Iterator<Item = io::Result<VDirEntry>> + Send>> {
+    fn read_dir(&self, p: &Path) -> io::Result<Box<dyn Iterator<Item = io::Result<VDirEntry>> + Send>> {
         let iter = fs::read_dir(p)?.map(|res| {
             res.map(|de| {
                 let path = de.path();
                 let name = de.file_name().to_string_lossy().into_owned();
-                VDirEntry { name, path, metadata: None }
+                VDirEntry {
+                    name,
+                    path,
+                    metadata: None,
+                }
             })
         });
         Ok(Box::new(iter))
@@ -312,12 +315,7 @@ impl VirtualFs for LocalFs {
         Ok(())
     }
 
-    fn set_times(
-        &self,
-        p: &Path,
-        atime: Option<SystemTime>,
-        mtime: Option<SystemTime>,
-    ) -> io::Result<()> {
+    fn set_times(&self, p: &Path, atime: Option<SystemTime>, mtime: Option<SystemTime>) -> io::Result<()> {
         let file = OpenOptions::new().write(true).open(p)?;
         let mut times = FileTimes::new();
         if let Some(a) = atime {
@@ -361,8 +359,16 @@ impl MemFs {
     #[must_use]
     pub fn with_id(id: BackendId) -> Self {
         let mut map = BTreeMap::new();
-        map.insert(PathBuf::from("/"), MemNode::Dir { mtime: SystemTime::now() });
-        Self { id, nodes: Arc::new(RwLock::new(map)) }
+        map.insert(
+            PathBuf::from("/"),
+            MemNode::Dir {
+                mtime: SystemTime::now(),
+            },
+        );
+        Self {
+            id,
+            nodes: Arc::new(RwLock::new(map)),
+        }
     }
 
     fn normalize(p: &Path) -> PathBuf {
@@ -430,7 +436,10 @@ impl Write for MemWriter {
             .map_err(|_| io::Error::other("MemFs lock poisoned"))?;
         guard.insert(
             self.path.clone(),
-            MemNode::File { data: self.buf.clone(), mtime: SystemTime::now() },
+            MemNode::File {
+                data: self.buf.clone(),
+                mtime: SystemTime::now(),
+            },
         );
         Ok(())
     }
@@ -451,10 +460,7 @@ impl VirtualFs for MemFs {
         VfsCaps::SEEK
     }
 
-    fn read_dir(
-        &self,
-        p: &Path,
-    ) -> io::Result<Box<dyn Iterator<Item = io::Result<VDirEntry>> + Send>> {
+    fn read_dir(&self, p: &Path) -> io::Result<Box<dyn Iterator<Item = io::Result<VDirEntry>> + Send>> {
         let target = Self::normalize(p);
         let guard = self
             .nodes
@@ -509,9 +515,7 @@ impl VirtualFs for MemFs {
             .map_err(|_| io::Error::other("MemFs lock poisoned"))?;
         match guard.get(&target) {
             Some(MemNode::File { data, .. }) => Ok(Box::new(Cursor::new(data.clone()))),
-            Some(MemNode::Dir { .. }) => {
-                Err(io::Error::new(io::ErrorKind::IsADirectory, "is a directory"))
-            }
+            Some(MemNode::Dir { .. }) => Err(io::Error::new(io::ErrorKind::IsADirectory, "is a directory")),
             None => Err(io::Error::new(io::ErrorKind::NotFound, "not found")),
         }
     }
@@ -525,7 +529,10 @@ impl VirtualFs for MemFs {
         if let Some(parent) = target.parent()
             && !matches!(guard.get(parent), Some(MemNode::Dir { .. }))
         {
-            return Err(io::Error::new(io::ErrorKind::NotFound, "parent directory missing"));
+            return Err(io::Error::new(
+                io::ErrorKind::NotFound,
+                "parent directory missing",
+            ));
         }
         if opts.create_new && guard.contains_key(&target) {
             return Err(io::Error::new(io::ErrorKind::AlreadyExists, "already exists"));
@@ -539,7 +546,10 @@ impl VirtualFs for MemFs {
         };
         guard.insert(
             target.clone(),
-            MemNode::File { data: existing_buf.clone(), mtime: SystemTime::now() },
+            MemNode::File {
+                data: existing_buf.clone(),
+                mtime: SystemTime::now(),
+            },
         );
         Ok(Box::new(MemWriter {
             nodes: Arc::clone(&self.nodes),
@@ -561,7 +571,10 @@ impl VirtualFs for MemFs {
         if let Some(parent) = dst.parent()
             && !matches!(guard.get(parent), Some(MemNode::Dir { .. }))
         {
-            return Err(io::Error::new(io::ErrorKind::NotFound, "destination parent missing"));
+            return Err(io::Error::new(
+                io::ErrorKind::NotFound,
+                "destination parent missing",
+            ));
         }
         let moving: Vec<(PathBuf, MemNode)> = guard
             .iter()
@@ -600,10 +613,19 @@ impl VirtualFs for MemFs {
         if let Some(parent) = dst.parent()
             && !matches!(guard.get(parent), Some(MemNode::Dir { .. }))
         {
-            return Err(io::Error::new(io::ErrorKind::NotFound, "destination parent missing"));
+            return Err(io::Error::new(
+                io::ErrorKind::NotFound,
+                "destination parent missing",
+            ));
         }
         let len = u64::try_from(data.len()).unwrap_or(u64::MAX);
-        guard.insert(dst, MemNode::File { data, mtime: SystemTime::now() });
+        guard.insert(
+            dst,
+            MemNode::File {
+                data,
+                mtime: SystemTime::now(),
+            },
+        );
         progress(len);
         Ok(len)
     }
@@ -619,9 +641,7 @@ impl VirtualFs for MemFs {
                 guard.remove(&target);
                 Ok(())
             }
-            Some(MemNode::Dir { .. }) => {
-                Err(io::Error::new(io::ErrorKind::IsADirectory, "is a directory"))
-            }
+            Some(MemNode::Dir { .. }) => Err(io::Error::new(io::ErrorKind::IsADirectory, "is a directory")),
             None => Err(io::Error::new(io::ErrorKind::NotFound, "not found")),
         }
     }
@@ -643,7 +663,10 @@ impl VirtualFs for MemFs {
             .keys()
             .any(|k| k != &target && k.parent() == Some(target.as_path()));
         if has_children {
-            return Err(io::Error::new(io::ErrorKind::DirectoryNotEmpty, "directory not empty"));
+            return Err(io::Error::new(
+                io::ErrorKind::DirectoryNotEmpty,
+                "directory not empty",
+            ));
         }
         guard.remove(&target);
         Ok(())
@@ -661,19 +684,25 @@ impl VirtualFs for MemFs {
         if let Some(parent) = target.parent()
             && !matches!(guard.get(parent), Some(MemNode::Dir { .. }))
         {
-            return Err(io::Error::new(io::ErrorKind::NotFound, "parent directory missing"));
+            return Err(io::Error::new(
+                io::ErrorKind::NotFound,
+                "parent directory missing",
+            ));
         }
-        guard.insert(target, MemNode::Dir { mtime: SystemTime::now() });
+        guard.insert(
+            target,
+            MemNode::Dir {
+                mtime: SystemTime::now(),
+            },
+        );
         Ok(())
     }
 
-    fn set_times(
-        &self,
-        _p: &Path,
-        _atime: Option<SystemTime>,
-        _mtime: Option<SystemTime>,
-    ) -> io::Result<()> {
-        Err(io::Error::new(io::ErrorKind::Unsupported, "set_times not supported on MemFs"))
+    fn set_times(&self, _p: &Path, _atime: Option<SystemTime>, _mtime: Option<SystemTime>) -> io::Result<()> {
+        Err(io::Error::new(
+            io::ErrorKind::Unsupported,
+            "set_times not supported on MemFs",
+        ))
     }
 
     fn canonicalize(&self, p: &Path) -> io::Result<PathBuf> {
@@ -711,7 +740,13 @@ mod tests {
         assert_eq!(vfs.metadata(&file_a).unwrap().size, 11);
 
         let create_new_err = vfs
-            .create_write(&file_a, WriteOpts { create_new: true, ..WriteOpts::default() })
+            .create_write(
+                &file_a,
+                WriteOpts {
+                    create_new: true,
+                    ..WriteOpts::default()
+                },
+            )
             .err()
             .unwrap();
         assert_eq!(create_new_err.kind(), io::ErrorKind::AlreadyExists);
@@ -737,11 +772,7 @@ mod tests {
         assert!(vfs.metadata(&file_b).is_err());
         assert_eq!(vfs.metadata(&file_c).unwrap().size, 11);
 
-        let names: Vec<String> = vfs
-            .read_dir(&sub)
-            .unwrap()
-            .map(|r| r.unwrap().name)
-            .collect();
+        let names: Vec<String> = vfs.read_dir(&sub).unwrap().map(|r| r.unwrap().name).collect();
         assert!(names.contains(&"a.txt".to_owned()));
         assert!(names.contains(&"c.txt".to_owned()));
 

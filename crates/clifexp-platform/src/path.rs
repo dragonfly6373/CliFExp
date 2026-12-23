@@ -41,12 +41,7 @@ pub fn normalize_user_path(input: &str, cwd: &Path, home: &Path) -> PathBuf {
 }
 
 #[must_use]
-pub fn normalize_user_path_for(
-    input: &str,
-    cwd: &Path,
-    home: &Path,
-    platform: Platform,
-) -> PathBuf {
+pub fn normalize_user_path_for(input: &str, cwd: &Path, home: &Path, platform: Platform) -> PathBuf {
     if platform.is_windows() {
         PathBuf::from(normalize_windows(
             input,
@@ -68,12 +63,7 @@ pub fn display_path(path: &Path, home: &Path, max_width: usize) -> String {
 }
 
 #[must_use]
-pub fn display_path_for(
-    path: &Path,
-    home: &Path,
-    max_width: usize,
-    platform: Platform,
-) -> String {
+pub fn display_path_for(path: &Path, home: &Path, max_width: usize, platform: Platform) -> String {
     let raw = path.to_string_lossy();
     let home_raw = home.to_string_lossy();
     let (cleaned, cleaned_home) = if platform.is_windows() {
@@ -436,7 +426,13 @@ mod tests {
             ("~", unix_cwd, unix_home, Platform::Unix, "/home/alice"),
             ("~/docs", unix_cwd, unix_home, Platform::Unix, "/home/alice/docs"),
             ("~/a/../b", unix_cwd, unix_home, Platform::Unix, "/home/alice/b"),
-            ("~bob/file", unix_cwd, unix_home, Platform::Unix, "/home/alice/work/~bob/file"),
+            (
+                "~bob/file",
+                unix_cwd,
+                unix_home,
+                Platform::Unix,
+                "/home/alice/work/~bob/file",
+            ),
             ("", unix_cwd, unix_home, Platform::Unix, "/home/alice/work"),
             (".", unix_cwd, unix_home, Platform::Unix, "/home/alice/work"),
             ("..", unix_cwd, unix_home, Platform::Unix, "/home/alice"),
@@ -444,14 +440,50 @@ mod tests {
             ("../../../../..", unix_cwd, unix_home, Platform::Unix, "/"),
             ("/", unix_cwd, unix_home, Platform::Unix, "/"),
             ("///a//b/./c/..", unix_cwd, unix_home, Platform::Unix, "/a/b"),
-            ("foo/bar", unix_cwd, unix_home, Platform::Unix, "/home/alice/work/foo/bar"),
-            ("foo\\bar", unix_cwd, unix_home, Platform::Unix, "/home/alice/work/foo\\bar"),
+            (
+                "foo/bar",
+                unix_cwd,
+                unix_home,
+                Platform::Unix,
+                "/home/alice/work/foo/bar",
+            ),
+            (
+                "foo\\bar",
+                unix_cwd,
+                unix_home,
+                Platform::Unix,
+                "/home/alice/work/foo\\bar",
+            ),
             ("/a/b\\c/d", unix_cwd, unix_home, Platform::Unix, "/a/b\\c/d"),
-            ("~/docs", "/Users/alice/p", "/Users/alice", Platform::MacOs, "/Users/alice/docs"),
-            ("../x", "/Users/alice/p", "/Users/alice", Platform::MacOs, "/Users/alice/x"),
+            (
+                "~/docs",
+                "/Users/alice/p",
+                "/Users/alice",
+                Platform::MacOs,
+                "/Users/alice/docs",
+            ),
+            (
+                "../x",
+                "/Users/alice/p",
+                "/Users/alice",
+                Platform::MacOs,
+                "/Users/alice/x",
+            ),
             ("~", win_cwd, win_home, Platform::Windows, r"C:\Users\alice"),
-            ("~/docs", win_cwd, win_home, Platform::Windows, r"C:\Users\alice\docs"),
-            (r"~\docs\a", win_cwd, win_home, Platform::Windows, r"C:\Users\alice\docs\a"),
+            (
+                "~/docs",
+                win_cwd,
+                win_home,
+                Platform::Windows,
+                r"C:\Users\alice\docs",
+            ),
+            (
+                r"~\docs\a",
+                win_cwd,
+                win_home,
+                Platform::Windows,
+                r"C:\Users\alice\docs\a",
+            ),
             (r"C:\x", win_cwd, win_home, Platform::Windows, r"C:\x"),
             ("C:/x", win_cwd, win_home, Platform::Windows, r"C:\x"),
             ("c:/x/y\\z", win_cwd, win_home, Platform::Windows, r"C:\x\y\z"),
@@ -461,22 +493,82 @@ mod tests {
             (r"C:\", win_cwd, win_home, Platform::Windows, r"C:\"),
             (r"C:\a\..\b", win_cwd, win_home, Platform::Windows, r"C:\b"),
             (r"C:\a\..\..\..", win_cwd, win_home, Platform::Windows, r"C:\"),
-            (r"\\server\share\dir\file", win_cwd, win_home, Platform::Windows, r"\\server\share\dir\file"),
-            (r"\\server\share\a\..\b", win_cwd, win_home, Platform::Windows, r"\\server\share\b"),
-            (r"\\server\share\..\..\x", win_cwd, win_home, Platform::Windows, r"\\server\share\x"),
-            (r"\\?\C:\Users\alice", win_cwd, win_home, Platform::Windows, r"C:\Users\alice"),
-            (r"\\?\UNC\server\share\sub", win_cwd, win_home, Platform::Windows, r"\\server\share\sub"),
+            (
+                r"\\server\share\dir\file",
+                win_cwd,
+                win_home,
+                Platform::Windows,
+                r"\\server\share\dir\file",
+            ),
+            (
+                r"\\server\share\a\..\b",
+                win_cwd,
+                win_home,
+                Platform::Windows,
+                r"\\server\share\b",
+            ),
+            (
+                r"\\server\share\..\..\x",
+                win_cwd,
+                win_home,
+                Platform::Windows,
+                r"\\server\share\x",
+            ),
+            (
+                r"\\?\C:\Users\alice",
+                win_cwd,
+                win_home,
+                Platform::Windows,
+                r"C:\Users\alice",
+            ),
+            (
+                r"\\?\UNC\server\share\sub",
+                win_cwd,
+                win_home,
+                Platform::Windows,
+                r"\\server\share\sub",
+            ),
             ("/c/Users", win_cwd, win_home, Platform::Windows, r"C:\Users"),
-            ("/d/projects/app", win_cwd, win_home, Platform::Windows, r"D:\projects\app"),
+            (
+                "/d/projects/app",
+                win_cwd,
+                win_home,
+                Platform::Windows,
+                r"D:\projects\app",
+            ),
             ("/c", win_cwd, win_home, Platform::Windows, r"C:\"),
             ("/mnt/c/Users", win_cwd, win_home, Platform::Windows, r"C:\Users"),
-            ("/mnt/e/data/file.txt", win_cwd, win_home, Platform::Windows, r"E:\data\file.txt"),
+            (
+                "/mnt/e/data/file.txt",
+                win_cwd,
+                win_home,
+                Platform::Windows,
+                r"E:\data\file.txt",
+            ),
             ("/mnt/c", win_cwd, win_home, Platform::Windows, r"C:\"),
             ("/", win_cwd, win_home, Platform::Windows, r"C:\"),
             ("/", r"D:\work", win_home, Platform::Windows, r"D:\"),
-            ("/Windows/System32", r"D:\work", win_home, Platform::Windows, r"D:\Windows\System32"),
-            ("sub/dir", win_cwd, win_home, Platform::Windows, r"C:\Users\alice\work\sub\dir"),
-            (r"..\other", win_cwd, win_home, Platform::Windows, r"C:\Users\alice\other"),
+            (
+                "/Windows/System32",
+                r"D:\work",
+                win_home,
+                Platform::Windows,
+                r"D:\Windows\System32",
+            ),
+            (
+                "sub/dir",
+                win_cwd,
+                win_home,
+                Platform::Windows,
+                r"C:\Users\alice\work\sub\dir",
+            ),
+            (
+                r"..\other",
+                win_cwd,
+                win_home,
+                Platform::Windows,
+                r"C:\Users\alice\other",
+            ),
             ("", win_cwd, win_home, Platform::Windows, r"C:\Users\alice\work"),
         ];
 

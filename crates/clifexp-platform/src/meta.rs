@@ -87,7 +87,13 @@ impl Entry {
                 Ok(tmeta) => (tmeta.is_dir(), false),
                 Err(_) => (false, true),
             };
-            (EntryKind::Link { target_is_dir, broken }, target)
+            (
+                EntryKind::Link {
+                    target_is_dir,
+                    broken,
+                },
+                target,
+            )
         } else if ft.is_dir() {
             (EntryKind::Dir, None)
         } else if ft.is_file() {
@@ -151,8 +157,7 @@ fn extract_perms(name: &str, meta: &Metadata) -> Option<Perms> {
     const FILE_ATTRIBUTE_SYSTEM: u32 = 0x4;
     const FILE_ATTRIBUTE_ARCHIVE: u32 = 0x20;
     let attrs = meta.file_attributes();
-    let pathext = std::env::var("PATHEXT")
-        .unwrap_or_else(|_| ".COM;.EXE;.BAT;.CMD;.VBS;.JS;.PS1".to_owned());
+    let pathext = std::env::var("PATHEXT").unwrap_or_else(|_| ".COM;.EXE;.BAT;.CMD;.VBS;.JS;.PS1".to_owned());
     Some(Perms::Windows {
         readonly: (attrs & FILE_ATTRIBUTE_READONLY) != 0,
         hidden: (attrs & FILE_ATTRIBUTE_HIDDEN) != 0,
@@ -183,9 +188,9 @@ pub fn is_windows_executable(name: &str, pathext: &str) -> bool {
 pub fn format_perms(kind: EntryKind, perms: Option<&Perms>) -> String {
     match perms {
         Some(Perms::Unix(mode)) => format_unix_perms(kind, *mode),
-        Some(Perms::Windows { readonly, executable, .. }) => {
-            format_windows_perms(kind, *readonly, *executable)
-        }
+        Some(Perms::Windows {
+            readonly, executable, ..
+        }) => format_windows_perms(kind, *readonly, *executable),
         None => "?".to_owned(),
     }
 }
@@ -245,12 +250,7 @@ pub fn format_windows_perms(kind: EntryKind, readonly: bool, executable: bool) -
 }
 
 #[must_use]
-pub fn format_windows_attrs(
-    hidden: bool,
-    system: bool,
-    archive: bool,
-    readonly: bool,
-) -> String {
+pub fn format_windows_attrs(hidden: bool, system: bool, archive: bool, readonly: bool) -> String {
     let h = if hidden { 'H' } else { '-' };
     let s = if system { 'S' } else { '-' };
     let a = if archive { 'A' } else { '-' };
@@ -302,11 +302,7 @@ pub fn format_mtime(mtime: Option<SystemTime>, fmt: &str) -> String {
 }
 
 #[must_use]
-pub fn format_mtime_with_offset(
-    mtime: Option<SystemTime>,
-    offset_secs: i64,
-    fmt: &str,
-) -> String {
+pub fn format_mtime_with_offset(mtime: Option<SystemTime>, offset_secs: i64, fmt: &str) -> String {
     let Some(t) = mtime else {
         return "-".to_owned();
     };
@@ -392,7 +388,13 @@ mod tests {
         assert_eq!(format_unix_perms(EntryKind::Dir, 0o755), "drwxr-xr-x");
         assert_eq!(format_unix_perms(EntryKind::File, 0o644), "-rw-r--r--");
         assert_eq!(
-            format_unix_perms(EntryKind::Link { target_is_dir: false, broken: false }, 0o777),
+            format_unix_perms(
+                EntryKind::Link {
+                    target_is_dir: false,
+                    broken: false
+                },
+                0o777
+            ),
             "lrwxrwxrwx"
         );
         assert_eq!(format_unix_perms(EntryKind::File, 0o4755), "-rwsr-xr-x");
@@ -446,7 +448,13 @@ mod tests {
         let broken = dir.path().join("broken_link");
         symlink("does_not_exist", &broken).unwrap();
         let entry = Entry::from_path(&broken);
-        assert_eq!(entry.kind, EntryKind::Link { target_is_dir: false, broken: true });
+        assert_eq!(
+            entry.kind,
+            EntryKind::Link {
+                target_is_dir: false,
+                broken: true
+            }
+        );
         assert_eq!(entry.link_target.as_deref(), Some(Path::new("does_not_exist")));
         assert!(entry.error.is_none());
 

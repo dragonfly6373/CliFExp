@@ -41,20 +41,12 @@ impl From<&GeneralConfig> for ListOptions {
     }
 }
 
-pub fn list_vpath(
-    registry: &VfsRegistry,
-    vpath: &VPath,
-    opts: &ListOptions,
-) -> io::Result<Vec<Entry>> {
+pub fn list_vpath(registry: &VfsRegistry, vpath: &VPath, opts: &ListOptions) -> io::Result<Vec<Entry>> {
     let vfs = registry.resolve(vpath)?;
     list_dir(vfs.as_ref(), &vpath.path, opts)
 }
 
-pub fn list_dir(
-    vfs: &dyn VirtualFs,
-    path: &Path,
-    opts: &ListOptions,
-) -> io::Result<Vec<Entry>> {
+pub fn list_dir(vfs: &dyn VirtualFs, path: &Path, opts: &ListOptions) -> io::Result<Vec<Entry>> {
     let iter = vfs.read_dir(path)?;
     let has_hidden_attr = vfs.capabilities().contains(VfsCaps::HIDDEN_ATTR);
 
@@ -74,11 +66,7 @@ pub fn list_dir(
     Ok(entries)
 }
 
-fn build_entries(
-    vfs: &dyn VirtualFs,
-    raw: Vec<VDirEntry>,
-    keep_all_hidden_attr: bool,
-) -> Vec<Entry> {
+fn build_entries(vfs: &dyn VirtualFs, raw: Vec<VDirEntry>, keep_all_hidden_attr: bool) -> Vec<Entry> {
     if raw.len() <= PARALLEL_THRESHOLD {
         let mut out = Vec::with_capacity(raw.len());
         for de in raw {
@@ -90,9 +78,7 @@ fn build_entries(
         return out;
     }
 
-    let workers = thread::available_parallelism()
-        .map_or(2, NonZero::get)
-        .min(8);
+    let workers = thread::available_parallelism().map_or(2, NonZero::get).min(8);
     let chunk_size = raw.len().div_ceil(workers);
     let mut chunks: Vec<Vec<VDirEntry>> = Vec::with_capacity(workers);
     let mut iter = raw.into_iter();
@@ -185,16 +171,9 @@ pub fn compare_entries(a: &Entry, b: &Entry, opts: &ListOptions) -> Ordering {
 
     let primary = match opts.sort {
         SortBy::Name => natural_cmp(&a.name, &b.name),
-        SortBy::Size => a
-            .size
-            .cmp(&b.size)
-            .then_with(|| natural_cmp(&a.name, &b.name)),
-        SortBy::Mtime => a
-            .mtime
-            .cmp(&b.mtime)
-            .then_with(|| natural_cmp(&a.name, &b.name)),
-        SortBy::Ext => natural_cmp_ci(entry_ext(a), entry_ext(b))
-            .then_with(|| natural_cmp(&a.name, &b.name)),
+        SortBy::Size => a.size.cmp(&b.size).then_with(|| natural_cmp(&a.name, &b.name)),
+        SortBy::Mtime => a.mtime.cmp(&b.mtime).then_with(|| natural_cmp(&a.name, &b.name)),
+        SortBy::Ext => natural_cmp_ci(entry_ext(a), entry_ext(b)).then_with(|| natural_cmp(&a.name, &b.name)),
     };
 
     if opts.sort_reverse {
@@ -208,7 +187,11 @@ pub fn compare_entries(a: &Entry, b: &Entry, opts: &ListOptions) -> Ordering {
 pub const fn is_dir_like(kind: EntryKind) -> bool {
     matches!(
         kind,
-        EntryKind::Dir | EntryKind::Link { target_is_dir: true, .. }
+        EntryKind::Dir
+            | EntryKind::Link {
+                target_is_dir: true,
+                ..
+            }
     )
 }
 
@@ -350,27 +333,42 @@ mod tests {
         let names: Vec<&str> = entries.iter().map(|e| e.name.as_str()).collect();
         assert_eq!(names, vec!["a_dir", "z_dir", "file2.rs", "file10.txt"]);
 
-        let rev_name = ListOptions { sort_reverse: true, ..ListOptions::default() };
+        let rev_name = ListOptions {
+            sort_reverse: true,
+            ..ListOptions::default()
+        };
         sort_entries(&mut entries, &rev_name);
         let names: Vec<&str> = entries.iter().map(|e| e.name.as_str()).collect();
         assert_eq!(names, vec!["z_dir", "a_dir", "file10.txt", "file2.rs"]);
 
-        let by_size = ListOptions { sort: SortBy::Size, ..ListOptions::default() };
+        let by_size = ListOptions {
+            sort: SortBy::Size,
+            ..ListOptions::default()
+        };
         sort_entries(&mut entries, &by_size);
         let names: Vec<&str> = entries.iter().map(|e| e.name.as_str()).collect();
         assert_eq!(names, vec!["a_dir", "z_dir", "file10.txt", "file2.rs"]);
 
-        let by_mtime = ListOptions { sort: SortBy::Mtime, ..ListOptions::default() };
+        let by_mtime = ListOptions {
+            sort: SortBy::Mtime,
+            ..ListOptions::default()
+        };
         sort_entries(&mut entries, &by_mtime);
         let names: Vec<&str> = entries.iter().map(|e| e.name.as_str()).collect();
         assert_eq!(names, vec!["a_dir", "z_dir", "file2.rs", "file10.txt"]);
 
-        let by_ext = ListOptions { sort: SortBy::Ext, ..ListOptions::default() };
+        let by_ext = ListOptions {
+            sort: SortBy::Ext,
+            ..ListOptions::default()
+        };
         sort_entries(&mut entries, &by_ext);
         let names: Vec<&str> = entries.iter().map(|e| e.name.as_str()).collect();
         assert_eq!(names, vec!["a_dir", "z_dir", "file2.rs", "file10.txt"]);
 
-        let mixed = ListOptions { dirs_first: false, ..ListOptions::default() };
+        let mixed = ListOptions {
+            dirs_first: false,
+            ..ListOptions::default()
+        };
         sort_entries(&mut entries, &mixed);
         let names: Vec<&str> = entries.iter().map(|e| e.name.as_str()).collect();
         assert_eq!(names, vec!["a_dir", "file2.rs", "file10.txt", "z_dir"]);
@@ -406,7 +404,10 @@ mod tests {
         let with_hidden = list_dir(
             &mem,
             Path::new("/"),
-            &ListOptions { show_hidden: true, ..ListOptions::default() },
+            &ListOptions {
+                show_hidden: true,
+                ..ListOptions::default()
+            },
         )
         .unwrap();
         let names: Vec<&str> = with_hidden.iter().map(|e| e.name.as_str()).collect();
@@ -440,4 +441,3 @@ mod tests {
         assert_eq!(entries[10].name, "item_10");
     }
 }
-

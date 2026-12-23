@@ -17,4 +17,3 @@ fn bench_list_10k(c: &mut Criterion) {
 
 criterion_group!(benches, bench_list_10k);
 criterion_main!(benches);
-
