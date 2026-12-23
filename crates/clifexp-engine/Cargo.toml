@@ -13,9 +13,11 @@ repository.workspace = true
 
 [dependencies]
 clifexp-platform.workspace = true
+globset.workspace = true
 unicode-width.workspace = true
 
 [dev-dependencies]
+assert_fs.workspace = true
 proptest.workspace = true
 
 [lints]

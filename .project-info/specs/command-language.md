@@ -72,6 +72,27 @@ word       = { unquoted | single_quoted | double_quoted | escape } ;
    `no match: <pattern>` (bash `failglob` behavior, which is safer for `rm`).
 4. **Path normalization** of path-typed operands (filesystem-platform.md §2).
 
+### Expansion details (T031, `clifexp_engine::expand`)
+- `Expander { platform, cwd, home, vars, glob }` expands a `Command` or a `Word` into `Arg { text, span }`. `Expander::path(arg)`
+  is step 4, called by builtins for path-typed operands. A leading `~` that is still in an argument at that point came from
+  quoted text, so `path` treats it as a file name (`./~`) and does not expand it again.
+- `$HOME` and `$PWD` come from the context (`home`, `cwd`). Other names come from `Vars` (environment plus engine variables;
+  names are case-insensitive on Windows). An **unknown variable is an error** `unbound variable: $NAME`, pointing at the
+  variable, instead of expanding to empty. This is safer for commands like `rm $DIR/x`.
+- Variable values and the home directory are never re-split and never globbed, quoted or not. Only unquoted literal text
+  can glob.
+- An array variable (v1.5 `$SEL`) gives one argument per element, like bash `"$@"`: text before it joins the first element and
+  text after it joins the last (`pre$SEL` → `pre<first>`, …). An empty array alone gives no argument.
+- A word globs when its unquoted text contains `*`, `?` or a closed `[…]` class. An unclosed `[` and `{…}` are literal (no
+  brace expansion). The pattern passed to `GlobProvider::glob(pattern, cwd, platform)` escapes literal metacharacters as
+  one-character classes (`[*]`, `[[]`, `[]]`, `[{]`).
+- `FsGlob` walks through `VirtualFs`: `*`/`?`/`[…]` never cross a separator; `**` matches zero or more directories and does
+  not follow symlinked directories; a final `**` means `**/*`. Names starting with `.` match only when the pattern component
+  starts with `.`. A trailing separator keeps directories only. Matching is case-sensitive on Unix and case-insensitive on
+  macOS and Windows. Results are sorted, deduplicated, and keep the literal prefix as typed (`./*.md` → `./c.md`,
+  `/abs/*.md` → `/abs/c.md`); on Windows, `\` joins matched components when the pattern used `\`.
+- Errors: `no match: <pattern>` (the expanded word) and `invalid pattern: <pattern>: <reason>` both point at the word.
+
 ## 4. Built-in Commands (v1.0)
 
 Flags are parsed per command with `clap` (`try_parse_from`), so `-rf` is equivalent to `-r -f` and `--help` prints usage in the Output tab.

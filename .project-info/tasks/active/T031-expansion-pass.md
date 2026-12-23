@@ -2,12 +2,12 @@
 
 ## Metadata
 - **Owner:** nguyen.dang@evolus.vn and Claude Code (Opus 5.5)
-- **Branch:** task/T031-expansion-pass
+- **Branch:** dev/init_app
 - **Parent Plan:** [.project-info/plans/v1.0-mvp.md] (Phase 3: Command Engine)
 - **Canonical KB Docs:** EvolusKB: none applicable (no Rust/TUI coverage, searched 2026-12-18). Upstream: docs.rs/globset, docs.rs/glob
 - **Local Specs & ADRs:** .project-info/specs/command-language.md, .project-info/specs/filesystem-platform.md; .project-info/adr/0005-in-process-command-engine.md
 - **Depends on:** T030, T020
-- **Status:** Backlog
+- **Status:** Active (activated 2026-12-23)
 
 ## Objective
 Implement expansion in this order: variables (env, `$HOME`, `$PWD`; array-valued variables supported structurally for v1.5 `$SEL`), tilde,

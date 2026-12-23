@@ -1,7 +1,5 @@
 use std::fmt;
 
-use unicode_width::UnicodeWidthChar;
-
 use super::lexer::Operator;
 use super::span::Span;
 
@@ -34,19 +32,7 @@ impl ParseError {
 
     #[must_use]
     pub fn caret_line(&self, input: &str) -> String {
-        let start = input.floor_char_boundary(self.span.start);
-        let end = input.floor_char_boundary(self.span.end).max(start);
-        let mut line = String::new();
-        for c in input[..start].chars() {
-            if c == '\t' {
-                line.push('\t');
-            } else {
-                line.extend(std::iter::repeat_n(' ', c.width().unwrap_or(0)));
-            }
-        }
-        let carets: usize = input[start..end].chars().map(|c| c.width().unwrap_or(1)).sum();
-        line.extend(std::iter::repeat_n('^', carets.max(1)));
-        line
+        self.span.caret_line(input)
     }
 
     #[must_use]

@@ -929,7 +929,9 @@ dependencies = [
 name = "clifexp-engine"
 version = "0.1.0"
 dependencies = [
+ "assert_fs",
  "clifexp-platform",
+ "globset",
  "proptest",
  "unicode-width",
 ]
