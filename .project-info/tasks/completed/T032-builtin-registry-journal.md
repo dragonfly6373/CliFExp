@@ -7,7 +7,7 @@
 - **Canonical KB Docs:** EvolusKB: none applicable (no Rust/TUI coverage, searched 2026-12-18). Upstream: docs.rs/clap (try_parse_from, derive)
 - **Local Specs & ADRs:** .project-info/specs/command-language.md, .project-info/specs/architecture.md; .project-info/adr/0005-in-process-command-engine.md
 - **Depends on:** T031, T029
-- **Status:** Active
+- **Status:** Completed (user-approved 2026-12-23)
 
 ## Objective
 Create the builtin framework: a static registry (name, aliases, summary, arg spec for completion, `fn`), clap-derive argument structs
