@@ -128,6 +128,7 @@ drop columns in this order: perms, mtime, size.
 | `Alt+1..9` (`Ctrl+1` alias) | Go to tab n |
 | `Ctrl+C` | Cancel the running job, otherwise clear the message |
 | `?` | Open the help tab (keymap and command list rendered as a StyledDoc) |
+| `Ctrl` + `+`/`=` / `-` / `0` (desktop; `Cmd` on macOS) | Zoom the whole GUI in / out / reset, in 10% steps (egui `zoom_factor`, multiplied with the OS scale factor). The key translator leaves these chords to egui. Also in the ☰ menu |
 
 ### Explorer
 | Key | Action |

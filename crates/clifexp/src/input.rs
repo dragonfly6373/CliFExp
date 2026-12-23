@@ -17,6 +17,9 @@ impl KeyTranslator {
                 ..
             } => {
                 self.last_modifiers = *modifiers;
+                if is_zoom_shortcut(*key, *modifiers) {
+                    return false;
+                }
                 if *pressed && let Some(input) = key_input(*key, *modifiers) {
                     out.push(AppEvent::Key(input));
                 }
@@ -46,6 +49,10 @@ impl KeyTranslator {
             _ => false,
         }
     }
+}
+
+pub const fn is_zoom_shortcut(key: Key, modifiers: Modifiers) -> bool {
+    modifiers.command && !modifiers.alt && matches!(key, Key::Plus | Key::Equals | Key::Minus | Key::Num0)
 }
 
 fn ctrl_char(ch: char) -> AppEvent {
@@ -176,7 +183,7 @@ mod tests {
             press(Key::Num3, Modifiers::ALT),
             Event::Text("3".into()),
             press(Key::Period, Modifiers::ALT),
-            press(Key::Minus, Modifiers::CTRL),
+            press(Key::Minus, Modifiers::ALT),
         ]);
         assert_eq!(
             out,
@@ -184,9 +191,22 @@ mod tests {
                 key(KeyCode::Char('d'), KeyModifiers::CONTROL),
                 key(KeyCode::Char('3'), KeyModifiers::ALT),
                 key(KeyCode::Char('.'), KeyModifiers::ALT),
-                key(KeyCode::Char('-'), KeyModifiers::CONTROL),
+                key(KeyCode::Char('-'), KeyModifiers::ALT),
             ]
         );
+    }
+
+    #[test]
+    fn zoom_shortcuts_are_left_for_egui() {
+        let mut translator = KeyTranslator::default();
+        let mut out = Vec::new();
+        for key in [Key::Plus, Key::Equals, Key::Minus, Key::Num0] {
+            assert!(!translator.translate(&press(key, Modifiers::COMMAND), &mut out));
+            assert!(!translator.translate(&press(key, Modifiers::COMMAND | Modifiers::SHIFT), &mut out));
+        }
+        assert!(out.is_empty());
+        assert!(translator.translate(&press(Key::Minus, Modifiers::NONE), &mut out));
+        assert!(translator.translate(&press(Key::Equals, Modifiers::CTRL | Modifiers::ALT), &mut out));
     }
 
     #[test]

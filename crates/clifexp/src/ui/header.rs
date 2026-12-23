@@ -148,6 +148,9 @@ fn menu(ui: &mut Ui, ctx: &mut DrawCtx<'_>) {
             ctx.intents.push(AppEvent::Action(Action::OpenHelp));
         }
         ui.separator();
+        ui.label(RichText::new(zoom_label(ui.ctx().zoom_factor())).weak());
+        egui::gui_zoom::zoom_menu_buttons(ui);
+        ui.separator();
         if ui.button("Quit (q)").clicked() {
             ctx.intents.push(AppEvent::Action(Action::Quit));
         }
@@ -163,6 +166,11 @@ fn preview_hint(state: &clifexp_core::state::AppState) -> String {
     }
 }
 
+#[allow(clippy::cast_possible_truncation)]
+fn zoom_label(factor: f32) -> String {
+    format!("Zoom {}%", (factor * 100.0).round() as i32)
+}
+
 pub fn icon(icon: MaterialIcon) -> RichText {
     icon.rich_text()
 }
@@ -171,4 +179,16 @@ pub fn icon_button(ui: &mut Ui, glyph: MaterialIcon, enabled: bool, hint: &str) 
     ui.add_enabled(enabled, Button::new(icon(glyph).size(ICON_SIZE)))
         .on_hover_text(hint)
         .on_disabled_hover_text(hint)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn zoom_label_rounds_to_whole_percent() {
+        assert_eq!(zoom_label(1.0), "Zoom 100%");
+        assert_eq!(zoom_label(1.1_f32), "Zoom 110%");
+        assert_eq!(zoom_label(0.7_f32), "Zoom 70%");
+    }
 }

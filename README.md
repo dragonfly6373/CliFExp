@@ -80,7 +80,12 @@ cargo run -p clifexp -- /path/to/dir
 | `r`/`F5`, `~` | Reload, go home |
 | Column header click | Sort by that column (click again to reverse) |
 | Toolbar buttons | List / grid view, show or hide the preview pane |
+| `Ctrl`+`+`/`=`, `Ctrl`+`-`, `Ctrl`+`0` (`Cmd` on macOS) | Zoom the interface in, out, or reset (also in the ☰ menu) |
 | `q` or close the window | Quit |
+
+The app follows the OS display scale (Windows and macOS display settings; `Xft.dpi` or the Wayland output scale on
+Linux), and the zoom keys scale on top of that. To force a scale on X11, set `WINIT_X11_SCALE_FACTOR`, for example
+`WINIT_X11_SCALE_FACTOR=1.5 cargo run -p clifexp`.
 
 Drag the preview pane's left edge to resize it. On narrow windows the `Type` column and then the preview pane are
 hidden automatically.

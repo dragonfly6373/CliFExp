@@ -103,3 +103,33 @@ Build the Desktop GUI Explorer view in `crates/clifexp` matching `.project-info/
   - The link type label lowercases the target label ("Link to markdown").
 - **Changes:** README.md: status, a feature matrix per frontend, and the desktop mouse and keyboard table.
 - **Next:** user approval to retire T044, then the Phase 2.5 exit gate (3-OS CI deferred: branch not pushed).
+
+### 2026-12-23 (Session 3: formatting, DPI and window scaling)
+- **Changes:**
+  - Ran `cargo fmt` on `clifexp-platform` (whitespace only); `cargo fmt --all -- --check` now passes.
+  - Fixed GUI zoom. `raw_input_hook` removed every key event, so egui's built-in `Ctrl`+`+`/`=`/`-`/`0` zoom never fired. `input::is_zoom_shortcut` now leaves these chords to egui.
+  - The ☰ menu shows the zoom level with Zoom In / Zoom Out / Reset buttons (`egui::gui_zoom::zoom_menu_buttons`).
+  - README and ui-layout-and-state.md §6 updated.
+- **Verified:**
+  - `cargo test --workspace`: 219 passed, 0 failed (desktop lib 41: new `zoom_shortcuts_are_left_for_egui` and `zoom_label_rounds_to_whole_percent`).
+  - clippy `-D warnings` clean; `cargo fmt --all -- --check` clean.
+  - Xvfb matrix (`-noreset`, so root properties survive), window size from `xdotool getwindowgeometry`:
+
+    | Screen | Scale source | Window (physical px) | Logical px |
+    |---|---|---|---|
+    | 1366x768 | x1 | 1280x768 | clamped to the monitor |
+    | 1920x1080 | `WINIT_X11_SCALE_FACTOR=1.5` | 1920x1080 | 1280x720, clamped |
+    | 1920x1080 | `Xft.dpi` 144 | 1920x1080 | 1.5x |
+    | 1920x1080 | `Xft.dpi` 120 | 1600x1000 | 1.25x |
+    | 2560x1440 | x2 | 2560x1440 | 1280x720 |
+    | 3840x2160 | x2 | 2560x1600 | 1280x800 |
+    | 1280x800 | x1.5 | 1280x800 | 853x533 |
+
+    - Text and icons are crisp at 2x.
+    - At 853 logical px wide, the preview pane and the header title hide themselves.
+  - Zoom: `Ctrl`+`=` ×3 enlarges the UI (the preview auto-hides as the logical width shrinks); `Ctrl`+`0` resets. A plain `-`/`=`/`+`/`0` still types into the CLI (`:a-b=c+0`). The menu shows "Zoom 110%". stderr stays empty.
+- **Not covered / open:**
+  - The zoom level and window size are not persisted: eframe's `persistence` feature is off and the config has no `ui.zoom`.
+  - The Wayland fractional scale and a scale change when moving between monitors were not tested (Xvfb only).
+  - `MIN_WINDOW` 720x480 logical is not clamped to the monitor. Above about 1.6x on a 768 px tall screen, the minimum size is taller than the screen.
+- **Next:** user approval to retire T044.
