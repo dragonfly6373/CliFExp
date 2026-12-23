@@ -17,13 +17,13 @@ spans and recognizes `&&`, `;`, a trailing `&` and the unsupported `| < >` with 
 - [x] ≥ 60 table-driven tests: quoting, escapes (Unix vs Windows backslash rules), empty quotes, unterminated quotes (error span), `~`, `$VAR` inside quotes, operators with and without spaces
 - [x] proptest: for any word w, `lex(quote(w))` yields exactly `[w]`
 - [x] Errors carry a span, and a helper renders the caret line
-- [ ] A fuzz harness (`cargo fuzz` target) runs for 60 s without panics (optional on CI, required locally once)
+- [x] A fuzz harness (`cargo fuzz` target) runs for 60 s without panics (optional on CI, required locally once)
 
 ## Implementation Steps
 - [x] Define the Token/Span/AST types in `clifexp-engine::syntax`
 - [x] Implement the lexer with a `Platform` parameter
 - [x] Implement the parser
-- [ ] Tests, proptest and fuzz target (tests and proptest done; the 60 s local fuzz run is pending)
+- [x] Tests, proptest and fuzz target
 
 ## Session Notes & Progress Ledger
 ### 2026-12-23 (Session 1)
@@ -44,3 +44,7 @@ spans and recognizes `&&`, `;`, a trailing `&` and the unsupported `| < >` with 
 - **Blocker:** the 60 s `cargo fuzz` run needs a nightly toolchain and `cargo-fuzz`, neither installed on this machine. Command once
   installed: `cd crates/clifexp-engine && cargo +nightly fuzz run parse -- -max_total_time=60`.
 - **Next:** run the fuzz target once locally, then ask for user review to retire T030; next task is T031 (expansion over `WordPart`).
+- **Fuzz run (same day, user-approved install):** installed `nightly` (rustc 1.103.0-nightly 2026-12-22) and `cargo-fuzz 0.13.2`.
+  `cargo +nightly fuzz run parse -- -max_total_time=60` → `Done 340708 runs in 61 second(s)`, cov 739, ft 3627, corpus 903,
+  no crashes or panics. The fuzz blocker above is resolved.
+- **Next:** user review to retire T030; then T031 (expansion over `WordPart`).
