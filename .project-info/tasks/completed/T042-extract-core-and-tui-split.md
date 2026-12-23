@@ -7,7 +7,7 @@
 - **Canonical KB Docs:** EvolusKB: none applicable
 - **Local Specs & ADRs:** .project-info/specs/architecture.md; .project-info/adr/0020-desktop-gui-egui-eframe.md, .project-info/adr/0002-cargo-workspace-crate-boundaries.md
 - **Depends on:** T028, T029
-- **Status:** Active
+- **Status:** Completed (approved 2026-12-23)
 
 ## Objective
 Extract UI-agnostic state, pure `update()`, `WorkerPool`, `Effect` handlers, and preview loader from `crates/clifexp` into `crates/clifexp-core` (replacing `crossterm::event::KeyEvent` with a UI-agnostic `KeyInput` or abstract event type), and move the existing `ratatui`/`crossterm` terminal frontend into `crates/clifexp-tui` as a companion binary.
