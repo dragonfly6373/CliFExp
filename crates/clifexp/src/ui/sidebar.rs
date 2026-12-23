@@ -7,11 +7,32 @@ use egui_material_icons::icons::{
     ICON_MOVIE, ICON_MUSIC_NOTE,
 };
 
-use super::header::icon;
+use super::DrawCtx;
+use super::header::{self, icon};
 use crate::places::{self, Place, PlaceIcon, Places};
-use crate::theme::{ICON_SIZE, ROW_HEIGHT};
+use crate::theme::{HEADER_HEIGHT, ICON_SIZE, ROW_HEIGHT};
 
-pub fn show(ui: &mut Ui, state: &AppState, places: &Places, intents: &mut Vec<AppEvent>) {
+pub fn show(ui: &mut Ui, ctx: &mut DrawCtx<'_>) {
+    let width = ui.available_width();
+    let _ = ui.allocate_ui_with_layout(
+        vec2(width, HEADER_HEIGHT),
+        Layout::left_to_right(Align::Center),
+        |ui| {
+            ui.set_min_size(vec2(width, HEADER_HEIGHT));
+            header::nav(ui, ctx);
+        },
+    );
+    let panel = ui.max_rect();
+    let y = panel.top() + HEADER_HEIGHT;
+    ui.painter().hline(
+        (panel.left() - 8.0)..=(panel.right() + 8.0),
+        y,
+        ui.visuals().widgets.noninteractive.bg_stroke,
+    );
+    places_list(ui, ctx.state, &ctx.ui_state.places, ctx.intents);
+}
+
+fn places_list(ui: &mut Ui, state: &AppState, places: &Places, intents: &mut Vec<AppEvent>) {
     let cwd = &state.explorer.cwd.path;
     let all: Vec<&Place> = places.places.iter().chain(&places.devices).collect();
     let active = places::active_index(all.iter().copied(), cwd);

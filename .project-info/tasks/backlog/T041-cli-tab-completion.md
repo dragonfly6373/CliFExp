@@ -12,7 +12,7 @@
 
 ## Objective
 Implement `Tab` completion in the CLI: complete the command name at word 0, flags of the current builtin when the word starts with `-`, and otherwise paths
-relative to the cwd (quoting spaces, adding a trailing separator for dirs). In the Desktop GUI (`.project-info/ui-design/png/3_command_autocomplete.png`), render inline ghost-text completion in the CLI bar plus a floating Autocomplete Popup anchored above it with `DIRECTORIES` (item counts, bold match highlight) and `HISTORY` (relative timestamps) sections and footer hints (`Tab complete · ↑↓ select · Enter run · Ctrl+R search history`). In `clifexp-tui`, complete the common prefix and show up to 8 candidates in the status line.
+relative to the cwd (quoting spaces, adding a trailing separator for dirs). In the Desktop GUI (`.project-info/ui-design/png/3_command_autocomplete.png`), render inline ghost-text completion (weak text after the cursor, part of the command panel's wrapped monospace galley in `ui/cli.rs`) in the terminal-style command panel plus a floating Autocomplete Popup anchored to the panel's top edge, left-aligned with the prompt text and never covering the sidebar (ui-layout-and-state.md §1), with `DIRECTORIES` (item counts, bold match highlight) and `HISTORY` (relative timestamps) sections and footer hints (`Tab complete · ↑↓ select · Enter run · Ctrl+R search history`). In `clifexp-tui`, complete the common prefix and show up to 8 candidates in the status line.
 
 ## Acceptance Criteria
 - [ ] Tests: `c<Tab>` → candidates cd/cp; `cp -<Tab>` lists flags; a path with spaces is completed with quoting; hidden files only when the prefix starts with `.`

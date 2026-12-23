@@ -1,81 +1,144 @@
+use std::sync::Arc;
+
 use clifexp_core::event::AppEvent;
 use clifexp_core::state::{Action, AppState};
-use egui::{
-    Align, CornerRadius, FontId, Frame, Layout, Margin, RichText, Sense, Stroke, TextStyle, Ui, vec2,
-};
-use egui_material_icons::icons::ICON_TERMINAL;
+use egui::text::{CCursor, LayoutJob, TextFormat};
+use egui::{Align2, Color32, FontId, Galley, Margin, Rect, Sense, Stroke, TextStyle, Ui, pos2, vec2};
 
-use super::header::icon;
-use crate::theme::{self, ICON_SIZE};
+use crate::theme;
 use crate::view::{self, CliView};
 
 const PLACEHOLDER: &str = "Type a command — ls, cd, cp, mv, rm, grep, open …";
+const MARGIN: Margin = Margin::symmetric(12, 8);
+const HINT_GAP: f32 = 16.0;
+const MAX_FRACTION: f32 = 0.4;
 
-pub fn show(ui: &mut Ui, state: &AppState, intents: &mut Vec<AppEvent>) {
-    let cli = view::cli_view(state);
-    let active = matches!(cli, CliView::Active { .. });
-    let stroke = if active {
-        Stroke::new(1.5, theme::ACCENT)
-    } else {
-        ui.visuals().widgets.noninteractive.bg_stroke
+pub struct CliLayout {
+    active: bool,
+    text: Arc<Galley>,
+    hints: Option<Arc<Galley>>,
+    cursor: Option<CCursor>,
+    height: f32,
+}
+
+pub fn layout(ui: &Ui, state: &AppState, width: f32, max_height: f32) -> CliLayout {
+    let font = mono(ui);
+    let text_width = (width - MARGIN.sum().x).max(40.0);
+    let (active, text, hints, cursor) = match view::cli_view(state) {
+        CliView::Idle => {
+            let hints = hints_galley(ui);
+            let wrap = (text_width - hints.size().x - HINT_GAP).max(40.0);
+            let mut job = prompt_job(':', ui.visuals().weak_text_color(), &font);
+            job.append(
+                PLACEHOLDER,
+                0.0,
+                TextFormat::simple(font, ui.visuals().weak_text_color()),
+            );
+            job.wrap.max_width = wrap;
+            job.wrap.max_rows = 1;
+            (false, ui.fonts_mut(|f| f.layout_job(job)), Some(hints), None)
+        }
+        CliView::Active {
+            prompt,
+            before,
+            after,
+        } => {
+            let color = ui.visuals().text_color();
+            let mut job = prompt_job(prompt, theme::ACCENT, &font);
+            job.append(&before, 0.0, TextFormat::simple(font.clone(), color));
+            job.append(&after, 0.0, TextFormat::simple(font, color));
+            job.wrap.max_width = text_width;
+            let cursor = CCursor::new(2 + before.chars().count());
+            (true, ui.fonts_mut(|f| f.layout_job(job)), None, Some(cursor))
+        }
     };
-    let response = Frame::new()
-        .fill(ui.visuals().extreme_bg_color)
-        .stroke(stroke)
-        .corner_radius(CornerRadius::same(4))
-        .inner_margin(Margin::symmetric(10, 4))
-        .show(ui, |ui| {
-            ui.set_min_size(vec2(ui.available_width(), ui.available_height()));
-            ui.horizontal_centered(|ui| {
-                ui.spacing_mut().item_spacing.x = 0.0;
-                let color = if active {
-                    theme::ACCENT
-                } else {
-                    ui.visuals().weak_text_color()
-                };
-                ui.label(icon(ICON_TERMINAL).size(ICON_SIZE).color(color));
-                ui.add_space(10.0);
-                match &cli {
-                    CliView::Idle => idle(ui),
-                    CliView::Active {
-                        prompt,
-                        before,
-                        after,
-                    } => editing(ui, *prompt, before, after),
-                }
-            });
-        })
-        .response
-        .interact(Sense::click());
-    if response.clicked() && !active {
-        intents.push(AppEvent::Action(Action::FocusCliCommand));
+    let cap = (max_height * MAX_FRACTION).max(theme::CLI_HEIGHT);
+    let height = (text.size().y + MARGIN.sum().y).clamp(theme::CLI_HEIGHT, cap);
+    CliLayout {
+        active,
+        text,
+        hints,
+        cursor,
+        height,
     }
 }
 
-fn idle(ui: &mut Ui) {
-    ui.label(RichText::new(PLACEHOLDER).weak());
-    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-        ui.spacing_mut().item_spacing.x = 4.0;
-        ui.label(RichText::new("help").weak());
-        ui.label(RichText::new("?").strong());
-        ui.label(RichText::new(" · ").weak());
-        ui.label(RichText::new("focus").weak());
-        ui.label(RichText::new(":").strong());
-    });
+impl CliLayout {
+    pub const fn height(&self) -> f32 {
+        self.height
+    }
 }
 
-fn editing(ui: &mut Ui, prompt: char, before: &str, after: &str) {
-    let font = TextStyle::Monospace.resolve(ui.style());
-    let font = FontId::monospace(font.size + 1.0);
-    ui.label(
-        RichText::new(format!("{prompt} "))
-            .font(font.clone())
-            .strong()
-            .color(theme::ACCENT),
+pub const fn margin() -> Margin {
+    MARGIN
+}
+
+pub fn show(ui: &mut Ui, layout: &CliLayout, intents: &mut Vec<AppEvent>) {
+    let inner = ui.max_rect();
+    let panel = inner + MARGIN;
+    let response = ui.interact(panel, ui.make_persistent_id("cli-panel"), Sense::click());
+    if response.clicked() && !layout.active {
+        intents.push(AppEvent::Action(Action::FocusCliCommand));
+    }
+    let painter = ui.painter().with_clip_rect(panel);
+    if layout.active {
+        painter.hline(
+            panel.x_range(),
+            panel.top() + 0.75,
+            Stroke::new(1.5, theme::ACCENT),
+        );
+    }
+    let size = layout.text.size();
+    let top = if size.y < inner.height() {
+        inner.center().y - size.y / 2.0
+    } else {
+        inner.top()
+    };
+    let origin = pos2(inner.left(), top);
+    let text_color = ui.visuals().text_color();
+    painter.galley(origin, Arc::clone(&layout.text), text_color);
+    if let Some(cursor) = layout.cursor {
+        let caret = layout.text.pos_from_cursor(cursor).translate(origin.to_vec2());
+        painter.rect_filled(
+            Rect::from_min_size(caret.min, vec2(2.0, caret.height())),
+            0.0,
+            text_color,
+        );
+    }
+    if let Some(hints) = &layout.hints {
+        let row = layout.text.rows.first().map_or(size.y, |r| r.height());
+        let anchor = pos2(inner.right(), top + row / 2.0);
+        let rect = Align2::RIGHT_CENTER.anchor_size(anchor, hints.size());
+        painter.galley(rect.min, Arc::clone(hints), text_color);
+    }
+}
+
+fn mono(ui: &Ui) -> FontId {
+    let base = TextStyle::Monospace.resolve(ui.style());
+    FontId::monospace(base.size + 1.0)
+}
+
+fn prompt_job(prompt: char, color: Color32, font: &FontId) -> LayoutJob {
+    let mut job = LayoutJob::default();
+    job.append(
+        &format!("{prompt} "),
+        0.0,
+        TextFormat::simple(font.clone(), color),
     );
-    ui.label(RichText::new(before).font(font.clone()));
-    let height = ui.fonts_mut(|f| f.row_height(&font));
-    let (rect, _) = ui.allocate_exact_size(vec2(2.0, height), Sense::hover());
-    ui.painter().rect_filled(rect, 0.0, ui.visuals().text_color());
-    ui.label(RichText::new(after).font(font));
+    job
+}
+
+fn hints_galley(ui: &Ui) -> Arc<Galley> {
+    let font = TextStyle::Body.resolve(ui.style());
+    let strong = ui.visuals().strong_text_color();
+    let weak = ui.visuals().weak_text_color();
+    let mut job = LayoutJob::default();
+    for (idx, (key, desc)) in [(":", "focus"), ("?", "help")].into_iter().enumerate() {
+        if idx > 0 {
+            job.append(" · ", 0.0, TextFormat::simple(font.clone(), weak));
+        }
+        job.append(key, 0.0, TextFormat::simple(font.clone(), strong));
+        job.append(&format!(" {desc}"), 0.0, TextFormat::simple(font.clone(), weak));
+    }
+    ui.fonts_mut(|f| f.layout_job(job))
 }

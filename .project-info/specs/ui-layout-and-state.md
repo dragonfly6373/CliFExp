@@ -6,16 +6,42 @@
 ## 1. Screen Layout
 
 ### Desktop GUI (`clifexp`, `eframe`/`egui` — ref: `.project-info/ui-design/png/1_explorer.png`–`4_document_preview.png`)
-Native OS window with docked panels matching the UI design mockups:
+Native OS window with docked panels, laid out like VS Code: a full-height sidebar on the left, a
+full-width status bar at the bottom, and the header, tab bar, main viewport and command panel stacked to
+the right of the sidebar.
+
+```
+┌────────────┬────────────────────────────────────────────────────┐
+│ >_  <-  -> │ Home > projects > app       [search][list][grid][=]│  header
+│────────────├────────────────────────────────────────────────────┤
+│ Home       │ ~/projects/app | README.md x | ...   Ctrl+Tab      │  tab bar
+│ Recent     ├────────────────────────────────────────────────────┤
+│ ...        │ Name            Size      Type        Modified     │  main viewport
+│ Projects   │ src             12 items  Folder      Today        │  (+ right preview pane)
+│ Trash      │ ...                                                │
+│────────────│                                                    │
+│ Filesystem │                                                    │
+│ disk usage ├────────────────────────────────────────────────────┤
+│            │ : cp README.md ~/projects/...    : focus · ? help  │  command panel (grows upward)
+├────────────┴────────────────────────────────────────────────────┤
+│ NORMAL  14 items · 1 selected   Sort: Name · Tab 1/4 · Item 7/14│  status bar (full width)
+└─────────────────────────────────────────────────────────────────┘
+```
+
+Panel order in `ui::draw` decides which bar spans what: status bar → places sidebar → header → tab bar →
+command panel (height computed before the panel from the wrapped command text) → central panel.
+
+The PNG exports in `ui-design/png/` predate this shell layout (2026-12-23). `PencilDesign.epgz` is the
+source of truth until they are re-exported.
 
 | Region | Panel | Content |
 |---|---|---|
-| Header toolbar | `TopBottomPanel::top` | App icon (`>_`), Back/Forward history (`←` `→`), interactive path breadcrumbs (`Home | projects | app`), centered folder title + subtitle path, Search button (`🔍`), List/Grid view toggle, Menu (`☰`). |
-| Tab bar | `TopBottomPanel::top` | Pinned Explorer tab (`~/projects/app`) + closable document tabs (`README.md ×`, `architecture.pdf ×`) + reusable `Output` tab; right-side shortcut hint (`Ctrl+Tab next tab · :q close tab`). |
-| Places sidebar | `SidePanel::left` | Quick places (`Home`, `Recent`, `Starred`, `Documents`, `Downloads`, `Pictures`, `Projects`, `Trash`), divider, Devices/Remotes (`Filesystem`, `USB Drive`, `sftp` in v2.5), and bottom disk-space bar (`182 GB free of 476 GB`). |
+| Header toolbar | `TopBottomPanel::top` (right of the sidebar) | Interactive path breadcrumbs (`Home | projects | app`) starting at the sidebar's right edge, Search button (`🔍`), List/Grid view toggle, Preview toggle, Menu (`☰`). No centered folder title (the window title still shows `<folder> — clifexp`). |
+| Tab bar | `TopBottomPanel::top` below the header (right of the sidebar) | Pinned Explorer tab (`~/projects/app`) + closable document tabs (`README.md ×`, `architecture.pdf ×`) + reusable `Output` tab; right-side shortcut hint (`Ctrl+Tab next tab · :q close tab`). |
+| Places sidebar | `SidePanel::left`, drawn right after the status bar so it spans the full height above it | Header-height top strip with the app icon (`>_`) and Back/Forward history (`←` `→`) above a divider aligned with the header's bottom edge, then quick places (`Home`, `Recent`, `Starred`, `Documents`, `Downloads`, `Pictures`, `Projects`, `Trash`), divider, Devices/Remotes (`Filesystem`, `USB Drive`, `sftp` in v2.5), and bottom disk-space bar (`182 GB free of 476 GB`). |
 | Main viewport | `CentralPanel` | Explorer file table (`Name` with file-type icons & Git badges, `Size`/item count, `Type`, `Modified`) or active document/output tab (`DocViewer` + right-hand `CONTENTS` TOC panel). |
-| Status bar | `TopBottomPanel::bottom` | Mode pill badge (`NORMAL` blue, `VIEWER` green, `COMMAND` orange, `PREVIEW` purple), context summary + inline key hints, and right-aligned `Sort · Hidden · Tab i/n · Item k/m`. Mode mapping (T043): CLI focus in either `:` or `/` mode is `COMMAND`. The image modal and document/output tabs are `VIEWER`. `PREVIEW` is reserved for the floating preview overlays (T044/Phase 5). Otherwise the mode is `NORMAL`. Sort direction is shown as `asc`/`desc`, because egui's default fonts have no arrow glyphs. |
-| Integrated CLI bar | `TopBottomPanel::bottom` | Persistent bottom command/filter bar (`>_ Type a command — ls, cd, cp, mv, rm, grep, open ...`, `: focus · ? help`) with inline ghost-text completion and floating Autocomplete Popup (`DIRECTORIES` + `HISTORY` sections, ref: `3_command_autocomplete.png`). |
+| Status bar | `TopBottomPanel::bottom`, drawn first: the bottom row of the window at full width, under the sidebar too (VS Code status bar) | Mode pill badge (`NORMAL` blue, `VIEWER` green, `COMMAND` orange, `PREVIEW` purple), context summary + inline key hints, and right-aligned `Sort · Hidden · Tab i/n · Item k/m`. Mode mapping (T043): CLI focus in either `:` or `/` mode is `COMMAND`. The image modal and document/output tabs are `VIEWER`. `PREVIEW` is reserved for the floating preview overlays (T044/Phase 5). Otherwise the mode is `NORMAL`. Sort direction is shown as `asc`/`desc`, because egui's default fonts have no arrow glyphs. |
+| Integrated CLI bar | `TopBottomPanel::bottom` above the status bar, right of the sidebar (same width as the header/breadcrumbs), styled like the VS Code terminal panel | Flat terminal-style panel (`extreme_bg_color` fill, no input box or icon): monospace `: ` / `/ ` prompt line, idle placeholder `: Type a command — …` with `: focus · ? help` right-aligned, accent top border when focused. The command text wraps at the panel width and the panel grows upward (at least 40 px, at most 40% of the space right of the sidebar). Inline ghost-text completion is drawn weak after the cursor on the same wrapped line. The floating Autocomplete Popup (`DIRECTORIES` + `HISTORY` sections, ref: `3_command_autocomplete.png`) is anchored to the panel's top edge, left-aligned with the prompt text, and never covers the sidebar (T041). |
 
 - Places sidebar as built (T043): only places with a real directory are listed (Home, Desktop, Documents, Downloads, Pictures, Music, Videos from the OS user dirs, plus Projects when `~/projects`, `~/Projects`, `~/src`, `~/code` or `~/dev` exists), followed by `Devices` → `Filesystem` (`/` or the drive root). `Recent`, `Starred` and `Trash` appear once their features exist (Trash: T077). The disk-space bar is pending: it needs a free/total-space query that `clifexp-platform` does not have yet.
 - Full mouse support (click to select, double-click to open/enter dir, scroll wheel, click breadcrumbs/sidebar/tabs/TOC/links) alongside all keyboard shortcuts in §6.

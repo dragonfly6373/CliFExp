@@ -51,19 +51,6 @@ pub struct DrawCtx<'a> {
 }
 
 pub fn draw(ui: &mut Ui, ctx: &mut DrawCtx<'_>, viewport_cells: &mut Option<(u16, u16)>) {
-    let bar = Frame::side_top_panel(ui.style()).inner_margin(Margin::symmetric(8, 4));
-    Panel::top("header")
-        .exact_size(theme::HEADER_HEIGHT)
-        .frame(bar)
-        .show(ui, |ui| header::show(ui, ctx));
-    Panel::top("tabs")
-        .exact_size(theme::TAB_BAR_HEIGHT)
-        .frame(Frame::side_top_panel(ui.style()).inner_margin(Margin::symmetric(8, 0)))
-        .show(ui, |ui| tabbar::show(ui, ctx.state, ctx.intents));
-    Panel::bottom("cli")
-        .exact_size(theme::CLI_HEIGHT)
-        .frame(Frame::side_top_panel(ui.style()).inner_margin(Margin::symmetric(8, 4)))
-        .show(ui, |ui| cli::show(ui, ctx.state, ctx.intents));
     Panel::bottom("status")
         .exact_size(theme::STATUS_HEIGHT)
         .frame(Frame::side_top_panel(ui.style()).inner_margin(Margin::symmetric(8, 2)))
@@ -73,9 +60,32 @@ pub fn draw(ui: &mut Ui, ctx: &mut DrawCtx<'_>, viewport_cells: &mut Option<(u16
         .default_size(theme::SIDEBAR_WIDTH)
         .min_size(140.0)
         .max_size(360.0)
-        .show(ui, |ui| {
-            sidebar::show(ui, ctx.state, &ctx.ui_state.places, ctx.intents);
-        });
+        .frame(Frame::side_top_panel(ui.style()).inner_margin(Margin {
+            left: 8,
+            right: 8,
+            top: 0,
+            bottom: 4,
+        }))
+        .show(ui, |ui| sidebar::show(ui, ctx));
+    let bar = Frame::side_top_panel(ui.style()).inner_margin(Margin::symmetric(8, 4));
+    Panel::top("header")
+        .exact_size(theme::HEADER_HEIGHT)
+        .frame(bar)
+        .show(ui, |ui| header::show(ui, ctx));
+    Panel::top("tabs")
+        .exact_size(theme::TAB_BAR_HEIGHT)
+        .frame(Frame::side_top_panel(ui.style()).inner_margin(Margin::symmetric(8, 0)))
+        .show(ui, |ui| tabbar::show(ui, ctx.state, ctx.intents));
+    let free = ui.available_rect_before_wrap();
+    let cli_layout = cli::layout(ui, ctx.state, free.width(), free.height());
+    Panel::bottom("cli")
+        .exact_size(cli_layout.height())
+        .frame(
+            Frame::side_top_panel(ui.style())
+                .fill(ui.visuals().extreme_bg_color)
+                .inner_margin(cli::margin()),
+        )
+        .show(ui, |ui| cli::show(ui, &cli_layout, ctx.intents));
     egui::CentralPanel::default().show(ui, |ui| {
         *viewport_cells = Some(central::show(ui, ctx));
     });
