@@ -1,7 +1,7 @@
 # Spec: UI Layout, Modes & Keymap
 
 - **Status:** Living — Desktop UI visual source: `.project-info/ui-design/` (`PencilDesign.epgz`, `png/1_explorer.png`–`4_document_preview.png`, `prototype/index.html`); TUI source: `input/wireframe.md` §1–4
-- **ADRs:** 0004 (state machine), 0006 (output routing), 0020 (Desktop GUI `egui`/`eframe` + `clifexp-tui`), 0008 (TUI images)
+- **ADRs:** 0004 (state machine), 0006 (output routing), 0020 (Desktop GUI `egui`/`eframe` + `clifexp-tui`), 0008 (TUI images), 0022 (proposed: GNOME Files–style desktop refresh)
 
 ## 1. Screen Layout
 
@@ -33,6 +33,15 @@ command panel (height computed before the panel from the wrapped command text) �
 
 The PNG exports in `ui-design/png/` predate this shell layout (2026-12-23). `PencilDesign.epgz` is the
 source of truth until they are re-exported.
+
+> **Planned refresh (adr/0022 proposed, Phase 2.6: T066/T067).** The table below describes the shell as built (T043/T044).
+> T066 moves back/forward into the header next to a single rounded **location pill**: `/` segments, scroll-off fade, middle
+> elision, a `Ctrl+L` editable entry and a `⋮` folder menu. A **view split button** replaces the list/grid/preview buttons, and
+> the ☰ app menu moves to a new **sidebar header strip** (search, title, menu). On desktop the `/` filter is shown in a centred
+> **search entry** under the header instead of the CLI bar; the core state is still `Focus::Cli(Filter)`. The tab bar hides while
+> only the Explorer tab is open. T067 restyles the list: comfortable 48 px rows, rounded inset selection, SI sizes and
+> friendly dates. T068 adds a Keyboard Shortcuts dialog (`Ctrl+?`, ☰ menu) generated from the keymap. Rewrite this section when
+> T066–T068 land.
 
 | Region | Panel | Content |
 |---|---|---|
@@ -144,6 +153,11 @@ drop columns in this order: perms, mtime, size.
 | Message | Overrides the line for 4 s (info) or until the next key (error). Color shows the level. |
 
 ## 6. Keymap (v1.0 defaults; remapping is out of scope until a config ADR adds it)
+
+> **Planned (adr/0022 §9–10, proposed):** the bindings below stay as they are; the GNOME Files defaults are not adopted. Phase 2.6
+> adds only new chords for new desktop actions: `Ctrl+L` edit location, `F9` sidebar, `Shift+Ctrl+N` new folder, `Alt+Return`
+> properties and `Ctrl+?` Keyboard Shortcuts dialog. The dialog (T068) and the Help tab (T057) are generated from the same
+> `clifexp-core` shortcut catalogue, built from these tables.
 
 ### Global (any viewport mode)
 | Key | Action |

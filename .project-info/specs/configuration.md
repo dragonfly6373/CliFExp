@@ -31,6 +31,10 @@ modal_percent = 80
 icons = false                 # nerd-font icons (off by default)
 theme = "terminal"            # terminal (16-color) | truecolor theme name for syntect
 date_format = "%Y-%m-%d %H:%M"
+# Desktop only, planned (adr/0022 proposed; T066/T067):
+# density = "comfortable"     # comfortable (48 px rows) | compact (28 px rows)
+# tab_bar = "auto"            # auto (hidden while only the Explorer tab is open) | always
+# client_decorations = false  # true: draw window controls in the header bar instead of OS decorations
 
 [cache]                       # v2.5
 remote_max_bytes = 1_073_741_824

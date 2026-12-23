@@ -6,7 +6,7 @@
 - **Parent Plan:** [.project-info/plans/v1.0-mvp.md] (Phase 5: Document Tabs)
 - **Canonical KB Docs:** EvolusKB: none applicable (no Rust/TUI coverage, searched 2026-12-18). Upstream: —
 - **Local Specs & ADRs:** .project-info/specs/ui-layout-and-state.md, .project-info/specs/command-language.md; —
-- **Depends on:** T051, T040, T015
+- **Depends on:** T051, T040, T015, T068 (shared shortcut catalogue)
 - **Status:** Backlog
 
 ## Objective
@@ -19,7 +19,7 @@ from the code. `:help cp` jumps to that command's section.
 - [ ] `:help unknown` gives an error message
 
 ## Implementation Steps
-- [ ] Implement the help generator
+- [ ] Implement the help generator. The keymap section renders `clifexp_core::state::shortcuts::shortcut_catalogue()` (T068), so the Help tab, the desktop Shortcuts dialog and the TUI list the same keys
 - [ ] Wire the commands and key
 - [ ] Tests
 
