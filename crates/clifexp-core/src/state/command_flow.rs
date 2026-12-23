@@ -5,6 +5,7 @@ use clifexp_engine::exec::{Choice, CommandOutcome, ExecConfig, PromptRequest, Ui
 use crate::command::{CommandRequest, ReplyTx};
 use crate::event::Effect;
 use crate::state::cli::CliErrorCaret;
+use crate::state::history::NavMove;
 use crate::state::req::ReqId;
 use crate::state::types::{AppState, ConfirmAction, ConfirmState, MessageLevel, Overlay, RunningCommand};
 use crate::state::update::{navigate_to, reload_explorer};
@@ -27,6 +28,12 @@ pub(super) fn start_command(state: &mut AppState, line: String) -> Vec<Effect> {
         home,
         show_hidden: state.explorer.show_hidden,
         config: ExecConfig::from(&state.config.file),
+        oldpwd: state
+            .explorer
+            .history
+            .peek(NavMove::Back)
+            .map(|previous| previous.path.clone()),
+        utc_offset_secs: state.config.utc_offset_secs,
     })]
 }
 
@@ -97,6 +104,10 @@ pub(super) fn command_done(
         match effect {
             UiEffect::ChangeDir(path) => change_dir = Some(path),
             UiEffect::Reload => reload = true,
+            UiEffect::SetShowHidden(show) => {
+                state.explorer.show_hidden = show;
+                reload = true;
+            }
         }
     }
     if let Some(path) = change_dir {
@@ -414,6 +425,34 @@ mod tests {
             panic!("expected one LoadDir, got {effects:?}");
         };
         assert_eq!(path.path, PathBuf::from("/w/sub"));
+    }
+
+    #[test]
+    fn show_hidden_effect_and_oldpwd_round_trip() {
+        let mut state = new_state();
+        let req = submit(&mut state, "ls -a");
+        let mut out = outcome("ls -a", &[]);
+        out.effects = vec![UiEffect::SetShowHidden(true)];
+        let effects = done(&mut state, req, out);
+        assert!(state.explorer.show_hidden);
+        let [Effect::LoadDir { opts, .. }] = effects.as_slice() else {
+            panic!("expected one LoadDir, got {effects:?}");
+        };
+        assert!(opts.show_hidden);
+
+        state
+            .explorer
+            .history
+            .commit(ReqId::default(), clifexp_platform::vfs::VPath::local("/w"));
+        let effects = command_flow_start(&mut state, "cd -");
+        let [Effect::RunCommand(request)] = effects.as_slice() else {
+            panic!("expected RunCommand");
+        };
+        assert_eq!(request.oldpwd, Some(PathBuf::from("/w")));
+    }
+
+    fn command_flow_start(state: &mut AppState, line: &str) -> Vec<Effect> {
+        start_command(state, line.to_owned())
     }
 
     #[test]

@@ -23,6 +23,8 @@ pub struct CommandRequest {
     pub home: PathBuf,
     pub show_hidden: bool,
     pub config: ExecConfig,
+    pub oldpwd: Option<PathBuf>,
+    pub utc_offset_secs: i64,
 }
 
 #[derive(Clone)]
@@ -108,6 +110,8 @@ impl RunCommandHandler {
         ctx.vars = Vars::from_env();
         ctx.show_hidden = request.show_hidden;
         ctx.config = request.config;
+        ctx.oldpwd.clone_from(&request.oldpwd);
+        ctx.utc_offset_secs = request.utc_offset_secs;
         ctx.cancel = cancel.flag();
         ctx.prompter = Arc::new(ChannelPrompter {
             req: request.req,
@@ -216,6 +220,8 @@ mod tests {
             home: PathBuf::from("/w"),
             show_hidden: false,
             config: ExecConfig::default(),
+            oldpwd: None,
+            utc_offset_secs: 0,
         })
     }
 

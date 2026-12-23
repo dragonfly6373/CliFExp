@@ -44,6 +44,8 @@ pub struct ExecContext {
     pub config: ExecConfig,
     pub cancel: Arc<AtomicBool>,
     pub prompter: Arc<dyn Prompter>,
+    pub oldpwd: Option<PathBuf>,
+    pub utc_offset_secs: i64,
 }
 
 impl ExecContext {
@@ -60,6 +62,8 @@ impl ExecContext {
             config: ExecConfig::default(),
             cancel: Arc::new(AtomicBool::new(false)),
             prompter: Arc::new(NoPrompter),
+            oldpwd: None,
+            utc_offset_secs: 0,
         }
     }
 

@@ -30,6 +30,7 @@ impl Status {
 pub enum UiEffect {
     ChangeDir(PathBuf),
     Reload,
+    SetShowHidden(bool),
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]

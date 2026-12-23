@@ -1152,6 +1152,8 @@ pub struct Config {
     pub ascii: bool,
     /// Home directory used for `~` path shortening.
     pub home_dir: Option<PathBuf>,
+    /// Local UTC offset in seconds, used by commands that print times (`ls -l`, `:log`).
+    pub utc_offset_secs: i64,
 }
 
 /// Root application state owned exclusively by the main UI thread.

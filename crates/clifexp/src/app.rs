@@ -44,6 +44,7 @@ impl CliFExpApp {
         let mut state = AppState::new(start_dir);
         state.apply_loaded_config(loaded_config);
         state.config.home_dir = home_dir;
+        state.config.utc_offset_secs = i64::from(utc_offset.whole_seconds());
         state.explorer.child_counts_enabled = true;
 
         let (app_tx, rx) = crossbeam_channel::unbounded();

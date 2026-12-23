@@ -205,6 +205,19 @@ job as `(done_bytes, total_bytes)` when the total is knowable via a pre-scan, ot
 The Output tab is a normal document tab: it is scrollable, `/` search works, and `:export txt` saves it.
 `grep -n` results are rendered so that `Enter` on a result line opens that file in a tab at that line (T058).
 
+### Navigation builtins (T034, `clifexp_engine::builtins::nav`)
+- `cd [DIR]`: no DIR → `ExecContext.home`; `-` → `ExecContext.oldpwd` (the top of the Explorer's Back history), printed like bash, or
+  `cd: OLDPWD not set`. The target must exist (`cd: <dir>: no such file or directory`), be a directory after following links
+  (`cd: <dir>: not a directory`) and be listable (`cd: <dir>: permission denied`). Success emits `UiEffect::ChangeDir`.
+- `pwd` prints `ExecContext.cwd` (one line → status line).
+- `ls` with no PATH and neither `-l` nor `-R` prints nothing: `ls -a` emits `UiEffect::SetShowHidden(!show_hidden)` (toggle), any other
+  bare form emits `UiEffect::Reload`. Otherwise (no PATH means `.`) it prints one name per line: file operands first, then each directory
+  under a `<operand>:` header when there are several operands or `-R`, blocks separated by an empty line. Names are sorted
+  case-insensitively; `-a` adds names starting with `.` (no `.`/`..` entries). `-l` prints `perms size YYYY-MM-DD HH:MM name` with aligned
+  columns (T022 `format_perms`; bytes, or `format_size` with `-h`; local time from `ExecContext.utc_offset_secs`) and `name -> target`
+  for links. `-R` descends at most 3 levels below each operand and does not follow symlinked directories. Missing or unreadable
+  operands are reported (`ls: <op>: <reason>`) and the rest is still listed (status 1). `-1` is accepted (output is always one per line).
+
 ### Execution plumbing (T033, `clifexp_core::{command, state::command_flow}`)
 - Enter in command mode first tries the in-process UI commands (`q`, `quit`, `close`, `tab`, `tabclose`, `reload`; T040 adds the rest; a
   leading `:` is ignored). Anything else becomes `Effect::RunCommand(CommandRequest { req, line, cwd, home, show_hidden, config })` with the

@@ -1,5 +1,7 @@
 mod args;
 mod echo;
+mod fsutil;
+mod nav;
 
 use std::fmt;
 
@@ -7,6 +9,7 @@ use clap::ValueHint;
 
 pub use args::BuiltinArgs;
 pub use echo::Echo;
+pub use nav::{Cd, Ls, Pwd};
 
 use crate::exec::{CmdError, ExecContext, Output};
 use crate::expand::Arg;
@@ -161,7 +164,12 @@ pub struct Registry {
     builtins: &'static [Builtin],
 }
 
-static STANDARD: [Builtin; 1] = [Builtin::of::<Echo>()];
+static STANDARD: [Builtin; 4] = [
+    Builtin::of::<Cd>(),
+    Builtin::of::<Echo>(),
+    Builtin::of::<Ls>(),
+    Builtin::of::<Pwd>(),
+];
 
 impl Registry {
     #[must_use]
