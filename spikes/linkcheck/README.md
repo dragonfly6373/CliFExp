@@ -4,7 +4,7 @@ A throwaway binary that calls one real API from every C-risky dependency (git2, 
 pdf-extract, arboard, trash, crossterm) with the feature set of adr/0019. It's a standalone package (its own
 `[workspace]` and `Cargo.lock`), excluded from the product workspace, so its dependencies never reach the product graph.
 
-The results and decisions are in `.project-info/adr/0019-static-link-spike-results.md`. The release pipeline (T063)
+The results and decisions are in `project-info/adr/0019-static-link-spike-results.md`. The release pipeline (T063)
 reuses `check-static.sh` and this toolchain. Delete this directory when T063 has promoted the script.
 
 ## Reproduce

@@ -1,0 +1,84 @@
+{
+  "maxParallel": 1,
+  "docLanguage": "en",
+  "baseBranch": "dev/init_app",
+  "worktreeRoot": "../CliFExp-wt",
+  "allowedTools": [
+    "Read",
+    "Edit",
+    "Write",
+    "Grep",
+    "Glob"
+  ],
+  "approval": "plan",
+  "fields": {
+    "Session Notes": "Session Notes & Progress Ledger"
+  },
+  "testCommands": [
+    {
+      "name": "fmt",
+      "run": "cargo fmt --all --check",
+      "covers": [
+        "**/*.rs",
+        "rustfmt.toml"
+      ]
+    },
+    {
+      "name": "clippy",
+      "run": "cargo clippy --workspace --all-targets --all-features --locked -- -D warnings",
+      "covers": [
+        "crates/**",
+        "Cargo.toml",
+        "Cargo.lock",
+        "clippy.toml",
+        "rust-toolchain.toml"
+      ]
+    },
+    {
+      "name": "test",
+      "run": "cargo test --all-features --locked",
+      "covers": [
+        "crates/**",
+        "tests/**",
+        "Cargo.toml",
+        "Cargo.lock",
+        "rust-toolchain.toml"
+      ],
+      "select": {
+        "crates/clifexp/**": "-p clifexp",
+        "crates/clifexp-tui/**": "-p clifexp-tui",
+        "crates/clifexp-core/**": "-p clifexp-core -p clifexp -p clifexp-tui"
+      }
+    },
+    {
+      "name": "deps",
+      "run": "scripts/check-dep-direction.sh",
+      "covers": [
+        "**/Cargo.toml",
+        "Cargo.lock",
+        "scripts/check-dep-direction.sh"
+      ]
+    }
+  ],
+  "startCheck": "cargo build --workspace --locked && python3 -I scripts/check-terminal-restore.py target/debug/clifexp-tui",
+  "stateFile": "project-info/tasks/runs/team-state.md",
+  "softTouches": [
+    "project-info/specs/**"
+  ],
+  "buildTimeoutMinutes": 60,
+  "reviewTimeoutMinutes": 20,
+  "stallMinutes": 15,
+  "minFreeGB": 10,
+  "autoAccept": [],
+  "safetyPaths": [],
+  "buildTurnLimit": 120,
+  "buildContextLimit": 100000,
+  "models": {
+    "prepare": "sonnet",
+    "reviewDelta": "sonnet",
+    "buildFix": "sonnet"
+  },
+  "resumeContextMax": 30000,
+  "docsEditable": [],
+  "efforts": {}
+}

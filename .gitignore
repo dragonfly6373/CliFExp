@@ -23,6 +23,7 @@ perf.data*
 Thumbs.db
 
 # Local env files
+project-info/tasks/runs/
 *.env
 .env*
 
