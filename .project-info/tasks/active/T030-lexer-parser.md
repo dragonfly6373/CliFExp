@@ -14,16 +14,33 @@ Implement the platform-aware lexer and recursive-descent parser for the grammar 
 spans and recognizes `&&`, `;`, a trailing `&` and the unsupported `| < >` with precise errors. In v1.0 the executor gate rejects chaining and background (these are parse results, not lexer failures).
 
 ## Acceptance Criteria
-- [ ] ≥ 60 table-driven tests: quoting, escapes (Unix vs Windows backslash rules), empty quotes, unterminated quotes (error span), `~`, `$VAR` inside quotes, operators with and without spaces
-- [ ] proptest: for any word w, `lex(quote(w))` yields exactly `[w]`
-- [ ] Errors carry a span, and a helper renders the caret line
+- [x] ≥ 60 table-driven tests: quoting, escapes (Unix vs Windows backslash rules), empty quotes, unterminated quotes (error span), `~`, `$VAR` inside quotes, operators with and without spaces
+- [x] proptest: for any word w, `lex(quote(w))` yields exactly `[w]`
+- [x] Errors carry a span, and a helper renders the caret line
 - [ ] A fuzz harness (`cargo fuzz` target) runs for 60 s without panics (optional on CI, required locally once)
 
 ## Implementation Steps
-- [ ] Define the Token/Span/AST types in `clifexp-engine::syntax`
-- [ ] Implement the lexer with a `Platform` parameter
-- [ ] Implement the parser
-- [ ] Tests, proptest and fuzz target
+- [x] Define the Token/Span/AST types in `clifexp-engine::syntax`
+- [x] Implement the lexer with a `Platform` parameter
+- [x] Implement the parser
+- [ ] Tests, proptest and fuzz target (tests and proptest done; the 60 s local fuzz run is pending)
 
 ## Session Notes & Progress Ledger
-_No sessions yet._
+### 2026-12-23 (Session 1)
+- **Verified:** `cargo fmt --all --check` OK; `cargo clippy --workspace --all-targets -- -D warnings` clean; `cargo test --workspace` all green.
+  clifexp-engine: `tests/lexer.rs` (97 lexer table rows, 10 lex-error rows with exact spans), `tests/parser.rs` (22 parse-error rows,
+  8 gate rows, structure and caret tests), `tests/properties.rs` (5 proptests: `lex(quote(w)) == [w]` on Unix/macOS/Windows for any
+  `String` and for shell-like strings, multi-word round trip, and no panics plus valid error spans and renders for arbitrary input).
+  `cargo check --manifest-path crates/clifexp-engine/fuzz/Cargo.toml` OK on stable.
+- **KB Consulted:** none (EvolusKB has no Rust coverage). Followed specs/command-language.md §2, adr/0005, adr/0013.
+- **Changes:** stub modules `ast`, `lexer` and `parser` replaced by `clifexp_engine::syntax` (`span`, `error`, `ast`, `lexer`, `parser`;
+  re-exports `Platform`). New dependency: `unicode-width` (caret columns); dev-dependency `proptest`. Fuzz crate at
+  `crates/clifexp-engine/fuzz` (own `[workspace]`, excluded from the published package), target `parse`. Commit 2acb022 on dev/init_app.
+- **Decisions and deviations:** recorded in specs/command-language.md §2 under "Lexer and parser details (T030)". `Script` carries
+  `background: Option<Span>` and `separators: Vec<Span>` instead of adr/0005's `background: bool`, so gate errors point at the token.
+  The gate is `Script::single_command()`; it also rejects a lone trailing `;`, because spec §2 lists `;` as v1.5 syntax.
+  A trailing `\` is an error on Unix/macOS and a literal on Windows. Unquoted `$VAR` keeps `quoted: false`; T031 decides
+  whether variable values are globbed (recommended: no).
+- **Blocker:** the 60 s `cargo fuzz` run needs a nightly toolchain and `cargo-fuzz`, neither installed on this machine. Command once
+  installed: `cd crates/clifexp-engine && cargo +nightly fuzz run parse -- -max_total_time=60`.
+- **Next:** run the fuzz target once locally, then ask for user review to retire T030; next task is T031 (expansion over `WordPart`).
