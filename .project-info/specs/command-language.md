@@ -322,6 +322,35 @@ The Output tab is a normal document tab: it is scrollable, `/` search works, and
   `<n> bytes (<human>) copied, <full>+<partial> records in, <full>+<partial> records out`.
 - New dependency: `rayon` 1.12.
 
+### Archive builtins (T039, `clifexp_engine::builtins::{archive, tar_cmd, zip_cmd}`)
+- All reading and writing goes through `VirtualFs` (`open_read` gives the seekable reader `ZipArchive` needs; archives are written with
+  `tar::Builder` / `zip::ZipWriter::new_stream` into `.<name>.clifexp-part`, then renamed). An existing archive is replaced only after
+  `overwrite '<archive>'?`. A new archive journals `Create { File }`; a replaced one emits `UiEffect::Reload`. The archive being
+  written (and its part file) is skipped when the cwd is archived.
+- Stored names: the operand as typed with `/` separators; `.` components dropped, leading `/`, drive letters and `../` removed, inner
+  `..` resolved; `.` alone is stored as `.` (the `tar` crate writes its children as `name`, not `./name`). Directories are walked sorted,
+  symlinks are stored as links (zip like Info-ZIP `-y`), Unix modes and mtimes are kept; zip uses deflate and DOS local time built with
+  `ExecContext.utc_offset_secs` (2 s resolution).
+- `tar -c|-x|-t [-z] -f ARCHIVE [-C DIR] [-v] [PATH...]` (exactly one mode, an ArgGroup). gzip with `-z` or a `.tar.gz`/`.tgz` name on
+  create, detected from the magic bytes when reading. `-t` prints names; `-tv` prints `perms size YYYY-MM-DD HH:MM name[ -> target]`.
+  `-C` is the source base for `-c` and the (existing) destination for `-x`. `-c` without PATH: `cowardly refusing to create an empty
+  archive`. Hard-link and special entries are reported and skipped.
+- `zip [-r] [-q] ARCHIVE PATH...`: without `-r` a directory operand adds only its entry; prints `  adding: <name>` unless `-q`.
+- `unzip [-l] [-o|-n] [-d DIR] ARCHIVE`: `-l` prints the Info-ZIP table (`Length Date Time Name`, totals `<n> files`). `-d` is created
+  (with parents) if missing. Conflicts: `-o` overwrite, `-n` keep, otherwise ask per file with yes/no/all/cancel.
+- Extraction (`archive::Extractor`, shared): `safe_relative(name)` refuses empty names, absolute names (`/x`, `\x`, `C:...`) and any
+  `..` component (`<entry>: '..' refused (outside the destination)`, `<entry>: absolute path refused (outside the destination)`),
+  treating `\` as a separator. Symlink entries are refused when their target is absolute or climbs above the destination counted from
+  the link's own directory (`<entry>: symbolic link to '<t>' refused (outside the destination)`). Every parent below the destination is
+  checked with `symlink_metadata`: a symbolic link there refuses the entry (`refusing to extract through the symbolic link '<p>'`), which
+  also blocks chains such as `x -> .` followed by `x/l -> ../out`; missing parents are created. Each refused entry is reported and the
+  rest continues (status 1). Files are written with `create_new` in 64 KiB chunks (cancel checked per chunk; a partial file is removed),
+  then mode and mtime are applied; directory mtimes are applied at the end, deepest first. Journal: `Create` for each new top-level
+  entry of the destination, or only the destination itself when `unzip -d` created it. Summary line: `extracted <n> entries[ to <dir>]`
+  (tar prints names instead with `-v`).
+- New dependencies: `tar` 0.4.47 (no default features), `zip` 9.10.1 (`deflate-flate2` only), `flate2` 1.1.11 (miniz_oxide, pure Rust),
+  and `time` in the engine for DOS time conversion.
+
 ### Execution plumbing (T033, `clifexp_core::{command, state::command_flow}`)
 - Enter in command mode first tries the in-process UI commands (`q`, `quit`, `close`, `tab`, `tabclose`, `reload`; T040 adds the rest; a
   leading `:` is ignored). Anything else becomes `Effect::RunCommand(CommandRequest { req, line, cwd, home, show_hidden, config })` with the

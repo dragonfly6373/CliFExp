@@ -1,3 +1,4 @@
+mod archive;
 mod args;
 mod copy;
 mod dd;
@@ -9,6 +10,8 @@ mod fsutil;
 mod grep;
 mod nav;
 mod rm;
+mod tar_cmd;
+mod zip_cmd;
 
 use std::fmt;
 
@@ -23,6 +26,8 @@ pub use find::Find;
 pub use grep::Grep;
 pub use nav::{Cd, Ls, Pwd};
 pub use rm::{Protected, Rm, protection};
+pub use tar_cmd::Tar;
+pub use zip_cmd::{Unzip, Zip};
 
 use crate::exec::{CmdError, ExecContext, Output};
 use crate::expand::Arg;
@@ -179,7 +184,7 @@ pub struct Registry {
     builtins: &'static [Builtin],
 }
 
-static STANDARD: [Builtin; 13] = [
+static STANDARD: [Builtin; 16] = [
     Builtin::of::<Cd>(),
     Builtin::of::<Cp>(),
     Builtin::of::<Dd>(),
@@ -192,7 +197,10 @@ static STANDARD: [Builtin; 13] = [
     Builtin::of::<Mv>(),
     Builtin::of::<Pwd>(),
     Builtin::of::<Rm>(),
+    Builtin::of::<Tar>(),
     Builtin::of::<Touch>(),
+    Builtin::of::<Unzip>(),
+    Builtin::of::<Zip>(),
 ];
 
 impl Registry {

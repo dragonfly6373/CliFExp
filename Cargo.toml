@@ -39,6 +39,10 @@ globset = "0.4.22"
 grep-matcher = "0.1.10"
 grep-regex = "0.1.15"
 grep-searcher = "0.1.18"
+# Archive builtins (T039): tar + gzip and zip (deflate). Pure Rust backends only (adr/0011).
+flate2 = "1.1.11"
+tar = { version = "0.4.47", default-features = false }
+zip = { version = "9.10.1", default-features = false, features = ["deflate-flate2"] }
 git2 = { version = "0.21", default-features = false, features = ["vendored-libgit2"] }
 # `.gitignore` matching for `find --gitignore` (T037). Only the gitignore matcher is used; files are read through VirtualFs.
 ignore = "0.4.35"

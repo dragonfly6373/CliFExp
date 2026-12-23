@@ -14,12 +14,16 @@ repository.workspace = true
 [dependencies]
 clap.workspace = true
 clifexp-platform.workspace = true
+flate2.workspace = true
 globset.workspace = true
 grep-matcher.workspace = true
 grep-regex.workspace = true
 grep-searcher.workspace = true
 ignore.workspace = true
 rayon.workspace = true
+tar.workspace = true
+time.workspace = true
+zip.workspace = true
 unicode-width.workspace = true
 
 [dev-dependencies]
