@@ -8,7 +8,7 @@
 - **Local Specs & ADRs:** .project-info/specs/ui-layout-and-state.md, .project-info/specs/architecture.md; .project-info/adr/0020-desktop-gui-egui-eframe.md
 - **UI Design Reference:** .project-info/ui-design/png/1_explorer.png, .project-info/ui-design/png/3_command_autocomplete.png, .project-info/ui-design/PencilDesign.epgz
 - **Depends on:** T042
-- **Status:** Active
+- **Status:** Completed (user-approved 2026-12-23)
 
 ## Objective
 Implement the primary `clifexp` native desktop application using `eframe` + `egui` following `.project-info/ui-design/png/1_explorer.png`: native window lifecycle, `egui::Context::request_repaint()` bridge from `WorkerPool`, header toolbar (app icon, back/forward history, interactive path breadcrumbs, centered folder title + path, search button, list/grid view toggle, menu), top clickable tab bar (pinned Explorer + closable doc tabs + `Output` tab + shortcut hints), left Places/Devices sidebar with bottom disk-space bar, bottom mode-badged status bar (`NORMAL`/`VIEWER`/`COMMAND`/`PREVIEW` + right-aligned sort/hidden/tab/item segments), and persistent integrated bottom CLI bar (`:` command mode and `/` filter/search mode).
