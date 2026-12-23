@@ -210,6 +210,50 @@ v2.5 (Remote Extension): `:connect <ssh-alias|sftp://…|s3://…>`, `:disconnec
   selection kept. `:hidden on|off` does nothing when the setting is already in that state. `:reload` reloads the
   Explorer (with a forced git refresh) from any context.
 
+### Completion (T041)
+
+- **Provider.** `clifexp_engine::complete::complete(line, cursor, env, lister)` is a pure function. It scans the text
+  before the cursor with the lexer's quoting rules (`'…'`, `"…"`, backslash escapes, and the Windows escape subset), and
+  resets the word index after `;`, `|` and `&`. The result is `Ready(Completion{start, end, typed, common, candidates,
+  total})` or `NeedsListing{dir, hidden}`:
+  - Word 0 gives builtin names. A leading `:` gives UI commands instead, so `c` → `cd`, `cp`.
+  - A word starting with `-` (before `--`) gives the flags of the current builtin from `Builtin::arg_spec()`:
+    `-s`, `--long`, and `-name` for `SINGLE_DASH_LONGS`.
+  - Anything else is a path. The text after the last separator is the prefix. The directory part resolves against the
+    cwd (`~` expands), and directories get a trailing separator.
+  - Builtins whose operands are all `DirPath` (`cd`, `mkdir`) only offer directories.
+  - Hidden entries are offered only when the prefix starts with `.`. Matching is case-insensitive on Windows only.
+  - The list is capped at `MAX_CANDIDATES` (200): directories first, then case-folded name order, picked with
+    `select_nth_unstable`. `common` and `total` cover every match.
+  - `DirLister::entries` borrows names, so only the shown candidates are allocated.
+- **Insertion.** `render(value, kind, finished)` keeps a leading `~/` unquoted and quotes the rest with `syntax::quote`.
+  An unfinished common prefix keeps its quote open (`'my f`) so the next Tab can continue it. A finished command, flag
+  or file gets a trailing space; a directory does not, so Tab can continue into it. `apply` replaces only
+  `start..cursor`.
+- **State.** `CliState::completion: Option<CompletionView>` is recomputed in `update()` after every edit in Command mode.
+  The live view is skipped when the current word is empty, and an exact single command or flag match is hidden.
+  - **Listing.** When the directory is the cwd (and hidden files are not needed, or are shown), the cached Explorer
+    listing is used synchronously: 0.8 ms for 10k matches in release. Any other directory emits
+    `Effect::ListCompletions`, answered by `AppEvent::CompletionsListed`. That runs off-thread, capped at 50k entries,
+    keeps only the latest request (`listing_req`), and caches the result for one directory.
+  - **History.** History lines containing the word (newest first, at most 3) are listed with their age. History now
+    records `Instant`s (`push_history_at`), and `relative_age` formats them.
+  - **Keys:**
+    - `Tab` extends to the common prefix when that adds text. Otherwise it accepts the highlighted row (the first one by
+      default; the ghost text shows what it would insert). A Tab with no view first only lists an ambiguous set,
+      bash-style.
+    - `↑/↓` move the highlight while the popup is visible. Otherwise they browse history by prefix, as before.
+    - `Enter` applies a moved highlight (a candidate or a whole history line) and then runs.
+    - `Esc` closes the popup first; a second `Esc` leaves the CLI.
+    - `AppEvent::AcceptCompletion(row)` accepts a clicked row.
+- **Desktop.** The ghost text is weak text after the cursor in the wrapped galley, with `Tab accept · Esc cancel` at the
+  right. The popup is an `egui::Area` pivoted bottom-left at the CLI panel's top edge, aligned with the prompt (so it is
+  never over the sidebar), and at most 560 px wide. It has COMMANDS / FLAGS / DIRECTORIES / FILES sections (directory
+  item counts come from the Explorer's child counts), a HISTORY section with relative ages, the typed text highlighted,
+  an 8-row window that follows the selection, `… N more`, and the footer `Tab complete · ↑↓ select · Enter run`.
+- **TUI.** The status line shows up to 8 candidates with the highlighted one reversed, plus `(+N more)`. The CLI line
+  draws the ghost text in the hint style.
+
 ## 6. Selection (v1.5)
 
 - `Space` toggles the entry under the cursor. `:mark <glob>` adds matches in the cwd. `:unmark` clears everything; `:unmark <glob>` clears matches.

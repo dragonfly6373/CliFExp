@@ -1,5 +1,12 @@
+use std::path::PathBuf;
+use std::time::{Duration, Instant};
+
+use clifexp_engine::complete::CandidateKind;
 use unicode_segmentation::UnicodeSegmentation;
 use unicode_width::UnicodeWidthStr;
+
+use crate::event::ListedEntry;
+use crate::state::req::ReqSlot;
 
 /// Bottom CLI line editing and history state.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
@@ -14,7 +21,83 @@ pub struct CliState {
     pub history_idx: Option<usize>,
     /// Command line of the last parse or expansion error, with the byte span to underline.
     pub error_caret: Option<CliErrorCaret>,
+    /// Completion candidates for the word at the cursor (Desktop popup, TUI status line).
+    pub completion: Option<CompletionView>,
     history_prefix: Option<String>,
+    history_at: Vec<Option<Instant>>,
+    pub(super) listing: Option<(PathBuf, Vec<ListedEntry>)>,
+    pub(super) listing_req: ReqSlot,
+    pub(super) pending_tab: bool,
+}
+
+/// Completion candidates and history matches for the word at the CLI cursor.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CompletionView {
+    /// Command line the candidates were computed for.
+    pub line: String,
+    /// Byte offset where the completed word starts.
+    pub start: usize,
+    /// Byte offset where the completed word ends (the cursor).
+    pub end: usize,
+    /// The word as typed, without quotes.
+    pub typed: String,
+    /// Longest common prefix of every match, without quotes.
+    pub common: String,
+    /// Matching commands, flags or paths, at most `clifexp_engine::complete::MAX_CANDIDATES`.
+    pub items: Vec<CompletionItem>,
+    /// Number of matches before the list was capped.
+    pub total: usize,
+    /// Earlier command lines containing the typed word, newest first.
+    pub history: Vec<HistoryMatch>,
+    /// Highlighted row, counting `items` first and then `history`.
+    pub selected: usize,
+    /// Whether the user moved the highlight with the arrow keys.
+    pub moved: bool,
+    /// Text drawn weak after the cursor: what Tab would insert next.
+    pub ghost: String,
+}
+
+impl CompletionView {
+    /// Total number of selectable rows (`items` and `history`).
+    #[must_use]
+    pub fn rows(&self) -> usize {
+        self.items.len() + self.history.len()
+    }
+}
+
+/// One completion candidate.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CompletionItem {
+    /// Full word value without quotes (directories end with a separator).
+    pub value: String,
+    /// What the candidate is.
+    pub kind: CandidateKind,
+    /// Command summary or flag help; empty for paths.
+    pub detail: String,
+    /// Item count of a directory when the Explorer already knows it.
+    pub count: Option<usize>,
+}
+
+/// A history line offered by the completion popup.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct HistoryMatch {
+    /// The command line.
+    pub line: String,
+    /// Time since it ran, when it ran in this session.
+    pub age: Option<Duration>,
+}
+
+/// Formats an elapsed time as `just now`, `5 min ago`, `2 h ago`, `Yesterday` or `3 days ago`.
+#[must_use]
+pub fn relative_age(elapsed: Duration) -> String {
+    let secs = elapsed.as_secs();
+    match secs {
+        0..60 => "just now".to_owned(),
+        60..3_600 => format!("{} min ago", secs / 60),
+        3_600..86_400 => format!("{} h ago", secs / 3_600),
+        86_400..172_800 => "Yesterday".to_owned(),
+        _ => format!("{} days ago", secs / 86_400),
+    }
 }
 
 /// Failed command line shown with a caret under the offending span until the next key.
@@ -35,6 +118,8 @@ impl CliState {
         self.cursor = 0;
         self.history_idx = None;
         self.history_prefix = None;
+        self.completion = None;
+        self.pending_tab = false;
     }
 
     fn reset_history_nav(&mut self) {
@@ -203,13 +288,33 @@ impl CliState {
 
     /// Appends a command to session history, skipping empty lines and consecutive duplicates.
     pub fn push_history(&mut self, line: String) {
+        self.record_history(line, None);
+    }
+
+    /// Appends `line` to history as run at `at`, skipping consecutive duplicates (whose time is refreshed).
+    pub fn push_history_at(&mut self, line: String, at: Instant) {
+        self.record_history(line, Some(at));
+    }
+
+    fn record_history(&mut self, line: String, at: Option<Instant>) {
         if line.is_empty() {
             return;
         }
+        self.history_at.resize(self.history.len(), None);
         if self.history.last().is_some_and(|last| last == &line) {
+            if let Some(last) = self.history_at.last_mut() {
+                *last = at;
+            }
             return;
         }
         self.history.push(line);
+        self.history_at.push(at);
+    }
+
+    /// Time at which history entry `idx` was recorded, when known.
+    #[must_use]
+    pub fn history_time(&self, idx: usize) -> Option<Instant> {
+        self.history_at.get(idx).copied().flatten()
     }
 
     /// Recalls the previous history entry matching the current prefix.

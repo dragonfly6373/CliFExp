@@ -289,6 +289,7 @@ pub enum CliView {
     Active {
         prompt: char,
         before: String,
+        ghost: String,
         after: String,
     },
 }
@@ -312,9 +313,18 @@ pub fn cli_view(state: &AppState) -> CliView {
             };
             let cursor = state.cli.cursor.min(state.cli.buffer.len());
             let (before, after) = state.cli.buffer.split_at(cursor);
+            let ghost = state
+                .cli
+                .completion
+                .as_ref()
+                .filter(|view| {
+                    view.line == state.cli.buffer && view.end == cursor && mode == CliMode::Command
+                })
+                .map_or_default(|view| view.ghost.clone());
             CliView::Active {
                 prompt,
                 before: before.to_owned(),
+                ghost,
                 after: after.to_owned(),
             }
         }
@@ -511,6 +521,7 @@ mod tests {
             CliView::Active {
                 prompt: ':',
                 before: "cd ".to_owned(),
+                ghost: String::new(),
                 after: "é".to_owned(),
             }
         );

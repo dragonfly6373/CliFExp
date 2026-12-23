@@ -6,6 +6,7 @@
 mod cli;
 mod clock;
 mod command_flow;
+mod completion;
 mod filter;
 mod history;
 mod keymap;
@@ -15,7 +16,8 @@ mod ui_commands;
 mod update;
 
 pub use crate::event::{AppEvent, Effect};
-pub use cli::{CliErrorCaret, CliState};
+pub use cli::{CliErrorCaret, CliState, CompletionItem, CompletionView, HistoryMatch, relative_age};
+pub use clifexp_engine::complete::CandidateKind;
 pub use clock::{Clock, FakeClock, SystemClock};
 pub use filter::{filter_entries, match_indices_with, new_matcher, parse_pattern};
 pub use history::{NAV_HISTORY_LIMIT, NavHistory, NavMove};

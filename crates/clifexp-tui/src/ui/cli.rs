@@ -29,16 +29,32 @@ pub fn render(state: &AppState, frame: &mut Frame<'_>, area: Rect, theme: &Theme
     let avail = usize::from(area.width).saturating_sub(prompt_w);
     let (visible, cursor_col) = visible_slice(&state.cli.buffer, state.cli.cursor, avail);
 
-    let line = Line::from(vec![
+    let mut spans = vec![
         Span::styled(prompt, theme.cli_prompt),
         Span::styled(visible, theme.cli_text),
-    ]);
+    ];
+    let shown_to_end = state.cli.buffer.ends_with(visible) && state.cli.cursor == state.cli.buffer.len();
+    if let Some(view) = completion_ghost(state).filter(|_| shown_to_end) {
+        let room = avail.saturating_sub(UnicodeWidthStr::width(visible));
+        let (ghost, _) = visible_slice(view, 0, room);
+        spans.push(Span::styled(ghost, theme.cli_hint));
+    }
+    let line = Line::from(spans);
     frame.render_widget(Paragraph::new(line), area);
 
     let max_x = area.x.saturating_add(area.width.saturating_sub(1));
     let offset = u16::try_from(prompt_w + cursor_col).unwrap_or(area.width);
     let cx = area.x.saturating_add(offset).min(max_x);
     frame.set_cursor_position(Position::new(cx, area.y));
+}
+
+fn completion_ghost(state: &AppState) -> Option<&str> {
+    state
+        .cli
+        .completion
+        .as_ref()
+        .filter(|view| view.line == state.cli.buffer && !view.ghost.is_empty())
+        .map(|view| view.ghost.as_str())
 }
 
 fn idle_line<'a>(state: &'a AppState, theme: &Theme) -> Line<'a> {

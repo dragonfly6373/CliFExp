@@ -93,6 +93,12 @@ pub enum AppEvent {
         image_dimensions: Option<(u32, u32)>,
         tab_only: bool,
     },
+    AcceptCompletion(usize),
+    CompletionsListed {
+        req: ReqId,
+        dir: PathBuf,
+        result: Result<Vec<ListedEntry>, String>,
+    },
     OpenResolved {
         req: ReqId,
         path: VPath,
@@ -150,6 +156,15 @@ pub enum AppEvent {
     },
 }
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ListedEntry {
+    pub name: String,
+    pub is_dir: bool,
+    pub hidden: bool,
+}
+
+pub const COMPLETION_LIST_MAX: usize = 50_000;
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum OpenMode {
     Open,
@@ -189,6 +204,10 @@ pub enum Effect {
         path: VPath,
         size: Option<u64>,
         tab_only: bool,
+    },
+    ListCompletions {
+        req: ReqId,
+        dir: VPath,
     },
     ResolveOpen {
         req: ReqId,
@@ -413,6 +432,64 @@ impl EffectHandler<Effect, AppEvent> for CountChildrenHandler {
             path: path.clone(),
             counts,
         });
+        true
+    }
+}
+
+pub struct ListCompletionsHandler {
+    vfs: Arc<VfsRegistry>,
+}
+
+impl ListCompletionsHandler {
+    #[must_use]
+    pub const fn new(vfs: Arc<VfsRegistry>) -> Self {
+        Self { vfs }
+    }
+
+    fn list(&self, dir: &VPath, cancel: &CancelToken) -> Result<Vec<ListedEntry>, String> {
+        let vfs = self.vfs.resolve(dir).map_err(|err| err.to_string())?;
+        let iter = vfs.read_dir(&dir.path).map_err(|err| err.to_string())?;
+        let mut entries = Vec::new();
+        for item in iter.take(COMPLETION_LIST_MAX) {
+            if cancel.is_cancelled() {
+                break;
+            }
+            let Ok(item) = item else {
+                continue;
+            };
+            let is_dir = match item.metadata.as_ref().map(|meta| meta.kind) {
+                Some(EntryKind::Dir) => true,
+                Some(EntryKind::Link { .. }) | None => vfs
+                    .metadata(&item.path)
+                    .is_ok_and(|meta| meta.kind == EntryKind::Dir),
+                Some(_) => false,
+            };
+            entries.push(ListedEntry {
+                hidden: item
+                    .metadata
+                    .as_ref()
+                    .map_or_else(|| is_hidden_name(&item.name), |meta| meta.is_hidden),
+                name: item.name,
+                is_dir,
+            });
+        }
+        Ok(entries)
+    }
+}
+
+impl EffectHandler<Effect, AppEvent> for ListCompletionsHandler {
+    fn handle(&self, effect: &Effect, cancel: &CancelToken, tx: &Sender<AppEvent>) -> bool {
+        let Effect::ListCompletions { req, dir } = effect else {
+            return false;
+        };
+        let result = self.list(dir, cancel);
+        if !cancel.is_cancelled() {
+            let _ = tx.send(AppEvent::CompletionsListed {
+                req: *req,
+                dir: dir.path.clone(),
+                result,
+            });
+        }
         true
     }
 }

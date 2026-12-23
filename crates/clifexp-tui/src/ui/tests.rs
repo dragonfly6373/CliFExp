@@ -833,3 +833,83 @@ fn git_status_detached_head_large_repo_and_non_repo() {
     assert!(!non_repo_status.contains("git:"));
     assert_eq!(non_repo_buf[(0, 2)].symbol(), " ");
 }
+
+fn row_text(buffer: &Buffer, row: u16) -> String {
+    (0..buffer.area.width)
+        .map(|x| buffer[(x, row)].symbol())
+        .collect::<String>()
+}
+
+#[test]
+fn completion_candidates_fill_the_status_line_and_ghost_follows_the_cursor() {
+    let mut state = base_state();
+    let _ = update(
+        &mut state,
+        AppEvent::Action(clifexp_core::state::Action::FocusCliCommand),
+    );
+    let _ = update(
+        &mut state,
+        AppEvent::Key(clifexp_core::input::KeyInput::new(
+            clifexp_core::input::KeyCode::Char('c'),
+            clifexp_core::input::KeyModifiers::NONE,
+        )),
+    );
+    let (buffer, _) = render_frame(&state, 100, 30);
+    assert!(
+        row_text(&buffer, 28).starts_with("cd  cp"),
+        "{:?}",
+        row_text(&buffer, 28)
+    );
+    assert!(
+        row_text(&buffer, 29).starts_with(": cd"),
+        "{:?}",
+        row_text(&buffer, 29)
+    );
+    assert!(buffer[(0, 28)].modifier.contains(Modifier::REVERSED));
+}
+
+#[test]
+fn completion_status_line_shows_at_most_eight_candidates() {
+    let mut state = base_state();
+    state.explorer.entries = (0..12)
+        .map(|i| make_entry(&format!("file{i:02}"), EntryKind::File, false))
+        .collect();
+    state.focus = Focus::Cli(CliMode::Command);
+    state.cli.push_str("cat fi");
+    let view = clifexp_core::state::CompletionView {
+        line: "cat fi".to_owned(),
+        start: 4,
+        end: 6,
+        typed: "fi".to_owned(),
+        common: "file".to_owned(),
+        items: (0..12)
+            .map(|i| clifexp_core::state::CompletionItem {
+                value: format!("file{i:02}"),
+                kind: clifexp_core::state::CandidateKind::File,
+                detail: String::new(),
+                count: None,
+            })
+            .collect(),
+        total: 12,
+        history: Vec::new(),
+        selected: 0,
+        moved: false,
+        ghost: "le".to_owned(),
+    };
+    let (shown, hidden) = crate::ui::status::candidate_labels(&view);
+    assert_eq!(shown.len(), crate::ui::status::MAX_CANDIDATES);
+    assert_eq!(hidden, 4);
+    state.cli.completion = Some(view);
+    let (buffer, _) = render_frame(&state, 100, 30);
+    let status = row_text(&buffer, 28);
+    assert!(
+        status.contains("file07") && !status.contains("file08"),
+        "{status:?}"
+    );
+    assert!(status.contains("(+4 more)"), "{status:?}");
+    assert!(
+        row_text(&buffer, 29).starts_with(": cat file "),
+        "{:?}",
+        row_text(&buffer, 29)
+    );
+}

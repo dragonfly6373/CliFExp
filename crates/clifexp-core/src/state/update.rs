@@ -15,6 +15,7 @@ use crate::preview::PreviewContent;
 use clifexp_engine::exec::Choice;
 
 use crate::state::command_flow;
+use crate::state::completion;
 use crate::state::history::NavMove;
 use crate::state::keymap::{
     Action, KeyContext, PENDING_KEY_TIMEOUT, PendingKey, is_chord_prefix, lookup_chord, lookup_key,
@@ -40,10 +41,12 @@ pub fn update(state: &mut AppState, event: AppEvent) -> Vec<Effect> {
         AppEvent::Paste(text) => {
             if let Focus::Cli(mode) = state.focus {
                 state.cli.paste(&text);
+                state.dirty = true;
                 if mode == CliMode::Filter {
                     apply_cli_filter(state);
+                } else {
+                    return completion::refresh(state, false);
                 }
-                state.dirty = true;
             }
             Vec::new()
         }
@@ -181,6 +184,8 @@ pub fn update(state: &mut AppState, event: AppEvent) -> Vec<Effect> {
             });
             effects
         }
+        AppEvent::CompletionsListed { req, dir, result } => completion::listed(state, req, dir, result),
+        AppEvent::AcceptCompletion(row) => completion::accept_row(state, row),
         AppEvent::OpenResolved {
             req,
             path,
@@ -444,6 +449,23 @@ fn handle_confirm_key(state: &mut AppState, key: KeyInput) -> Vec<Effect> {
 }
 
 fn handle_cli_key(state: &mut AppState, mode: CliMode, key: KeyInput) -> Vec<Effect> {
+    if mode != CliMode::Command {
+        return edit_cli(state, mode, key);
+    }
+    if let Some(effects) = completion::handle_key(state, key) {
+        return effects;
+    }
+    let before = (state.cli.buffer.clone(), state.cli.cursor);
+    let mut effects = edit_cli(state, mode, key);
+    if matches!(key.code, KeyCode::Up | KeyCode::Down) || state.focus != Focus::Cli(CliMode::Command) {
+        state.cli.completion = None;
+    } else if state.cli.buffer != before.0 || state.cli.cursor != before.1 {
+        effects.extend(completion::refresh(state, false));
+    }
+    effects
+}
+
+fn edit_cli(state: &mut AppState, mode: CliMode, key: KeyInput) -> Vec<Effect> {
     let ctrl_only =
         key.modifiers.contains(KeyModifiers::CONTROL) && !key.modifiers.contains(KeyModifiers::ALT);
 
@@ -503,7 +525,8 @@ fn handle_cli_key(state: &mut AppState, mode: CliMode, key: KeyInput) -> Vec<Eff
                     if trimmed.is_empty() {
                         return Vec::new();
                     }
-                    state.cli.push_history(trimmed.clone());
+                    let now = state.clock.now();
+                    state.cli.push_history_at(trimmed.clone(), now);
                     ui_commands::dispatch(state, &trimmed)
                         .unwrap_or_else(|| command_flow::start_command(state, raw))
                 }
@@ -1248,11 +1271,12 @@ mod tests {
                 expected_active_tab: 0,
             },
             Case {
-                name: "CliCommand -> Esc -> ExplorerNormal",
+                name: "CliCommand -> Esc (closes completion) -> Esc -> ExplorerNormal",
                 setup: |_| {},
                 events: vec![
                     key(KeyCode::Char(':')),
                     key(KeyCode::Char('l')),
+                    key(KeyCode::Esc),
                     key(KeyCode::Esc),
                 ],
                 expected_focus: Focus::Viewport,
@@ -1905,6 +1929,9 @@ mod tests {
 
         let _ = update(&mut state, key(KeyCode::Char(':')));
         type_text(&mut state, "cp");
+        assert!(state.cli.completion.is_some());
+        let _ = update(&mut state, key(KeyCode::Esc));
+        assert!(state.cli.completion.is_none());
 
         let _ = update(&mut state, key(KeyCode::Up));
         assert_eq!(state.cli.buffer, "cp c d");
@@ -3467,6 +3494,7 @@ mod tests {
     fn state_module_has_no_fs_or_process_usage() {
         let sources = [
             ("cli.rs", include_str!("cli.rs")),
+            ("completion.rs", include_str!("completion.rs")),
             ("filter.rs", include_str!("filter.rs")),
             ("keymap.rs", include_str!("keymap.rs")),
             ("mod.rs", include_str!("mod.rs")),

@@ -7,14 +7,24 @@ use ratatui::text::{Line, Span};
 use ratatui::widgets::Paragraph;
 
 use crate::ui::Theme;
-use clifexp_core::state::{AppState, MessageLevel, Overlay, TabKind};
+use clifexp_core::state::{AppState, CliMode, CompletionView, Focus, MessageLevel, Overlay, TabKind};
+use ratatui::style::Modifier;
 
 const SPINNER_UTF8: [&str; 10] = ["⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏"];
 const SPINNER_ASCII: [&str; 4] = ["|", "/", "-", "\\"];
 const STATUS_CWD_MAX: usize = 40;
+pub(crate) const MAX_CANDIDATES: usize = 8;
 
 pub fn render(state: &AppState, frame: &mut Frame<'_>, area: Rect, theme: &Theme) {
     if area.width == 0 || area.height == 0 {
+        return;
+    }
+
+    if let Some(view) = completion(state) {
+        frame.render_widget(
+            Paragraph::new(Line::from(candidate_spans(view, theme))).style(theme.status_bar),
+            area,
+        );
         return;
     }
 
@@ -37,6 +47,55 @@ pub fn render(state: &AppState, frame: &mut Frame<'_>, area: Rect, theme: &Theme
         spans.push(Span::styled(seg, theme.status_bar));
     }
     frame.render_widget(Paragraph::new(Line::from(spans)).style(theme.status_bar), area);
+}
+
+fn completion(state: &AppState) -> Option<&CompletionView> {
+    if state.focus != Focus::Cli(CliMode::Command) {
+        return None;
+    }
+    state
+        .cli
+        .completion
+        .as_ref()
+        .filter(|view| view.line == state.cli.buffer && view.rows() > 0)
+}
+
+pub(crate) fn candidate_labels(view: &CompletionView) -> (Vec<(&str, bool)>, usize) {
+    let labels: Vec<&str> = view
+        .items
+        .iter()
+        .map(|item| item.value.as_str())
+        .chain(view.history.iter().map(|matched| matched.line.as_str()))
+        .collect();
+    let start = view.selected.saturating_sub(MAX_CANDIDATES - 1);
+    let end = (start + MAX_CANDIDATES).min(labels.len());
+    let hidden = view.total.saturating_sub(view.items.len()) + labels.len() - (end - start);
+    let shown = labels[start..end]
+        .iter()
+        .enumerate()
+        .map(|(offset, label)| (*label, start + offset == view.selected))
+        .collect();
+    (shown, hidden)
+}
+
+fn candidate_spans<'a>(view: &'a CompletionView, theme: &Theme) -> Vec<Span<'a>> {
+    let (shown, hidden) = candidate_labels(view);
+    let mut spans = Vec::with_capacity(shown.len() * 2 + 1);
+    for (idx, (label, selected)) in shown.into_iter().enumerate() {
+        if idx > 0 {
+            spans.push(Span::styled("  ", theme.status_bar));
+        }
+        let style = if selected {
+            theme.status_bar.add_modifier(Modifier::REVERSED)
+        } else {
+            theme.status_bar
+        };
+        spans.push(Span::styled(label, style));
+    }
+    if hidden > 0 {
+        spans.push(Span::styled(format!("  (+{hidden} more)"), theme.status_sep));
+    }
+    spans
 }
 
 fn build_segments(state: &AppState, theme: &Theme) -> Vec<String> {

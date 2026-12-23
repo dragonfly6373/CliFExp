@@ -8,7 +8,7 @@ use crossbeam_channel::Sender;
 use crate::command::RunCommandHandler;
 use crate::event::{
     self, AppEvent, CancelToken, ClassifyOpenHandler, CountChildrenHandler, Effect, EffectRegistry,
-    LoadDirHandler, LoadGitStatusHandler, WorkerPool,
+    ListCompletionsHandler, LoadDirHandler, LoadGitStatusHandler, WorkerPool,
 };
 use crate::preview::LoadPreviewHandler;
 
@@ -19,6 +19,7 @@ pub struct EffectRuntime {
     preview_cancel: Option<CancelToken>,
     git_cancel: Option<CancelToken>,
     open_cancel: Option<CancelToken>,
+    completion_cancel: Option<CancelToken>,
     count_cancel: Option<CancelToken>,
     command_cancels: Vec<CancelToken>,
 }
@@ -36,6 +37,7 @@ impl EffectRuntime {
         registry.register(git_handler);
         registry.register(LoadPreviewHandler::new(Arc::clone(vfs)));
         registry.register(ClassifyOpenHandler::new(Arc::clone(vfs)));
+        registry.register(ListCompletionsHandler::new(Arc::clone(vfs)));
         registry.register(CountChildrenHandler::new(Arc::clone(vfs)));
         registry.register(RunCommandHandler::new(Arc::clone(vfs)));
         let pool = WorkerPool::new(event::default_worker_count(), registry, event_tx, |message| {
@@ -47,6 +49,7 @@ impl EffectRuntime {
             preview_cancel: None,
             git_cancel: None,
             open_cancel: None,
+            completion_cancel: None,
             count_cancel: None,
             command_cancels: Vec::new(),
         })
@@ -64,6 +67,9 @@ impl EffectRuntime {
             }
             Effect::ClassifyOpen { .. } | Effect::ResolveOpen { .. } => {
                 replace_token(&mut self.open_cancel, self.pool.submit(effect));
+            }
+            Effect::ListCompletions { .. } => {
+                replace_token(&mut self.completion_cancel, self.pool.submit(effect));
             }
             Effect::CountChildren { .. } => {
                 replace_token(&mut self.count_cancel, self.pool.submit(effect));

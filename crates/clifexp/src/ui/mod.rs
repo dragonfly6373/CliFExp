@@ -1,5 +1,6 @@
 mod central;
 mod cli;
+mod completion;
 mod explorer;
 mod header;
 mod preview;
@@ -78,14 +79,24 @@ pub fn draw(ui: &mut Ui, ctx: &mut DrawCtx<'_>, viewport_cells: &mut Option<(u16
         .show(ui, |ui| tabbar::show(ui, ctx.state, ctx.intents));
     let free = ui.available_rect_before_wrap();
     let cli_layout = cli::layout(ui, ctx.state, free.width(), free.height());
-    Panel::bottom("cli")
+    let cli_rect = Panel::bottom("cli")
         .exact_size(cli_layout.height())
         .frame(
             Frame::side_top_panel(ui.style())
                 .fill(ui.visuals().extreme_bg_color)
                 .inner_margin(cli::margin()),
         )
-        .show(ui, |ui| cli::show(ui, &cli_layout, ctx.intents));
+        .show(ui, |ui| cli::show(ui, &cli_layout, ctx.intents))
+        .response
+        .rect;
+    let left = f32::from(cli::margin().left);
+    completion::show(
+        ui,
+        ctx.state,
+        egui::pos2(cli_rect.left() + left, cli_rect.top() - 4.0),
+        cli_rect.width() - left * 2.0,
+        ctx.intents,
+    );
     egui::CentralPanel::default().show(ui, |ui| {
         *viewport_cells = Some(central::show(ui, ctx));
     });

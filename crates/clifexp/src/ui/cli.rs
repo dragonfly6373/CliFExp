@@ -5,6 +5,7 @@ use clifexp_core::state::{Action, AppState};
 use egui::text::{CCursor, LayoutJob, TextFormat};
 use egui::{Align2, Color32, FontId, Galley, Margin, Rect, Sense, Stroke, TextStyle, Ui, pos2, vec2};
 
+use super::completion;
 use crate::theme;
 use crate::view::{self, CliView};
 
@@ -12,6 +13,8 @@ const PLACEHOLDER: &str = "Type a command — ls, cd, cp, mv, rm, grep, open …
 const MARGIN: Margin = Margin::symmetric(12, 8);
 const HINT_GAP: f32 = 16.0;
 const MAX_FRACTION: f32 = 0.4;
+const IDLE_HINTS: [(&str, &str); 2] = [(":", "focus"), ("?", "help")];
+const ACTIVE_HINTS: [(&str, &str); 2] = [("Tab", "accept"), ("Esc", "cancel")];
 
 pub struct CliLayout {
     active: bool,
@@ -26,7 +29,7 @@ pub fn layout(ui: &Ui, state: &AppState, width: f32, max_height: f32) -> CliLayo
     let text_width = (width - MARGIN.sum().x).max(40.0);
     let (active, text, hints, cursor) = match view::cli_view(state) {
         CliView::Idle => {
-            let hints = hints_galley(ui);
+            let hints = hints_galley(ui, &IDLE_HINTS);
             let wrap = (text_width - hints.size().x - HINT_GAP).max(40.0);
             let mut job = prompt_job(':', ui.visuals().weak_text_color(), &font);
             job.append(
@@ -58,15 +61,27 @@ pub fn layout(ui: &Ui, state: &AppState, width: f32, max_height: f32) -> CliLayo
         CliView::Active {
             prompt,
             before,
+            ghost,
             after,
         } => {
             let color = ui.visuals().text_color();
+            let hints = completion::visible(state).map(|_| hints_galley(ui, &ACTIVE_HINTS));
+            let wrap = hints.as_ref().map_or(text_width, |hints| {
+                (text_width - hints.size().x - HINT_GAP).max(40.0)
+            });
             let mut job = prompt_job(prompt, theme::ACCENT, &font);
             job.append(&before, 0.0, TextFormat::simple(font.clone(), color));
+            if !ghost.is_empty() {
+                job.append(
+                    &ghost,
+                    0.0,
+                    TextFormat::simple(font.clone(), ui.visuals().weak_text_color()),
+                );
+            }
             job.append(&after, 0.0, TextFormat::simple(font, color));
-            job.wrap.max_width = text_width;
+            job.wrap.max_width = wrap;
             let cursor = CCursor::new(2 + before.chars().count());
-            (true, ui.fonts_mut(|f| f.layout_job(job)), None, Some(cursor))
+            (true, ui.fonts_mut(|f| f.layout_job(job)), hints, Some(cursor))
         }
     };
     let cap = (max_height * MAX_FRACTION).max(theme::CLI_HEIGHT);
@@ -145,12 +160,12 @@ fn prompt_job(prompt: char, color: Color32, font: &FontId) -> LayoutJob {
     job
 }
 
-fn hints_galley(ui: &Ui) -> Arc<Galley> {
+fn hints_galley(ui: &Ui, pairs: &[(&str, &str)]) -> Arc<Galley> {
     let font = TextStyle::Body.resolve(ui.style());
     let strong = ui.visuals().strong_text_color();
     let weak = ui.visuals().weak_text_color();
     let mut job = LayoutJob::default();
-    for (idx, (key, desc)) in [(":", "focus"), ("?", "help")].into_iter().enumerate() {
+    for (idx, (key, desc)) in pairs.iter().enumerate() {
         if idx > 0 {
             job.append(" · ", 0.0, TextFormat::simple(font.clone(), weak));
         }
