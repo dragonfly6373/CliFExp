@@ -6,7 +6,8 @@ use unicode_segmentation::UnicodeSegmentation;
 use unicode_width::UnicodeWidthStr;
 
 use crate::ui::Theme;
-use clifexp_core::state::{AppState, CliMode, Focus};
+use clifexp_core::state::{AppState, CliMode, ConfirmAction, Focus, Overlay};
+use ratatui::style::Modifier;
 
 const IDLE_HINT: &str = "Press : for commands, / to filter";
 
@@ -16,8 +17,7 @@ pub fn render(state: &AppState, frame: &mut Frame<'_>, area: Rect, theme: &Theme
     }
 
     let Focus::Cli(mode) = state.focus else {
-        let line = Line::styled(IDLE_HINT, theme.cli_hint);
-        frame.render_widget(Paragraph::new(line), area);
+        frame.render_widget(Paragraph::new(idle_line(state, theme)), area);
         return;
     };
 
@@ -39,6 +39,38 @@ pub fn render(state: &AppState, frame: &mut Frame<'_>, area: Rect, theme: &Theme
     let offset = u16::try_from(prompt_w + cursor_col).unwrap_or(area.width);
     let cx = area.x.saturating_add(offset).min(max_x);
     frame.set_cursor_position(Position::new(cx, area.y));
+}
+
+fn idle_line<'a>(state: &'a AppState, theme: &Theme) -> Line<'a> {
+    if let Overlay::Confirm(confirm) = &state.overlay {
+        let keys = if matches!(confirm.action, ConfirmAction::Command { allow_all: true, .. }) {
+            " [y]es [n]o [a]ll [c]ancel"
+        } else {
+            " [y/n]"
+        };
+        return Line::from(vec![
+            Span::styled(confirm.prompt.as_str(), theme.msg_warn),
+            Span::styled(keys, theme.cli_hint),
+        ]);
+    }
+    if let Some(caret) = &state.cli.error_caret {
+        let line = caret.line.as_str();
+        let start = line.floor_char_boundary(caret.start);
+        let end = line.floor_char_boundary(caret.end).max(start);
+        let marked = if start == end { " " } else { &line[start..end] };
+        return Line::from(vec![
+            Span::styled(": ", theme.msg_error),
+            Span::styled(&line[..start], theme.cli_text),
+            Span::styled(
+                marked,
+                theme
+                    .msg_error
+                    .add_modifier(Modifier::UNDERLINED | Modifier::REVERSED),
+            ),
+            Span::styled(&line[end..], theme.cli_text),
+        ]);
+    }
+    Line::styled(IDLE_HINT, theme.cli_hint)
 }
 
 pub(crate) fn visible_slice(buffer: &str, cursor: usize, avail: usize) -> (&str, usize) {

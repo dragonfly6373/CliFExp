@@ -5,6 +5,7 @@ use clifexp_platform::git::GitStatusCache;
 use clifexp_platform::vfs::VfsRegistry;
 use crossbeam_channel::Sender;
 
+use crate::command::RunCommandHandler;
 use crate::event::{
     self, AppEvent, CancelToken, ClassifyOpenHandler, CountChildrenHandler, Effect, EffectRegistry,
     LoadDirHandler, LoadGitStatusHandler, WorkerPool,
@@ -19,6 +20,7 @@ pub struct EffectRuntime {
     git_cancel: Option<CancelToken>,
     open_cancel: Option<CancelToken>,
     count_cancel: Option<CancelToken>,
+    command_cancels: Vec<CancelToken>,
 }
 
 impl EffectRuntime {
@@ -35,7 +37,7 @@ impl EffectRuntime {
         registry.register(LoadPreviewHandler::new(Arc::clone(vfs)));
         registry.register(ClassifyOpenHandler::new(Arc::clone(vfs)));
         registry.register(CountChildrenHandler::new(Arc::clone(vfs)));
-        registry.register_fn(|effect: &Effect, _cancel, _tx| matches!(effect, Effect::RunCommand(_)));
+        registry.register(RunCommandHandler::new(Arc::clone(vfs)));
         let pool = WorkerPool::new(event::default_worker_count(), registry, event_tx, |message| {
             AppEvent::WorkerError { message }
         })?;
@@ -46,6 +48,7 @@ impl EffectRuntime {
             git_cancel: None,
             open_cancel: None,
             count_cancel: None,
+            command_cancels: Vec::new(),
         })
     }
 
@@ -67,7 +70,13 @@ impl EffectRuntime {
             }
             Effect::RunCommand(_) => {
                 self.git_cache.invalidate_all();
-                let _ = self.pool.submit(effect);
+                self.command_cancels.retain(CancelToken::in_use);
+                self.command_cancels.push(self.pool.submit(effect));
+            }
+            Effect::CancelCommands => {
+                for token in self.command_cancels.drain(..) {
+                    token.cancel();
+                }
             }
             Effect::LoadDir { .. } => {
                 let _ = self.pool.submit(effect);

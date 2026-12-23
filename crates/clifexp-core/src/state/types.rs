@@ -12,6 +12,9 @@ use clifexp_platform::path::normalize_user_path;
 use clifexp_platform::vfs::VPath;
 use nucleo_matcher::Matcher;
 
+use clifexp_engine::journal::Journal;
+
+use crate::command::ReplyTx;
 use crate::event::Effect;
 use crate::preview::PreviewContent;
 
@@ -20,7 +23,7 @@ use crate::state::clock::{Clock, SystemClock};
 use crate::state::filter::{filter_entries, new_matcher};
 use crate::state::history::NavHistory;
 use crate::state::keymap::PendingKey;
-use crate::state::req::ReqSlot;
+use crate::state::req::{ReqId, ReqSlot};
 
 /// Duration before an info or warning status message expires (4 s).
 pub const INFO_MESSAGE_TTL: Duration = Duration::from_secs(4);
@@ -123,6 +126,33 @@ impl ImageModalState {
 pub enum ConfirmAction {
     /// Exit the application.
     Quit,
+    /// Answer a question asked by a running command; `allow_all` adds the "all" answer.
+    Command {
+        /// Command request that asked.
+        req: ReqId,
+        /// Channel the answer is sent on.
+        reply: ReplyTx,
+        /// Whether `a` (all) is a valid answer.
+        allow_all: bool,
+    },
+}
+
+/// Command line submitted to the engine and still running on a worker.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RunningCommand {
+    /// Request identifier of the run.
+    pub req: ReqId,
+    /// Raw command line as typed.
+    pub line: String,
+}
+
+/// Bookkeeping for engine commands (T033).
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct CommandState {
+    /// Issues request identifiers for command runs.
+    pub req: ReqSlot,
+    /// Commands submitted and not finished yet.
+    pub running: Vec<RunningCommand>,
 }
 
 /// State for a yes/no confirmation prompt.
@@ -1145,6 +1175,10 @@ pub struct AppState {
     pub config_path: Option<PathBuf>,
     /// Log of warnings and errors for `:messages`.
     pub messages: Vec<(MessageLevel, String)>,
+    /// Engine commands in flight.
+    pub commands: CommandState,
+    /// Session journal of file operations (`:log`).
+    pub journal: Journal,
     /// Monotonic clock for message expiry and debouncing.
     pub clock: Arc<dyn Clock>,
     /// Pending leading key of a multi-key chord sequence.
@@ -1179,6 +1213,8 @@ impl AppState {
             config: Config::default(),
             config_path: None,
             messages: Vec::new(),
+            commands: CommandState::default(),
+            journal: Journal::new(),
             clock,
             pending_key: None,
             viewport_size: (0, 0),

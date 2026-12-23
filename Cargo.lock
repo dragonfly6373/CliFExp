@@ -918,6 +918,8 @@ dependencies = [
 name = "clifexp-core"
 version = "0.1.0"
 dependencies = [
+ "clap",
+ "clifexp-engine",
  "clifexp-platform",
  "clifexp-render",
  "crossbeam-channel",

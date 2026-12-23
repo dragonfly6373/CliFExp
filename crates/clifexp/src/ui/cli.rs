@@ -38,6 +38,23 @@ pub fn layout(ui: &Ui, state: &AppState, width: f32, max_height: f32) -> CliLayo
             job.wrap.max_rows = 1;
             (false, ui.fonts_mut(|f| f.layout_job(job)), Some(hints), None)
         }
+        CliView::Error {
+            before,
+            marked,
+            after,
+        } => {
+            let color = ui.visuals().text_color();
+            let error = ui.visuals().error_fg_color;
+            let mut job = prompt_job(':', error, &font);
+            job.append(&before, 0.0, TextFormat::simple(font.clone(), color));
+            let mut mark = TextFormat::simple(font.clone(), error);
+            mark.underline = Stroke::new(2.0, error);
+            mark.background = error.gamma_multiply(0.18);
+            job.append(if marked.is_empty() { " " } else { &marked }, 0.0, mark);
+            job.append(&after, 0.0, TextFormat::simple(font, color));
+            job.wrap.max_width = text_width;
+            (false, ui.fonts_mut(|f| f.layout_job(job)), None, None)
+        }
         CliView::Active {
             prompt,
             before,

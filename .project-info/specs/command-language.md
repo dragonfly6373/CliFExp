@@ -205,6 +205,26 @@ job as `(done_bytes, total_bytes)` when the total is knowable via a pre-scan, ot
 The Output tab is a normal document tab: it is scrollable, `/` search works, and `:export txt` saves it.
 `grep -n` results are rendered so that `Enter` on a result line opens that file in a tab at that line (T058).
 
+### Execution plumbing (T033, `clifexp_core::{command, state::command_flow}`)
+- Enter in command mode first tries the in-process UI commands (`q`, `quit`, `close`, `tab`, `tabclose`, `reload`; T040 adds the rest; a
+  leading `:` is ignored). Anything else becomes `Effect::RunCommand(CommandRequest { req, line, cwd, home, show_hidden, config })` with the
+  raw line. The run is tracked in `AppState.commands.running`, and `status.active_jobs` follows its length (spinner).
+- `RunCommandHandler` (worker) builds the `ExecContext` (backend from `VfsRegistry`, `Vars::from_env()`, the job's cancel flag) and sends
+  `AppEvent::CommandDone { req, line, outcome }`.
+- Prompts: builtins call `ctx.ask(&PromptRequest)` / `ctx.confirm(prompt)`. The worker's `ChannelPrompter` sends
+  `AppEvent::ConfirmRequest { req, request, reply }` and blocks on the reply channel; cancellation or a dropped reply answers `Cancel`.
+  `update()` shows `Overlay::Confirm` with `ConfirmAction::Command`: `y` Yes, `n` No, and with `allow_all` also `a` All, `c`/Esc Cancel
+  (Esc is No for a yes/no question). A request for a command that is no longer running, or one replaced by a newer request, is answered `Cancel`.
+- Ctrl+C (`Action::CancelOrClearMessage`) emits `Effect::CancelCommands` while commands run (warning `cancelling…`); otherwise it clears
+  the message. The runtime keeps the tokens of submitted commands. Quitting with running commands asks first and cancels them.
+- `CommandDone` routing: `help` → Output tab; any error status or error line → sticky status error (first error line; `Try '…'` hints
+  don't count as errors), each error also goes to `:messages`, and when there are ≥ 2 errors or ≥ 2 stdout lines the Output tab gets
+  stdout followed by stderr. Success: 0 lines → `✓ <command>`, 1 line → that line, ≥ 2 → Output tab. Output tab lines start with `$ <command>`.
+- `error_span` puts `CliErrorCaret { line, start, end }` in `CliState`; both frontends show the line with the span marked in the idle
+  CLI bar until the next key.
+- A `journal` transaction is recorded in `AppState.journal` and reloads the Explorer. `UiEffect::ChangeDir` navigates (with history);
+  otherwise `UiEffect::Reload` or a transaction triggers exactly one reload that keeps the selection.
+
 ## 11. Error Message Format
 
 `<cmd>: <path>: <reason>`, for example `cp: ./a.txt: permission denied`, following GNU coreutils conventions. Parse errors

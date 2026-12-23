@@ -88,7 +88,8 @@ pub enum AppEvent {
     Key(KeyInput), Resize(u16, u16), Paste(String), Tick,
     DirLoaded { req: ReqId, path: PathBuf, result: Result<Vec<Entry>, FsError> },
     GitStatus { root: PathBuf, statuses: GitStatusMap, branch: Option<String> },
-    CommandDone { req: ReqId, outcome: CommandOutcome },
+    CommandDone { req: ReqId, line: String, outcome: CommandOutcome },
+    ConfirmRequest { req: ReqId, request: PromptRequest, reply: ReplyTx },   // T033 prompt round-trip
     DocRendered { tab_id: TabId, result: Result<StyledDoc, RenderError> },
     ImageDecoded { req: ReqId, result: Result<DecodedImage, ImageError> },
 }
@@ -96,7 +97,8 @@ pub enum AppEvent {
 pub enum Effect {
     LoadDir { req: ReqId, path: PathBuf, show_hidden: bool },
     LoadGit { path: PathBuf },
-    RunCommand { req: ReqId, script: Script, ctx: ExecContext },
+    RunCommand(CommandRequest),                // T033: { req, line, cwd, home, show_hidden, config }
+    CancelCommands,
     RenderDoc { tab_id: TabId, path: PathBuf, kind: DocKind, width: u16 },
     DecodeImage { req: ReqId, path: PathBuf },
     Quit,

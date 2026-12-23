@@ -11,6 +11,7 @@ repository.workspace = true
 readme.workspace = true
 
 [dependencies]
+clifexp-engine.workspace = true
 clifexp-platform.workspace = true
 clifexp-render.workspace = true
 
@@ -18,6 +19,9 @@ crossbeam-channel.workspace = true
 nucleo-matcher.workspace = true
 unicode-segmentation.workspace = true
 unicode-width.workspace = true
+
+[dev-dependencies]
+clap.workspace = true
 
 [lib]
 bench = false

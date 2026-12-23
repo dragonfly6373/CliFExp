@@ -5,6 +5,7 @@
 
 mod cli;
 mod clock;
+mod command_flow;
 mod filter;
 mod history;
 mod keymap;
@@ -13,7 +14,7 @@ mod types;
 mod update;
 
 pub use crate::event::{AppEvent, Effect};
-pub use cli::CliState;
+pub use cli::{CliErrorCaret, CliState};
 pub use clock::{Clock, FakeClock, SystemClock};
 pub use filter::{filter_entries, match_indices_with, new_matcher, parse_pattern};
 pub use history::{NAV_HISTORY_LIMIT, NavHistory, NavMove};
@@ -24,9 +25,9 @@ pub use keymap::{
 };
 pub use req::{ReqId, ReqSlot};
 pub use types::{
-    AppState, CachedRow, CliMode, Config, ConfirmAction, ConfirmState, DEFAULT_VISIBLE_ROWS, DocTabState,
-    EXPLORER_CHROME_ROWS, ExplorerState, Focus, INFO_MESSAGE_TTL, ImageModalState, MessageLevel,
-    OutputTabState, Overlay, PREVIEW_DEBOUNCE, PreviewState, RowCacheKey, RowFormatCache, StatusLine,
-    StatusMessage, Tab, TabId, TabKind, TabSet,
+    AppState, CachedRow, CliMode, CommandState, Config, ConfirmAction, ConfirmState, DEFAULT_VISIBLE_ROWS,
+    DocTabState, EXPLORER_CHROME_ROWS, ExplorerState, Focus, INFO_MESSAGE_TTL, ImageModalState, MessageLevel,
+    OutputTabState, Overlay, PREVIEW_DEBOUNCE, PreviewState, RowCacheKey, RowFormatCache, RunningCommand,
+    StatusLine, StatusMessage, Tab, TabId, TabKind, TabSet,
 };
 pub use update::update;

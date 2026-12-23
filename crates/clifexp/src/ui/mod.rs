@@ -8,7 +8,7 @@ mod status;
 mod tabbar;
 
 use clifexp_core::event::AppEvent;
-use clifexp_core::state::{Action, AppState, Overlay};
+use clifexp_core::state::{Action, AppState, ConfirmAction, Overlay};
 use egui::{Frame, Id, Margin, Modal, Panel, PointerButton, Ui};
 use time::UtcOffset;
 
@@ -119,12 +119,21 @@ fn confirm(ui: &Ui, state: &AppState, intents: &mut Vec<AppEvent>) {
         ui.set_min_width(280.0);
         ui.label(&confirm.prompt);
         ui.add_space(8.0);
+        let allow_all = matches!(confirm.action, ConfirmAction::Command { allow_all: true, .. });
         ui.horizontal(|ui| {
             if ui.button("Yes (y)").clicked() {
                 intents.push(char_key('y'));
             }
             if ui.button("No (n)").clicked() {
                 intents.push(char_key('n'));
+            }
+            if allow_all {
+                if ui.button("All (a)").clicked() {
+                    intents.push(char_key('a'));
+                }
+                if ui.button("Cancel (Esc)").clicked() {
+                    intents.push(char_key('c'));
+                }
             }
         });
     });

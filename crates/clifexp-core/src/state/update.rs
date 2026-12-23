@@ -12,6 +12,9 @@ use clifexp_render::classify::{
 
 use crate::event::{AppEvent, Effect};
 use crate::preview::PreviewContent;
+use clifexp_engine::exec::Choice;
+
+use crate::state::command_flow;
 use crate::state::history::NavMove;
 use crate::state::keymap::{
     Action, KeyContext, PENDING_KEY_TIMEOUT, PendingKey, is_chord_prefix, lookup_chord, lookup_key,
@@ -279,6 +282,11 @@ pub fn update(state: &mut AppState, event: AppEvent) -> Vec<Effect> {
             }
             Vec::new()
         }
+        AppEvent::CommandDone { req, line, outcome } => command_flow::command_done(state, req, line, outcome),
+        AppEvent::ConfirmRequest { req, request, reply } => {
+            command_flow::confirm_request(state, req, request, reply);
+            Vec::new()
+        }
         AppEvent::ShowOutput { command, lines } => {
             if matches!(state.overlay, Overlay::Image(_)) {
                 state.overlay = Overlay::None;
@@ -376,6 +384,10 @@ fn handle_key(state: &mut AppState, key: KeyInput) -> Vec<Effect> {
         state.dirty = true;
     }
 
+    if state.cli.error_caret.take().is_some() {
+        state.dirty = true;
+    }
+
     if matches!(state.overlay, Overlay::Confirm(_)) {
         state.pending_key = None;
         return handle_confirm_key(state, key);
@@ -390,30 +402,31 @@ fn handle_key(state: &mut AppState, key: KeyInput) -> Vec<Effect> {
 }
 
 fn handle_confirm_key(state: &mut AppState, key: KeyInput) -> Vec<Effect> {
-    match key.code {
-        KeyCode::Char('y' | 'Y') if no_ctrl_alt(key.modifiers) => {
-            let Overlay::Confirm(confirm) = std::mem::take(&mut state.overlay) else {
-                return Vec::new();
-            };
-            state.dirty = true;
-            match confirm.action {
-                ConfirmAction::Quit => {
-                    state.should_quit = true;
-                    vec![Effect::Quit]
-                }
-            }
+    let Overlay::Confirm(confirm) = &state.overlay else {
+        return Vec::new();
+    };
+    let allow_all = matches!(confirm.action, ConfirmAction::Command { allow_all: true, .. });
+    let choice = match key.code {
+        KeyCode::Char('y' | 'Y') if no_ctrl_alt(key.modifiers) => Choice::Yes,
+        KeyCode::Char('n' | 'N') if no_ctrl_alt(key.modifiers) => Choice::No,
+        KeyCode::Char('a' | 'A') if allow_all && no_ctrl_alt(key.modifiers) => Choice::All,
+        KeyCode::Char('c' | 'C') if allow_all && no_ctrl_alt(key.modifiers) => Choice::Cancel,
+        KeyCode::Char('c') if key.modifiers.contains(KeyModifiers::CONTROL) => Choice::Cancel,
+        KeyCode::Esc if allow_all => Choice::Cancel,
+        KeyCode::Esc => Choice::No,
+        _ => return Vec::new(),
+    };
+    let Overlay::Confirm(confirm) = std::mem::take(&mut state.overlay) else {
+        return Vec::new();
+    };
+    state.dirty = true;
+    match confirm.action {
+        ConfirmAction::Quit if choice == Choice::Yes => {
+            state.should_quit = true;
+            vec![Effect::CancelCommands, Effect::Quit]
         }
-        KeyCode::Char('n' | 'N') if no_ctrl_alt(key.modifiers) => {
-            state.overlay = Overlay::None;
-            state.dirty = true;
-            Vec::new()
-        }
-        KeyCode::Esc => {
-            state.overlay = Overlay::None;
-            state.dirty = true;
-            Vec::new()
-        }
-        _ => Vec::new(),
+        ConfirmAction::Quit => Vec::new(),
+        action @ ConfirmAction::Command { .. } => command_flow::answer_confirm(action, choice),
     }
 }
 
@@ -478,9 +491,8 @@ fn handle_cli_key(state: &mut AppState, mode: CliMode, key: KeyInput) -> Vec<Eff
                         return Vec::new();
                     }
                     state.cli.push_history(trimmed.clone());
-                    let mut effects = dispatch_cli_command(state, &trimmed);
-                    effects.push(Effect::RunCommand(raw));
-                    effects
+                    dispatch_cli_command(state, &trimmed)
+                        .unwrap_or_else(|| command_flow::start_command(state, raw))
                 }
             }
         }
@@ -550,12 +562,11 @@ fn handle_cli_key(state: &mut AppState, mode: CliMode, key: KeyInput) -> Vec<Eff
     }
 }
 
-fn dispatch_cli_command(state: &mut AppState, cmd: &str) -> Vec<Effect> {
+fn dispatch_cli_command(state: &mut AppState, cmd: &str) -> Option<Vec<Effect>> {
     let mut parts = cmd.split_whitespace();
-    let Some(verb) = parts.next() else {
-        return Vec::new();
-    };
-    match verb {
+    let verb = parts.next()?;
+    let verb = verb.strip_prefix(':').unwrap_or(verb);
+    let effects = match verb {
         "q" => {
             if state.tabs.is_explorer_active() {
                 request_quit(state)
@@ -603,14 +614,10 @@ fn dispatch_cli_command(state: &mut AppState, cmd: &str) -> Vec<Effect> {
             }
             Vec::new()
         }
-        "reload" => {
-            let selected = state.explorer.selected_name().map(ToOwned::to_owned);
-            let path = state.explorer.cwd.clone();
-            state.explorer.pending_git_refresh = true;
-            vec![state.explorer.request_load(path, selected)]
-        }
-        _ => Vec::new(),
-    }
+        "reload" => reload_explorer(state),
+        _ => return None,
+    };
+    Some(effects)
 }
 
 fn active_key_context(state: &AppState) -> KeyContext {
@@ -698,6 +705,9 @@ fn dispatch_action(state: &mut AppState, action: Action) -> Vec<Effect> {
             Vec::new()
         }
         Action::CancelOrClearMessage => {
+            if let Some(effects) = command_flow::cancel_commands(state) {
+                return effects;
+            }
             if state.status.message.take().is_some() {
                 state.dirty = true;
             }
@@ -1129,7 +1139,7 @@ fn focus_explorer(state: &mut AppState) {
     }
 }
 
-fn navigate_to(state: &mut AppState, path: &Path) -> Vec<Effect> {
+pub(super) fn navigate_to(state: &mut AppState, path: &Path) -> Vec<Effect> {
     focus_explorer(state);
     let home = state.config.home_dir.as_deref().unwrap_or_else(|| Path::new(""));
     let target = normalize_user_path(&path.to_string_lossy(), &state.explorer.cwd.path, home);
@@ -1173,6 +1183,13 @@ fn enter_cli(state: &mut AppState, mode: CliMode) {
         state.cli.push_str(&state.explorer.filter);
     }
     state.dirty = true;
+}
+
+pub(super) fn reload_explorer(state: &mut AppState) -> Vec<Effect> {
+    let selected = state.explorer.selected_name().map(ToOwned::to_owned);
+    let path = state.explorer.cwd.clone();
+    state.explorer.pending_git_refresh = true;
+    vec![state.explorer.request_load(path, selected)]
 }
 
 fn request_quit(state: &mut AppState) -> Vec<Effect> {
@@ -1219,6 +1236,16 @@ mod tests {
         for ch in text.chars() {
             let _ = update(state, key(KeyCode::Char(ch)));
         }
+    }
+
+    fn command_lines(effects: &[Effect]) -> Vec<&str> {
+        effects
+            .iter()
+            .filter_map(|effect| match effect {
+                Effect::RunCommand(request) => Some(request.line.as_str()),
+                _ => None,
+            })
+            .collect()
     }
 
     fn new_state() -> AppState {
@@ -1495,7 +1522,11 @@ mod tests {
     #[test]
     fn quit_confirm_y_n_esc() {
         let responses = [
-            (KeyCode::Char('y'), true, vec![Effect::Quit]),
+            (
+                KeyCode::Char('y'),
+                true,
+                vec![Effect::CancelCommands, Effect::Quit],
+            ),
             (KeyCode::Char('n'), false, Vec::new()),
             (KeyCode::Esc, false, Vec::new()),
         ];
@@ -1846,7 +1877,7 @@ mod tests {
         let effects = update(&mut state, key(KeyCode::Enter));
         assert_eq!(state.cli.history, vec!["ls -a"]);
         assert!(state.cli.buffer.is_empty());
-        assert_eq!(effects, vec![Effect::RunCommand("ls -a".to_owned())]);
+        assert_eq!(command_lines(&effects), vec!["ls -a"]);
     }
 
     #[test]
@@ -1986,7 +2017,7 @@ mod tests {
         let _ = update(&mut state, key(KeyCode::Char(':')));
         type_text(&mut state, "  :cp a b  ");
         let effects = update(&mut state, key(KeyCode::Enter));
-        assert_eq!(effects, vec![Effect::RunCommand("  :cp a b  ".to_owned())]);
+        assert_eq!(command_lines(&effects), vec!["  :cp a b  "]);
         assert_eq!(state.focus, Focus::Viewport);
 
         let _ = update(&mut state, key(KeyCode::Char(':')));

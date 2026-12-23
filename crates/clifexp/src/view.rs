@@ -281,6 +281,11 @@ const fn sort_label(sort: SortBy) -> &'static str {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum CliView {
     Idle,
+    Error {
+        before: String,
+        marked: String,
+        after: String,
+    },
     Active {
         prompt: char,
         before: String,
@@ -290,7 +295,16 @@ pub enum CliView {
 
 pub fn cli_view(state: &AppState) -> CliView {
     match state.focus {
-        Focus::Viewport => CliView::Idle,
+        Focus::Viewport => state.cli.error_caret.as_ref().map_or(CliView::Idle, |caret| {
+            let line = caret.line.as_str();
+            let start = line.floor_char_boundary(caret.start);
+            let end = line.floor_char_boundary(caret.end).max(start);
+            CliView::Error {
+                before: line[..start].to_owned(),
+                marked: line[start..end].to_owned(),
+                after: line[end..].to_owned(),
+            }
+        }),
         Focus::Cli(mode) => {
             let prompt = match mode {
                 CliMode::Command => ':',
@@ -473,6 +487,20 @@ mod tests {
     fn cli_view_splits_buffer_at_cursor() {
         let mut s = state();
         assert_eq!(cli_view(&s), CliView::Idle);
+        s.cli.error_caret = Some(state::CliErrorCaret {
+            line: "echo a && b".to_owned(),
+            start: 7,
+            end: 9,
+        });
+        assert_eq!(
+            cli_view(&s),
+            CliView::Error {
+                before: "echo a ".to_owned(),
+                marked: "&&".to_owned(),
+                after: " b".to_owned(),
+            }
+        );
+        s.cli.error_caret = None;
         press(&mut s, KeyCode::Char(':'));
         for ch in "cd é".chars() {
             press(&mut s, KeyCode::Char(ch));

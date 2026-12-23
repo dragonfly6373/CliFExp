@@ -8,6 +8,7 @@ use clifexp_platform::path::Platform;
 use clifexp_platform::vfs::{VPath, VirtualFs};
 
 use super::error::CmdError;
+use super::prompt::{Choice, NoPrompter, PromptRequest, Prompter};
 use crate::expand::{Vars, normalize_operand};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -42,6 +43,7 @@ pub struct ExecContext {
     pub show_hidden: bool,
     pub config: ExecConfig,
     pub cancel: Arc<AtomicBool>,
+    pub prompter: Arc<dyn Prompter>,
 }
 
 impl ExecContext {
@@ -57,6 +59,7 @@ impl ExecContext {
             show_hidden: false,
             config: ExecConfig::default(),
             cancel: Arc::new(AtomicBool::new(false)),
+            prompter: Arc::new(NoPrompter),
         }
     }
 
@@ -68,6 +71,17 @@ impl ExecContext {
     #[must_use]
     pub fn is_cancelled(&self) -> bool {
         self.cancel.load(Ordering::Relaxed)
+    }
+
+    pub fn ask(&self, request: &PromptRequest) -> Choice {
+        if self.is_cancelled() {
+            return Choice::Cancel;
+        }
+        self.prompter.ask(request)
+    }
+
+    pub fn confirm(&self, prompt: impl Into<String>) -> bool {
+        self.ask(&PromptRequest::yes_no(prompt)) == Choice::Yes
     }
 
     pub fn check_cancel(&self) -> Result<(), CmdError> {

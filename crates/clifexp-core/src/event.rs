@@ -19,6 +19,9 @@ use clifexp_platform::vfs::{VPath, VfsCaps, VfsRegistry};
 use clifexp_render::classify::{self, OpenTarget};
 use crossbeam_channel::{Receiver, RecvTimeoutError, Sender};
 
+use clifexp_engine::exec::{CommandOutcome, PromptRequest};
+
+use crate::command::{CommandRequest, ReplyTx};
 use crate::input::KeyInput;
 use crate::preview::PreviewContent;
 use crate::state::{Action, ReqId, TabId};
@@ -45,6 +48,14 @@ impl CancelToken {
 
     pub fn is_cancelled(&self) -> bool {
         self.0.load(Ordering::Relaxed)
+    }
+
+    pub fn flag(&self) -> Arc<AtomicBool> {
+        Arc::clone(&self.0)
+    }
+
+    pub fn in_use(&self) -> bool {
+        Arc::strong_count(&self.0) > 1
     }
 }
 
@@ -120,6 +131,16 @@ pub enum AppEvent {
         command: String,
         lines: Vec<String>,
     },
+    CommandDone {
+        req: ReqId,
+        line: String,
+        outcome: CommandOutcome,
+    },
+    ConfirmRequest {
+        req: ReqId,
+        request: PromptRequest,
+        reply: ReplyTx,
+    },
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -160,7 +181,8 @@ pub enum Effect {
         tab_id: TabId,
         path: PathBuf,
     },
-    RunCommand(String),
+    RunCommand(CommandRequest),
+    CancelCommands,
     Quit,
 }
 

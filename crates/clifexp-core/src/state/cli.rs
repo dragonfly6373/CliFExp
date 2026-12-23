@@ -12,7 +12,20 @@ pub struct CliState {
     pub history: Vec<String>,
     /// Active history index while browsing.
     pub history_idx: Option<usize>,
+    /// Command line of the last parse or expansion error, with the byte span to underline.
+    pub error_caret: Option<CliErrorCaret>,
     history_prefix: Option<String>,
+}
+
+/// Failed command line shown with a caret under the offending span until the next key.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CliErrorCaret {
+    /// Command line as typed.
+    pub line: String,
+    /// Byte offset where the span starts.
+    pub start: usize,
+    /// Byte offset where the span ends.
+    pub end: usize,
 }
 
 impl CliState {
