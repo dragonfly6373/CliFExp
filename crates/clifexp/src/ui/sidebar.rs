@@ -1,0 +1,55 @@
+use clifexp_core::event::AppEvent;
+use clifexp_core::state::AppState;
+use egui::{Align, Button, Layout, RichText, ScrollArea, Ui, vec2};
+use egui_material_icons::MaterialIcon;
+use egui_material_icons::icons::{
+    ICON_CODE, ICON_DESCRIPTION, ICON_DESKTOP_WINDOWS, ICON_DOWNLOAD, ICON_HARD_DRIVE, ICON_HOME, ICON_IMAGE,
+    ICON_MOVIE, ICON_MUSIC_NOTE,
+};
+
+use super::header::icon;
+use crate::places::{self, Place, PlaceIcon, Places};
+use crate::theme::{ICON_SIZE, ROW_HEIGHT};
+
+pub fn show(ui: &mut Ui, state: &AppState, places: &Places, intents: &mut Vec<AppEvent>) {
+    let cwd = &state.explorer.cwd.path;
+    let all: Vec<&Place> = places.places.iter().chain(&places.devices).collect();
+    let active = places::active_index(all.iter().copied(), cwd);
+    ScrollArea::vertical().auto_shrink([false, false]).show(ui, |ui| {
+        ui.add_space(6.0);
+        ui.with_layout(Layout::top_down_justified(Align::LEFT), |ui| {
+            for (idx, place) in all.iter().enumerate() {
+                if idx == places.places.len() {
+                    ui.add_space(4.0);
+                    ui.separator();
+                    ui.label(RichText::new("Devices").small().weak());
+                }
+                let text = (
+                    icon(glyph(place.icon)).size(ICON_SIZE),
+                    "  ",
+                    place.label.as_str(),
+                );
+                let response = ui
+                    .add(Button::selectable(active == Some(idx), text).min_size(vec2(0.0, ROW_HEIGHT)))
+                    .on_hover_text(place.path.to_string_lossy());
+                if response.clicked() && place.path != *cwd {
+                    intents.push(AppEvent::Navigate(place.path.clone()));
+                }
+            }
+        });
+    });
+}
+
+const fn glyph(icon: PlaceIcon) -> MaterialIcon {
+    match icon {
+        PlaceIcon::Home => ICON_HOME,
+        PlaceIcon::Desktop => ICON_DESKTOP_WINDOWS,
+        PlaceIcon::Documents => ICON_DESCRIPTION,
+        PlaceIcon::Downloads => ICON_DOWNLOAD,
+        PlaceIcon::Pictures => ICON_IMAGE,
+        PlaceIcon::Music => ICON_MUSIC_NOTE,
+        PlaceIcon::Videos => ICON_MOVIE,
+        PlaceIcon::Projects => ICON_CODE,
+        PlaceIcon::Filesystem => ICON_HARD_DRIVE,
+    }
+}

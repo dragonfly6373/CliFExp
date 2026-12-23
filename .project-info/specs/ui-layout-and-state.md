@@ -14,9 +14,10 @@ Native OS window with docked panels matching the UI design mockups:
 | Tab bar | `TopBottomPanel::top` | Pinned Explorer tab (`~/projects/app`) + closable document tabs (`README.md ×`, `architecture.pdf ×`) + reusable `Output` tab; right-side shortcut hint (`Ctrl+Tab next tab · :q close tab`). |
 | Places sidebar | `SidePanel::left` | Quick places (`Home`, `Recent`, `Starred`, `Documents`, `Downloads`, `Pictures`, `Projects`, `Trash`), divider, Devices/Remotes (`Filesystem`, `USB Drive`, `sftp` in v2.5), and bottom disk-space bar (`182 GB free of 476 GB`). |
 | Main viewport | `CentralPanel` | Explorer file table (`Name` with file-type icons & Git badges, `Size`/item count, `Type`, `Modified`) or active document/output tab (`DocViewer` + right-hand `CONTENTS` TOC panel). |
-| Status bar | `TopBottomPanel::bottom` | Mode pill badge (`NORMAL` blue, `VIEWER` green, `COMMAND` orange, `PREVIEW` purple), context summary + inline key hints, and right-aligned `Sort · Hidden · Tab i/n · Item k/m`. |
+| Status bar | `TopBottomPanel::bottom` | Mode pill badge (`NORMAL` blue, `VIEWER` green, `COMMAND` orange, `PREVIEW` purple), context summary + inline key hints, and right-aligned `Sort · Hidden · Tab i/n · Item k/m`. Mode mapping (T043): CLI focus in either `:` or `/` mode is `COMMAND`. The image modal and document/output tabs are `VIEWER`. `PREVIEW` is reserved for the floating preview overlays (T044/Phase 5). Otherwise the mode is `NORMAL`. Sort direction is shown as `asc`/`desc`, because egui's default fonts have no arrow glyphs. |
 | Integrated CLI bar | `TopBottomPanel::bottom` | Persistent bottom command/filter bar (`>_ Type a command — ls, cd, cp, mv, rm, grep, open ...`, `: focus · ? help`) with inline ghost-text completion and floating Autocomplete Popup (`DIRECTORIES` + `HISTORY` sections, ref: `3_command_autocomplete.png`). |
 
+- Places sidebar as built (T043): only places with a real directory are listed (Home, Desktop, Documents, Downloads, Pictures, Music, Videos from the OS user dirs, plus Projects when `~/projects`, `~/Projects`, `~/src`, `~/code` or `~/dev` exists), followed by `Devices` → `Filesystem` (`/` or the drive root). `Recent`, `Starred` and `Trash` appear once their features exist (Trash: T077). The disk-space bar is pending: it needs a free/total-space query that `clifexp-platform` does not have yet.
 - Full mouse support (click to select, double-click to open/enter dir, scroll wheel, click breadcrumbs/sidebar/tabs/TOC/links) alongside all keyboard shortcuts in §6.
 - Floating overlays dim the Explorer viewport while keeping sidebar, header, tab bar, status bar, and CLI bar visible:
   - **Image preview modal** (`2_image_preview.png`): centered image with `<`/`>` arrows, floating zoom/fit/rotate/fullscreen pill toolbar, and bottom thumbnail filmstrip dock.
@@ -122,6 +123,7 @@ drop columns in this order: perms, mtime, size.
 | `.` | Toggle hidden files |
 | `r` / `F5` | Reload |
 | `~` | Home directory |
+| `Alt+←` / `Alt+→` | Back / forward in directory history (desktop toolbar arrows do the same) |
 | `q` | Quit (with confirm when jobs are running) |
 | `Space` (v1.5) | Toggle selection and move down |
 

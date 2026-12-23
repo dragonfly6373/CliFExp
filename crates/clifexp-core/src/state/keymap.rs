@@ -70,6 +70,10 @@ pub enum Action {
     Reload,
     /// Navigate to the home directory.
     GoHome,
+    /// Go back to the previously visited directory.
+    HistoryBack,
+    /// Go forward to the directory left by the last `HistoryBack`.
+    HistoryForward,
     /// Clear the active Explorer live filter.
     ClearFilter,
     /// Request quitting the application.
@@ -125,6 +129,8 @@ impl Action {
         Self::ToggleHidden,
         Self::Reload,
         Self::GoHome,
+        Self::HistoryBack,
+        Self::HistoryForward,
         Self::ClearFilter,
         Self::Quit,
         Self::ImageNext,
@@ -162,6 +168,8 @@ impl Action {
             Self::ToggleHidden => ":hidden",
             Self::Reload => ":reload",
             Self::GoHome => "cd",
+            Self::HistoryBack => ":back",
+            Self::HistoryForward => ":forward",
             Self::Quit => ":quit",
             Self::CloseOverlay => ":close",
             Self::SearchNext => ":search-next",
@@ -411,6 +419,16 @@ pub const EXPLORER_BINDINGS: &[KeyBinding] = &[
         code: KeyCode::Char('~'),
         modifiers: NONE,
         action: Action::GoHome,
+    },
+    KeyBinding {
+        code: KeyCode::Left,
+        modifiers: ALT,
+        action: Action::HistoryBack,
+    },
+    KeyBinding {
+        code: KeyCode::Right,
+        modifiers: ALT,
+        action: Action::HistoryForward,
     },
     KeyBinding {
         code: KeyCode::Esc,

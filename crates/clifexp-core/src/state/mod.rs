@@ -6,6 +6,7 @@
 mod cli;
 mod clock;
 mod filter;
+mod history;
 mod keymap;
 mod req;
 mod types;
@@ -15,6 +16,7 @@ pub use crate::event::{AppEvent, Effect};
 pub use cli::CliState;
 pub use clock::{Clock, FakeClock, SystemClock};
 pub use filter::{filter_entries, match_indices_with, new_matcher, parse_pattern};
+pub use history::{NAV_HISTORY_LIMIT, NavHistory, NavMove};
 pub use keymap::{
     Action, ChordBinding, DOCUMENT_TAB_BINDINGS, DOCUMENT_TAB_CHORDS, EXPLORER_BINDINGS, EXPLORER_CHORDS,
     GLOBAL_BINDINGS, GLOBAL_CHORDS, IMAGE_MODAL_BINDINGS, KeyBinding, KeyContext, PENDING_KEY_TIMEOUT,

@@ -3,7 +3,8 @@
 #   - the UI-agnostic crates never depend (even transitively) on a UI stack (ratatui, crossterm, egui, eframe);
 #   - clifexp-platform depends on no other workspace crate;
 #   - clifexp-engine and clifexp-render depend on no workspace crate except clifexp-platform;
-#   - clifexp-core depends on no frontend crate (clifexp, clifexp-tui).
+#   - clifexp-core depends on no frontend crate (clifexp, clifexp-tui);
+#   - the desktop frontend (clifexp) never pulls in the terminal stack, and clifexp-tui never pulls in the desktop stack.
 # Checked for every target platform, with all features. Usage: scripts/check-dep-direction.sh
 set -euo pipefail
 
@@ -33,6 +34,8 @@ check_forbidden clifexp-platform '^clifexp' "other workspace crates (adr/0002)"
 check_forbidden clifexp-engine '^clifexp-(engine|render|remote|core|tui)$|^clifexp$' "workspace crates other than clifexp-platform (adr/0002)"
 check_forbidden clifexp-render '^clifexp-(engine|render|remote|core|tui)$|^clifexp$' "workspace crates other than clifexp-platform (adr/0002)"
 check_forbidden clifexp-core '^clifexp-tui$|^clifexp$' "a frontend crate (adr/0020)"
+check_forbidden clifexp '^(ratatui|ratatui-.*|crossterm)$' "the terminal UI stack, which belongs to clifexp-tui (adr/0020)"
+check_forbidden clifexp-tui '^(egui|egui-.*|egui_.*|eframe|epaint|winit)$' "the desktop UI stack, which belongs to clifexp (adr/0020)"
 
 if [[ $fail -eq 0 ]]; then
     echo "dependency direction ok (adr/0002, adr/0020)"

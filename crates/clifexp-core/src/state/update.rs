@@ -11,6 +11,7 @@ use clifexp_render::classify::{
 
 use crate::event::{AppEvent, Effect};
 use crate::preview::PreviewContent;
+use crate::state::history::NavMove;
 use crate::state::keymap::{
     Action, KeyContext, PENDING_KEY_TIMEOUT, PendingKey, is_chord_prefix, lookup_chord, lookup_key,
 };
@@ -66,6 +67,12 @@ pub fn update(state: &mut AppState, event: AppEvent) -> Vec<Effect> {
                     let target_name = state.explorer.pending_select.take();
                     let force_git = std::mem::take(&mut state.explorer.pending_git_refresh);
                     let prev_cursor = state.explorer.cursor;
+                    if same_dir {
+                        state.explorer.history.cancel_pending();
+                    } else {
+                        let left = state.explorer.cwd.clone();
+                        state.explorer.history.commit(req, left);
+                    }
                     state.explorer.cwd = path.clone();
                     state.explorer.entries = entries;
                     state.explorer.entries_gen = state.explorer.entries_gen.wrapping_add(1);
@@ -99,6 +106,7 @@ pub fn update(state: &mut AppState, event: AppEvent) -> Vec<Effect> {
                 Err(err) => {
                     state.explorer.pending_select = None;
                     state.explorer.pending_git_refresh = false;
+                    state.explorer.history.cancel_pending();
                     state.status.set_error(err);
                 }
             });
@@ -204,6 +212,19 @@ pub fn update(state: &mut AppState, event: AppEvent) -> Vec<Effect> {
         }
         AppEvent::CloseTab { id } => {
             if state.tabs.close_by_id(id) {
+                schedule_preview(state, false);
+                state.dirty = true;
+            }
+            Vec::new()
+        }
+        AppEvent::Action(action) => dispatch_action(state, action),
+        AppEvent::Navigate(path) => navigate_to(state, &path),
+        AppEvent::SelectTab(id) => {
+            if matches!(state.overlay, Overlay::Image(_)) {
+                state.overlay = Overlay::None;
+                state.dirty = true;
+            }
+            if state.tabs.select_by_id(id) {
                 schedule_preview(state, false);
                 state.dirty = true;
             }
@@ -825,6 +846,8 @@ fn dispatch_action(state: &mut AppState, action: Action) -> Vec<Effect> {
             };
             vec![state.explorer.request_load(VPath::local(home), None)]
         }
+        Action::HistoryBack => history_move(state, NavMove::Back),
+        Action::HistoryForward => history_move(state, NavMove::Forward),
         Action::ClearFilter => {
             if state.explorer.is_filtered() {
                 state.explorer.clear_filter();
@@ -1028,6 +1051,46 @@ fn cycle_image(state: &mut AppState, forward: bool) -> Vec<Effect> {
     vec![Effect::DecodeImage { req, path }]
 }
 
+fn focus_explorer(state: &mut AppState) {
+    if matches!(state.overlay, Overlay::Image(_)) {
+        state.overlay = Overlay::None;
+        state.dirty = true;
+    }
+    if !state.tabs.is_explorer_active() && state.tabs.select(0) {
+        state.dirty = true;
+    }
+}
+
+fn navigate_to(state: &mut AppState, path: &Path) -> Vec<Effect> {
+    focus_explorer(state);
+    let home = state.config.home_dir.as_deref().unwrap_or_else(|| Path::new(""));
+    let target = normalize_user_path(&path.to_string_lossy(), &state.explorer.cwd.path, home);
+    let target = VPath {
+        backend: state.explorer.cwd.backend.clone(),
+        path: target,
+    };
+    vec![state.explorer.request_load(target, None)]
+}
+
+fn history_move(state: &mut AppState, direction: NavMove) -> Vec<Effect> {
+    let Some(target) = state.explorer.history.peek(direction).cloned() else {
+        return Vec::new();
+    };
+    focus_explorer(state);
+    let came_from = state
+        .explorer
+        .cwd
+        .path
+        .strip_prefix(&target.path)
+        .ok()
+        .and_then(|rest| rest.components().next())
+        .map(|child| child.as_os_str().to_string_lossy().into_owned());
+    let effect = state.explorer.request_load(target, came_from);
+    let req = state.explorer.dir_req.latest();
+    state.explorer.history.begin_move(req, direction);
+    vec![effect]
+}
+
 fn apply_cli_filter(state: &mut AppState) {
     state.explorer.set_filter(&state.cli.buffer);
     let rows = ExplorerState::visible_rows(state.viewport_size);
@@ -1073,7 +1136,7 @@ mod tests {
 
     use super::*;
     use crate::state::clock::{Clock, FakeClock};
-    use crate::state::req::ReqSlot;
+    use crate::state::req::{ReqId, ReqSlot};
     use crate::state::types::ImageModalState;
 
     fn key(code: KeyCode) -> AppEvent {
@@ -1683,6 +1746,8 @@ mod tests {
             ":pageup",
             ":open",
             "cd ..",
+            ":back",
+            ":forward",
             ":hidden",
             ":reload",
             "cd",
@@ -2147,6 +2212,180 @@ mod tests {
             link_target: None,
             error: None,
         }
+    }
+
+    fn load_req(effects: &[Effect]) -> (ReqId, PathBuf) {
+        match effects {
+            [Effect::LoadDir { req, path, .. }] => (*req, path.path.clone()),
+            other => panic!("expected one LoadDir, got {other:?}"),
+        }
+    }
+
+    fn finish_load(state: &mut AppState, req: ReqId, path: &str) -> Vec<Effect> {
+        update(
+            state,
+            AppEvent::DirLoaded {
+                req,
+                path: VPath::local(path),
+                result: Ok(Vec::new()),
+            },
+        )
+    }
+
+    #[test]
+    fn navigate_event_loads_absolute_relative_and_tilde_paths() {
+        let mut state = new_state();
+        state.explorer.cwd = VPath::local("/root");
+        state.config.home_dir = Some(PathBuf::from("/home/me"));
+
+        let (_, path) = load_req(&update(
+            &mut state,
+            AppEvent::Navigate(PathBuf::from("/usr/share")),
+        ));
+        assert_eq!(path, PathBuf::from("/usr/share"));
+        let (_, path) = load_req(&update(&mut state, AppEvent::Navigate(PathBuf::from("sub"))));
+        assert_eq!(path, PathBuf::from("/root/sub"));
+        let (_, path) = load_req(&update(&mut state, AppEvent::Navigate(PathBuf::from("~/docs"))));
+        assert_eq!(path, PathBuf::from("/home/me/docs"));
+    }
+
+    #[test]
+    fn navigate_event_switches_to_explorer_tab_and_closes_image_modal() {
+        let mut state = new_state();
+        let _ = state.tabs.open_doc(PathBuf::from("/tmp/a.md"));
+        assert!(!state.tabs.is_explorer_active());
+        let effects = update(&mut state, AppEvent::Navigate(PathBuf::from("/var")));
+        assert_eq!(load_req(&effects).1, PathBuf::from("/var"));
+        assert!(state.tabs.is_explorer_active());
+
+        state.overlay = Overlay::Image(ImageModalState::new(vec![PathBuf::from("/tmp/a.png")], 0));
+        let _ = update(&mut state, AppEvent::Navigate(PathBuf::from("/opt")));
+        assert_eq!(state.overlay, Overlay::None);
+    }
+
+    #[test]
+    fn history_back_and_forward_follow_successful_loads_only() {
+        let mut state = new_state();
+        state.explorer.cwd = VPath::local("/a");
+        assert!(update(&mut state, AppEvent::Action(Action::HistoryBack)).is_empty());
+
+        let (req, _) = load_req(&update(&mut state, AppEvent::Navigate(PathBuf::from("/b"))));
+        let _ = finish_load(&mut state, req, "/b");
+        let (req, _) = load_req(&update(&mut state, AppEvent::Navigate(PathBuf::from("/c"))));
+        let _ = finish_load(&mut state, req, "/c");
+        assert!(state.explorer.history.can_go_back());
+        assert!(!state.explorer.history.can_go_forward());
+
+        let (req, path) = load_req(&update(&mut state, key_mod(KeyCode::Left, KeyModifiers::ALT)));
+        assert_eq!(path, PathBuf::from("/b"));
+        let _ = finish_load(&mut state, req, "/b");
+        assert_eq!(state.explorer.cwd, VPath::local("/b"));
+        assert_eq!(
+            state.explorer.history.peek(NavMove::Back),
+            Some(&VPath::local("/a"))
+        );
+        assert_eq!(
+            state.explorer.history.peek(NavMove::Forward),
+            Some(&VPath::local("/c"))
+        );
+
+        let (req, path) = load_req(&update(&mut state, AppEvent::Action(Action::HistoryBack)));
+        assert_eq!(path, PathBuf::from("/a"));
+        let _ = update(
+            &mut state,
+            AppEvent::DirLoaded {
+                req,
+                path: VPath::local("/a"),
+                result: Err("permission denied".to_owned()),
+            },
+        );
+        assert_eq!(state.explorer.cwd, VPath::local("/b"));
+        assert_eq!(
+            state.explorer.history.peek(NavMove::Back),
+            Some(&VPath::local("/a"))
+        );
+
+        let (req, path) = load_req(&update(&mut state, key_mod(KeyCode::Right, KeyModifiers::ALT)));
+        assert_eq!(path, PathBuf::from("/c"));
+        let _ = finish_load(&mut state, req, "/c");
+        assert!(!state.explorer.history.can_go_forward());
+        assert_eq!(
+            state.explorer.history.peek(NavMove::Back),
+            Some(&VPath::local("/b"))
+        );
+
+        let (req, _) = load_req(&update(&mut state, AppEvent::Action(Action::Reload)));
+        let _ = finish_load(&mut state, req, "/c");
+        assert_eq!(
+            state.explorer.history.peek(NavMove::Back),
+            Some(&VPath::local("/b"))
+        );
+    }
+
+    #[test]
+    fn history_back_to_an_ancestor_selects_the_folder_just_left() {
+        let mut state = new_state();
+        state.explorer.cwd = VPath::local("/a");
+        let (req, _) = load_req(&update(&mut state, AppEvent::Navigate(PathBuf::from("/a/b/c"))));
+        let _ = finish_load(&mut state, req, "/a/b/c");
+        let (req, _) = load_req(&update(&mut state, AppEvent::Action(Action::HistoryBack)));
+        assert_eq!(state.explorer.pending_select.as_deref(), Some("b"));
+        let _ = update(
+            &mut state,
+            AppEvent::DirLoaded {
+                req,
+                path: VPath::local("/a"),
+                result: Ok(vec![dummy_dir_entry("x", "/a/x"), dummy_dir_entry("b", "/a/b")]),
+            },
+        );
+        assert_eq!(state.explorer.selected_name(), Some("b"));
+        let _ = update(&mut state, AppEvent::Action(Action::HistoryForward));
+        assert_eq!(state.explorer.pending_select, None);
+    }
+
+    #[test]
+    fn stale_history_load_does_not_move_history() {
+        let mut state = new_state();
+        state.explorer.cwd = VPath::local("/a");
+        let (req, _) = load_req(&update(&mut state, AppEvent::Navigate(PathBuf::from("/b"))));
+        let _ = finish_load(&mut state, req, "/b");
+
+        let (stale, _) = load_req(&update(&mut state, AppEvent::Action(Action::HistoryBack)));
+        let (req, _) = load_req(&update(&mut state, AppEvent::Navigate(PathBuf::from("/c"))));
+        assert!(finish_load(&mut state, stale, "/a").is_empty());
+        let _ = finish_load(&mut state, req, "/c");
+        assert_eq!(
+            state.explorer.history.peek(NavMove::Back),
+            Some(&VPath::local("/b"))
+        );
+        assert!(!state.explorer.history.can_go_forward());
+    }
+
+    #[test]
+    fn select_tab_event_switches_by_id_and_closes_image_modal() {
+        let mut state = new_state();
+        let doc = state.tabs.open_doc(PathBuf::from("/tmp/a.md"));
+        let explorer = state.tabs.tabs[0].id;
+        state.dirty = false;
+        let _ = update(&mut state, AppEvent::SelectTab(explorer));
+        assert!(state.tabs.is_explorer_active());
+        assert!(state.dirty);
+
+        state.overlay = Overlay::Image(ImageModalState::new(vec![PathBuf::from("/tmp/a.png")], 0));
+        let _ = update(&mut state, AppEvent::SelectTab(doc));
+        assert_eq!(state.tabs.active_id(), doc);
+        assert_eq!(state.overlay, Overlay::None);
+    }
+
+    #[test]
+    fn action_event_dispatches_like_its_key_binding() {
+        let mut state = new_state();
+        let _ = update(&mut state, AppEvent::Action(Action::FocusCliFilter));
+        assert_eq!(state.focus, Focus::Cli(CliMode::Filter));
+        let _ = update(&mut state, key(KeyCode::Esc));
+        let effects = update(&mut state, AppEvent::Action(Action::ToggleHidden));
+        assert!(state.explorer.show_hidden);
+        assert!(matches!(effects.as_slice(), [Effect::LoadDir { .. }]));
     }
 
     #[test]

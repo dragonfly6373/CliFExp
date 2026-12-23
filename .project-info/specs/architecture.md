@@ -27,7 +27,14 @@ Dependency direction (strict, enforced by review):
 
 ## 2. Runtime Topology
 
-- **Desktop GUI (`clifexp`, `eframe`/`egui`):** `eframe::App::update()` runs on the main GUI thread, owns `AppState` and GPU textures (`egui::TextureHandle`), drains `AppEvent`s from the `crossbeam_channel::Receiver`, runs pure `update(&mut state, ev) -> Vec<Effect>`, submits `Effect`s to the `std::thread` `WorkerPool`, and renders the frame. Workers call `egui::Context::request_repaint()` when posting an `AppEvent` so idle CPU stays near zero.
+- **Desktop GUI (`clifexp`, `eframe`/`egui`, T043):** the eframe app (`CliFExpApp`) runs on the main GUI thread and owns `AppState` and GPU textures (`egui::TextureHandle`). Each frame does the following:
+  - `raw_input_hook` takes the keyboard events out of egui's raw input and turns them into `AppEvent`s (`clifexp::input::KeyTranslator`). egui widgets never see keys, so the core keymap stays the only key handler.
+  - `App::logic` drains those key events and the `crossbeam_channel::Receiver`, runs pure `update()`, and dispatches the `Effect`s through `EffectRuntime`.
+  - `App::ui` draws the panels from `&AppState`. Panels never mutate state: clicks become intent events (`AppEvent::Action`, `Navigate`, `SelectTab`, `CloseTab`, `Key`), which go through `update()` after the frame, followed by a repaint.
+  - The central panel's size is reported as `AppEvent::Resize(cols, rows)` in cell units: an 8 px column, a 28 px row, plus `EXPLORER_CHROME_ROWS`. This is so `ExplorerState::visible_rows()` and the preview width gate work unchanged.
+- **Desktop repaint bridge:** workers send on the sender of a `RepaintBridge` (`clifexp::bridge`). Its single forwarding thread moves each event to the app channel and then calls `egui::Context::request_repaint()`. When nothing is posted, nothing repaints.
+- **Desktop timers:** the desktop has no tick thread. `clifexp::timers::next_wake()` takes the earliest of message expiry, pending-chord expiry, preview debounce, and (only while jobs run) `last_tick + TICK_INTERVAL`. The app sends `AppEvent::Tick` when that deadline has passed, and schedules `request_repaint_after()` for the next one. An idle window uses 0 CPU ticks (measured in T043).
+- **Desktop window close:** a close request goes through `Action::Quit`. When it opens the confirm overlay (jobs running), the close is cancelled with `ViewportCommand::CancelClose`. `should_quit` sends `ViewportCommand::Close`, and `on_exit` shuts down the runtime.
 - **Companion TUI (`clifexp-tui`, `ratatui`/`crossterm`):** Uses the same `AppEvent` channel and `WorkerPool`, plus a detached `crossterm` input thread and 250 ms tick thread. The input thread converts each `crossterm::event::KeyEvent` to `KeyInput` (`clifexp_tui::input::key_input`) before sending `AppEvent::Key`.
 
 ```
@@ -83,8 +90,29 @@ pub enum Effect {
 }
 ```
 
+Frontend intent events (T043) let a mouse-driven UI reuse the pure `update()`:
+`AppEvent::Action(Action)` dispatches any keymap action (toolbar buttons, menus). `AppEvent::Navigate(PathBuf)` loads a directory
+(breadcrumbs, sidebar places); it accepts an absolute path, a cwd-relative path or `~`, and switches to the Explorer tab.
+`AppEvent::SelectTab(TabId)` and `AppEvent::CloseTab { id }` cover tab clicks.
+
+`ExplorerState.history: NavHistory` keeps the back/forward stacks (100 entries each, no consecutive duplicates).
+They change only when a directory load succeeds and moves to another directory:
+- A plain navigation pushes the directory just left onto Back and clears Forward.
+- `Action::HistoryBack` / `HistoryForward` (`Alt+←` / `Alt+→`, `:back` / `:forward`) record a pending move tied to the load's `ReqId`, so a stale or failed load never moves the history.
+- Going back to an ancestor selects the child that was just left, the same way `ParentDir` does.
+
+`clifexp_core::runtime::EffectRuntime` is the `WorkerPool` with the default handlers registered, plus per-kind cancellation of the previous
+preview, git-status and open request. Both frontends use it, so `Effect` routing lives in one place.
+
 Keyboard input is UI-agnostic (`clifexp_core::input`, T042). Each frontend maps its native key event to it with a thin adapter:
-`crossterm::event::KeyEvent` in `clifexp-tui`, `egui::Event::Key` in `clifexp` (T043).
+`crossterm::event::KeyEvent` in `clifexp-tui`, `egui::Event` in `clifexp` (T043).
+
+The desktop adapter (`clifexp::input`) works around how egui delivers keys:
+- Printable keys arrive twice in egui, as `Event::Key` and `Event::Text`. Without Ctrl/Alt/Cmd, only `Text` is used (one `Char` per character, as produced). With Ctrl, Alt or Cmd, the `Key` event is mapped to `Char` plus modifiers, and `Text` is ignored.
+- AltGr (Ctrl+Alt held together) keeps its `Text`.
+- `Event::Copy` / `Cut` map to `Ctrl+c` / `Ctrl+x`, and `Event::Paste` maps to `AppEvent::Paste`.
+- Key releases are dropped. OS auto-repeat presses are sent as `Press`, so held keys repeat in the GUI.
+- Shift+Tab is `BackTab`, and `Cmd` is `SUPER`.
 
 ```rust
 pub struct KeyInput { pub code: KeyCode, pub modifiers: KeyModifiers, pub kind: KeyKind }  // KeyInput::new(code, mods) is a Press

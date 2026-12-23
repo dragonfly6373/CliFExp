@@ -18,6 +18,7 @@ use crate::preview::PreviewContent;
 use crate::state::cli::CliState;
 use crate::state::clock::{Clock, SystemClock};
 use crate::state::filter::{filter_entries, new_matcher};
+use crate::state::history::NavHistory;
 use crate::state::keymap::PendingKey;
 use crate::state::req::ReqSlot;
 
@@ -675,6 +676,8 @@ pub struct ExplorerState {
     pub git_req: ReqSlot,
     /// Request tracker for async file classification on open.
     pub open_req: ReqSlot,
+    /// Back/forward directory history.
+    pub history: NavHistory,
     /// Right-hand preview pane state.
     pub preview: PreviewState,
     /// Lazily populated formatted row cache.
@@ -705,6 +708,7 @@ impl Clone for ExplorerState {
             git_gen: self.git_gen,
             git_req: self.git_req,
             open_req: self.open_req,
+            history: self.history.clone(),
             preview: self.preview.clone(),
             row_cache: RefCell::new(None),
             matcher: RefCell::new(None),
@@ -733,6 +737,7 @@ impl PartialEq for ExplorerState {
             && self.git_gen == other.git_gen
             && self.git_req == other.git_req
             && self.open_req == other.open_req
+            && self.history == other.history
             && self.preview == other.preview
     }
 }
@@ -763,6 +768,7 @@ impl ExplorerState {
             git_gen: 0,
             git_req: ReqSlot::new(),
             open_req: ReqSlot::new(),
+            history: NavHistory::new(),
             preview: PreviewState {
                 path: None,
                 content: None,

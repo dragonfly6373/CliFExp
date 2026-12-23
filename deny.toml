@@ -37,10 +37,14 @@ allow = [
 confidence-threshold = 0.9
 # The allowlist is declared up front for dependencies that arrive in later tasks.
 unused-allowed-license = "allow"
-# No exceptions. libgit2-sys declares `MIT OR Apache-2.0`, so cargo-deny never sees the vendored libgit2 C code's
+# libgit2-sys declares `MIT OR Apache-2.0`, so cargo-deny never sees the vendored libgit2 C code's
 # "GPL-2.0 WITH GCC-exception-2.0". The linking exception allows distributing the static binary; the notice ships in
 # the third-party licenses (T064). See adr/0019.
-exceptions = []
+exceptions = [
+    # egui's embedded default text fonts (Hack, Ubuntu, Noto Emoji) in the desktop binary (adr/0020, T043). Both font
+    # licenses allow embedding and redistribution; their texts ship in the third-party licenses (T064).
+    { crate = "epaint_default_fonts", allow = ["OFL-1.1", "Ubuntu-font-1.0"] },
+]
 
 [licenses.private]
 ignore = false

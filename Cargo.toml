@@ -28,6 +28,11 @@ crossterm = "0.29.0"
 # Windows console-close/logoff/shutdown events (architecture.md §4). `termination` adds the events beyond Ctrl+C.
 ctrlc = { version = "3.5.4", features = ["termination"] }
 directories = "6.0.0"
+# Desktop GUI (adr/0020). glow (OpenGL) backend instead of the default wgpu: smaller binary and faster builds (T043).
+eframe = { version = "0.38.1", default-features = false, features = ["accesskit", "clipboard", "default_fonts", "glow", "links", "wayland", "x11"] }
+egui = "0.38.1"
+# Material Icons font embedded in the binary (adr/0020).
+egui_material_icons = "0.10.0"
 git2 = { version = "0.21", default-features = false, features = ["vendored-libgit2"] }
 infer = "0.19"
 # Pinned with `static` so libz-sys never links system libz.so (adr/0019).

@@ -8,11 +8,8 @@ use std::process::ExitCode;
 use std::sync::Arc;
 
 use clap::Parser;
-use clifexp_core::event::{
-    self, AppEvent, CancelToken, ClassifyOpenHandler, Effect, EffectRegistry, LoadDirHandler,
-    LoadGitStatusHandler, TickThread, WorkerPool,
-};
-use clifexp_core::preview::LoadPreviewHandler;
+use clifexp_core::event::{self, AppEvent, TickThread};
+use clifexp_core::runtime::EffectRuntime;
 use clifexp_core::state::{self, AppState};
 use clifexp_engine as _;
 use clifexp_platform::config::{self, LoadOutcome};
@@ -81,25 +78,11 @@ fn run_ui(
 
     input::spawn_input_thread(event_tx.clone())?;
     let tick = TickThread::spawn(event_tx.clone(), event::TICK_INTERVAL)?;
-    let vfs = Arc::new(VfsRegistry::with_local());
-    let git_handler = LoadGitStatusHandler::new(Arc::clone(&vfs));
-    let git_cache = git_handler.cache();
-    let mut registry = EffectRegistry::<Effect, AppEvent>::new();
-    registry.register(LoadDirHandler::new(Arc::clone(&vfs)));
-    registry.register(git_handler);
-    registry.register(LoadPreviewHandler::new(Arc::clone(&vfs)));
-    registry.register(ClassifyOpenHandler::new(Arc::clone(&vfs)));
-    registry.register_fn(|effect: &Effect, _cancel, _tx| matches!(effect, Effect::RunCommand(_)));
-    let pool = WorkerPool::new(event::default_worker_count(), registry, event_tx, |message| {
-        AppEvent::WorkerError { message }
-    })?;
+    let mut runtime = EffectRuntime::new(&Arc::new(VfsRegistry::with_local()), event_tx)?;
 
     let initial_cwd = app.explorer.cwd.clone();
     app.explorer.pending_git_refresh = true;
-    pool.submit(app.explorer.request_load(initial_cwd, None));
-    let mut active_preview_cancel: Option<CancelToken> = None;
-    let mut active_git_cancel: Option<CancelToken> = None;
-    let mut active_open_cancel: Option<CancelToken> = None;
+    runtime.dispatch(app.explorer.request_load(initial_cwd, None));
 
     let loop_result = event::run_event_loop(
         &mut app,
@@ -109,34 +92,7 @@ fn run_ui(
             tick.set_fast(s.needs_short_tick());
             effects
         },
-        |effect| match effect {
-            Effect::DecodeImage { .. } | Effect::RenderDoc { .. } | Effect::Quit => {}
-            Effect::LoadPreview { .. } => {
-                if let Some(prev) = active_preview_cancel.take() {
-                    prev.cancel();
-                }
-                active_preview_cancel = Some(pool.submit(effect));
-            }
-            Effect::LoadGitStatus { .. } => {
-                if let Some(prev) = active_git_cancel.take() {
-                    prev.cancel();
-                }
-                active_git_cancel = Some(pool.submit(effect));
-            }
-            Effect::ClassifyOpen { .. } => {
-                if let Some(prev) = active_open_cancel.take() {
-                    prev.cancel();
-                }
-                active_open_cancel = Some(pool.submit(effect));
-            }
-            Effect::RunCommand(_) => {
-                git_cache.invalidate_all();
-                pool.submit(effect);
-            }
-            Effect::LoadDir { .. } => {
-                pool.submit(effect);
-            }
-        },
+        |effect| runtime.dispatch(effect),
         |s| s.dirty,
         |s| {
             term.draw(|frame| ui::draw(s, frame))?;
@@ -147,7 +103,7 @@ fn run_ui(
     );
 
     tick.stop();
-    pool.shutdown();
+    runtime.shutdown();
 
     loop_result?;
     if let Some(msg) = app.fatal_error {

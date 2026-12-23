@@ -18,7 +18,7 @@ use crossbeam_channel::{Receiver, RecvTimeoutError, Sender};
 
 use crate::input::KeyInput;
 use crate::preview::PreviewContent;
-use crate::state::{ReqId, TabId};
+use crate::state::{Action, ReqId, TabId};
 
 pub const TICK_INTERVAL: Duration = Duration::from_millis(250);
 pub const SHORT_TICK_INTERVAL: Duration = Duration::from_millis(20);
@@ -95,6 +95,9 @@ pub enum AppEvent {
     CloseTab {
         id: TabId,
     },
+    Action(Action),
+    Navigate(PathBuf),
+    SelectTab(TabId),
     #[allow(dead_code)]
     ShowOutput {
         command: String,
