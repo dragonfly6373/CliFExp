@@ -102,7 +102,7 @@ Flags are parsed per command with `clap` (`try_parse_from`), so `-rf` is equival
 |---|---|---|
 | `cd [dir]` | `-` (previous dir) | No arg → home. Changes the Explorer cwd and triggers LoadDir. |
 | `pwd` | — | Prints the normalized cwd (status line). |
-| `ls [paths…]` | `-l -a -h -1 -R`(depth ≤ 3) | With no paths and no `-l`/`-R`, `ls` only sets explorer flags (`-a` toggles hidden). Otherwise it prints to Output. |
+| `ls [paths…]` | `-l -a -h -1 -R`(depth ≤ 3) | Without `-l`/`-R`/`-1`, `ls [DIR]` shows DIR in the Explorer like `cd` (`-a` toggles hidden). `ls -la`, `-R`, `-1`, file operands or several operands print to Output. |
 | `find [path…] [expr]` | `-name <glob> -iname <glob> -type f\|d\|l -maxdepth N -mindepth N -size [+-]N[ckMG] -newer <file>` | Walks through `VirtualFs` (T037). Respects no ignore files by default; `--gitignore` applies `.gitignore` rules (`ignore` crate matcher). |
 | `grep <pattern> [paths…]` | `-r -i -n -l -c -v -w -F -E`(default regex) `--include <glob> --exclude <glob> -m N` | Uses `grep-regex` + `grep-searcher`. Binary files are skipped. Output is `path:line:text`. |
 | `du [paths…]` | `-s -h -a -d N` | Apparent size. Hard links are counted once (Unix inode set). |
@@ -212,13 +212,16 @@ The Output tab is a normal document tab: it is scrollable, `/` search works, and
   `cd: OLDPWD not set`. The target must exist (`cd: <dir>: no such file or directory`), be a directory after following links
   (`cd: <dir>: not a directory`) and be listable (`cd: <dir>: permission denied`). Success emits `UiEffect::ChangeDir`.
 - `pwd` prints `ExecContext.cwd` (one line → status line).
-- `ls` with no PATH and neither `-l` nor `-R` prints nothing: `ls -a` emits `UiEffect::SetShowHidden(!show_hidden)` (toggle), any other
-  bare form emits `UiEffect::Reload`. Otherwise (no PATH means `.`) it prints one name per line: file operands first, then each directory
+- `ls` (changed 2026-12-23 at the user's request) has two modes. **View mode** (none of `-l`, `-R`, `-1`; zero operands or one
+  directory operand) prints nothing and drives the Explorer like `cd`: `ls DIR` checks DIR exactly like `cd` (same errors) and emits
+  `UiEffect::ChangeDir` (a bare `ls` or `ls .` emits `UiEffect::Reload` instead), and `-a` emits
+  `UiEffect::SetShowHidden(!show_hidden)` (toggle) in addition. **List mode** (`-l`, `-la`, `-R`, `-1`, a file operand or several
+  operands; no PATH means `.`) prints one name per line to Output: file operands first, then each directory
   under a `<operand>:` header when there are several operands or `-R`, blocks separated by an empty line. Names are sorted
   case-insensitively; `-a` adds names starting with `.` (no `.`/`..` entries). `-l` prints `perms size YYYY-MM-DD HH:MM name` with aligned
   columns (T022 `format_perms`; bytes, or `format_size` with `-h`; local time from `ExecContext.utc_offset_secs`) and `name -> target`
   for links. `-R` descends at most 3 levels below each operand and does not follow symlinked directories. Missing or unreadable
-  operands are reported (`ls: <op>: <reason>`) and the rest is still listed (status 1). `-1` is accepted (output is always one per line).
+  operands are reported (`ls: <op>: <reason>`) and the rest is still listed (status 1). Output is always one entry per line.
 
 ### File builtins (T035, `clifexp_engine::builtins::{fileops, copy}`)
 - `cp`/`mv` take `SOURCE... DEST`. One operand: `missing destination file operand after '<x>'` (usage). Several sources need an existing

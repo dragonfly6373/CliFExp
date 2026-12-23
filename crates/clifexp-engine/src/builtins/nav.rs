@@ -34,24 +34,29 @@ impl BuiltinArgs for Cd {
             }
             Some(dir) => (dir.to_owned(), ctx.path(dir)),
         };
-        let meta = ctx
-            .fs
-            .metadata(&target)
-            .map_err(|error| CmdError::io(&shown, &error))?;
-        if !is_dir(meta.kind) {
-            return Err(CmdError::Io {
-                path: shown,
-                reason: "not a directory".to_owned(),
-            });
-        }
-        drop(
-            ctx.fs
-                .read_dir(&target)
-                .map_err(|error| CmdError::io(&shown, &error))?,
-        );
+        enter_dir(ctx, &shown, &target)?;
         out.effect(UiEffect::ChangeDir(target));
         Ok(())
     }
+}
+
+fn enter_dir(ctx: &ExecContext, shown: &str, target: &Path) -> Result<(), CmdError> {
+    let meta = ctx
+        .fs
+        .metadata(target)
+        .map_err(|error| CmdError::io(shown, &error))?;
+    if !is_dir(meta.kind) {
+        return Err(CmdError::Io {
+            path: shown.to_owned(),
+            reason: "not a directory".to_owned(),
+        });
+    }
+    drop(
+        ctx.fs
+            .read_dir(target)
+            .map_err(|error| CmdError::io(shown, &error))?,
+    );
+    Ok(())
 }
 
 #[derive(Debug, Parser)]
@@ -75,7 +80,7 @@ pub struct Ls {
     all: bool,
     #[arg(short = 'h', long = "human-readable", help = "Sizes like 4.2K with -l")]
     human: bool,
-    #[arg(short = '1', help = "One entry per line (always the case in Output)")]
+    #[arg(short = '1', help = "Print the names, one per line, to Output")]
     one: bool,
     #[arg(
         short = 'R',
@@ -85,6 +90,34 @@ pub struct Ls {
     recursive: bool,
     #[arg(value_name = "PATH", value_hint = ValueHint::AnyPath)]
     paths: Vec<String>,
+}
+
+impl Ls {
+    fn view(&self, ctx: &ExecContext, out: &mut Output) -> Result<bool, CmdError> {
+        let target = match self.paths.as_slice() {
+            [] => None,
+            [shown] => {
+                let target = ctx.path(shown);
+                match ctx.fs.metadata(&target) {
+                    Ok(meta) if is_dir(meta.kind) => {}
+                    Ok(_) => return Ok(false),
+                    Err(error) => return Err(CmdError::io(shown, &error)),
+                }
+                enter_dir(ctx, shown, &target)?;
+                Some(target)
+            }
+            _ => return Ok(false),
+        };
+        if self.all {
+            out.effect(UiEffect::SetShowHidden(!ctx.show_hidden));
+        }
+        match target {
+            Some(target) if target != ctx.cwd.path => out.effect(UiEffect::ChangeDir(target)),
+            _ if !self.all => out.effect(UiEffect::Reload),
+            _ => {}
+        }
+        Ok(true)
+    }
 }
 
 struct Block {
@@ -99,16 +132,10 @@ struct Row {
 
 impl BuiltinArgs for Ls {
     const NAME: &'static str = "ls";
-    const SUMMARY: &'static str = "List directory contents (bare ls/ls -a only refresh the Explorer)";
+    const SUMMARY: &'static str = "Show a directory in the Explorer like cd (-a toggles hidden files); -l, -R, -1 or file operands list to Output";
 
     fn run(self, _invocation: &Invocation<'_>, ctx: &ExecContext, out: &mut Output) -> Result<(), CmdError> {
-        let _ = self.one;
-        if self.paths.is_empty() && !self.long && !self.recursive {
-            out.effect(if self.all {
-                UiEffect::SetShowHidden(!ctx.show_hidden)
-            } else {
-                UiEffect::Reload
-            });
+        if !self.long && !self.recursive && !self.one && self.view(ctx, out)? {
             return Ok(());
         }
         let operands = if self.paths.is_empty() {

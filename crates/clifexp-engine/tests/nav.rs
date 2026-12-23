@@ -102,27 +102,48 @@ fn cd_and_ls_report_permission_denied() {
 }
 
 #[test]
-fn bare_ls_only_touches_the_explorer() {
+fn ls_without_list_flags_drives_the_explorer_like_cd() {
     let dir = tree();
     let root = dir.path();
     assert_eq!(run(root, "ls").effects, vec![UiEffect::Reload]);
-    assert_eq!(run(root, "ls -1").effects, vec![UiEffect::Reload]);
+    assert_eq!(run(root, "ls .").effects, vec![UiEffect::Reload]);
     assert_eq!(run(root, "ls -a").effects, vec![UiEffect::SetShowHidden(true)]);
     let mut shown = ctx(root);
     shown.show_hidden = true;
     assert_eq!(
-        execute("ls -a1", &shown).effects,
+        execute("ls -a", &shown).effects,
         vec![UiEffect::SetShowHidden(false)]
     );
-    assert!(run(root, "ls -a").stdout.is_empty());
+
+    let outcome = run(root, "ls sub");
+    assert_eq!(outcome.status, Status::Ok);
+    assert!(outcome.stdout.is_empty());
+    assert_eq!(outcome.effects, vec![UiEffect::ChangeDir(root.join("sub"))]);
+    assert_eq!(
+        run(root, "ls -a d1").effects,
+        vec![
+            UiEffect::SetShowHidden(true),
+            UiEffect::ChangeDir(root.join("d1"))
+        ]
+    );
+
+    let outcome = run(root, "ls nope");
+    assert_eq!(outcome.status, Status::Err(1));
+    assert_eq!(outcome.stderr, vec!["ls: nope: no such file or directory"]);
+    assert!(outcome.effects.is_empty());
+
+    let outcome = run(root, "ls a.txt");
+    assert_eq!(outcome.stdout, vec!["a.txt"]);
+    assert!(outcome.effects.is_empty());
 }
 
 #[test]
 fn ls_lists_paths_files_first_then_directories() {
     let dir = tree();
     let root = dir.path();
-    assert_eq!(run(root, "ls sub").stdout, vec!["inner.txt"]);
-    assert_eq!(run(root, "ls -a sub").stdout, vec![".dot", "inner.txt"]);
+    assert_eq!(run(root, "ls -1 sub").stdout, vec!["inner.txt"]);
+    assert_eq!(run(root, "ls -1a sub").stdout, vec![".dot", "inner.txt"]);
+    assert_eq!(run(root, "ls -1").stdout, vec!["a.txt", "B.md", "d1", "sub"]);
     assert_eq!(run(root, "ls -1 .").stdout, vec!["a.txt", "B.md", "d1", "sub"]);
     assert_eq!(
         run(root, "ls sub a.txt d1").stdout,
