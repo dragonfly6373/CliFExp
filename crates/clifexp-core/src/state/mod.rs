@@ -11,6 +11,7 @@ mod history;
 mod keymap;
 mod req;
 mod types;
+mod ui_commands;
 mod update;
 
 pub use crate::event::{AppEvent, Effect};

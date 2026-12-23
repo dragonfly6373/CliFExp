@@ -14,7 +14,7 @@ use clifexp_platform::config::SortBy;
 use clifexp_platform::git::{GitQueryOptions, GitRepoStatus, GitStatusCache};
 use clifexp_platform::hidden::is_hidden_name;
 use clifexp_platform::listing::{self, ListOptions};
-use clifexp_platform::meta::Entry;
+use clifexp_platform::meta::{Entry, EntryKind};
 use clifexp_platform::vfs::{VPath, VfsCaps, VfsRegistry};
 use clifexp_render::classify::{self, OpenTarget};
 use crossbeam_channel::{Receiver, RecvTimeoutError, Sender};
@@ -93,6 +93,13 @@ pub enum AppEvent {
         image_dimensions: Option<(u32, u32)>,
         tab_only: bool,
     },
+    OpenResolved {
+        req: ReqId,
+        path: VPath,
+        display: String,
+        mode: OpenMode,
+        resolved: Result<ResolvedOpen, String>,
+    },
     #[allow(dead_code)]
     ImageDecoded {
         req: ReqId,
@@ -143,6 +150,23 @@ pub enum AppEvent {
     },
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum OpenMode {
+    Open,
+    Tab,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ResolvedOpen {
+    Directory,
+    Special,
+    File {
+        target: OpenTarget,
+        size: u64,
+        image_dimensions: Option<(u32, u32)>,
+    },
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Effect {
     LoadDir {
@@ -165,6 +189,12 @@ pub enum Effect {
         path: VPath,
         size: Option<u64>,
         tab_only: bool,
+    },
+    ResolveOpen {
+        req: ReqId,
+        path: VPath,
+        display: String,
+        mode: OpenMode,
     },
     CountChildren {
         req: ReqId,
@@ -398,8 +428,63 @@ impl ClassifyOpenHandler {
     }
 }
 
+impl ClassifyOpenHandler {
+    fn resolve(&self, path: &VPath, display: &str) -> Result<ResolvedOpen, String> {
+        let vfs = self
+            .vfs
+            .resolve(path)
+            .map_err(|err| format!("{display}: {err}"))?;
+        let meta = vfs.metadata(&path.path).map_err(|err| {
+            if err.kind() == io::ErrorKind::NotFound {
+                format!("no such file or directory: {display}")
+            } else {
+                format!("{display}: {err}")
+            }
+        })?;
+        match meta.kind {
+            EntryKind::Dir => Ok(ResolvedOpen::Directory),
+            EntryKind::File => {
+                let target = classify::classify_with_vfs(vfs.as_ref(), &path.path);
+                let image_dimensions = if target.is_image() {
+                    classify::read_image_dimensions_with_vfs(vfs.as_ref(), &path.path)
+                } else {
+                    None
+                };
+                Ok(ResolvedOpen::File {
+                    target,
+                    size: meta.size,
+                    image_dimensions,
+                })
+            }
+            _ => Ok(ResolvedOpen::Special),
+        }
+    }
+}
+
 impl EffectHandler<Effect, AppEvent> for ClassifyOpenHandler {
     fn handle(&self, effect: &Effect, cancel: &CancelToken, tx: &Sender<AppEvent>) -> bool {
+        if let Effect::ResolveOpen {
+            req,
+            path,
+            display,
+            mode,
+        } = effect
+        {
+            if cancel.is_cancelled() {
+                return true;
+            }
+            let resolved = self.resolve(path, display);
+            if !cancel.is_cancelled() {
+                let _ = tx.send(AppEvent::OpenResolved {
+                    req: *req,
+                    path: path.clone(),
+                    display: display.clone(),
+                    mode: *mode,
+                    resolved,
+                });
+            }
+            return true;
+        }
         let Effect::ClassifyOpen {
             req,
             path,

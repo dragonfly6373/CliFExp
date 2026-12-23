@@ -23,6 +23,7 @@ use crate::state::types::{
     AppState, CliMode, ConfirmAction, ConfirmState, ExplorerState, Focus, ImageModalState, MessageLevel,
     Overlay, PREVIEW_DEBOUNCE, TabKind,
 };
+use crate::state::ui_commands;
 
 /// Pure state transition function: consumes an `AppEvent`, mutates `AppState`, and returns `Effect`s.
 pub fn update(state: &mut AppState, event: AppEvent) -> Vec<Effect> {
@@ -180,6 +181,18 @@ pub fn update(state: &mut AppState, event: AppEvent) -> Vec<Effect> {
             });
             effects
         }
+        AppEvent::OpenResolved {
+            req,
+            path,
+            display,
+            mode,
+            resolved,
+        } => {
+            if !state.explorer.open_req.is_current(req) {
+                return Vec::new();
+            }
+            ui_commands::open_resolved(state, &path, &display, mode, resolved)
+        }
         AppEvent::ImageDecoded { req, result } => {
             if let Overlay::Image(modal) = &mut state.overlay {
                 let applied = modal.decode_req.accept(req, result, |res| match res {
@@ -336,7 +349,7 @@ fn handle_tick(state: &mut AppState) -> Vec<Effect> {
     effects
 }
 
-fn schedule_preview(state: &mut AppState, force: bool) {
+pub(super) fn schedule_preview(state: &mut AppState, force: bool) {
     if !state.is_preview_visible() {
         state.explorer.preview.pending_path = None;
         state.explorer.preview.deadline = None;
@@ -491,7 +504,7 @@ fn handle_cli_key(state: &mut AppState, mode: CliMode, key: KeyInput) -> Vec<Eff
                         return Vec::new();
                     }
                     state.cli.push_history(trimmed.clone());
-                    dispatch_cli_command(state, &trimmed)
+                    ui_commands::dispatch(state, &trimmed)
                         .unwrap_or_else(|| command_flow::start_command(state, raw))
                 }
             }
@@ -562,65 +575,7 @@ fn handle_cli_key(state: &mut AppState, mode: CliMode, key: KeyInput) -> Vec<Eff
     }
 }
 
-fn dispatch_cli_command(state: &mut AppState, cmd: &str) -> Option<Vec<Effect>> {
-    let mut parts = cmd.split_whitespace();
-    let verb = parts.next()?;
-    let verb = verb.strip_prefix(':').unwrap_or(verb);
-    let effects = match verb {
-        "q" => {
-            if state.tabs.is_explorer_active() {
-                request_quit(state)
-            } else {
-                if state.tabs.close_active() {
-                    schedule_preview(state, false);
-                    state.dirty = true;
-                }
-                Vec::new()
-            }
-        }
-        "quit" => request_quit(state),
-        "close" => {
-            if matches!(state.overlay, Overlay::Image(_)) {
-                state.overlay = Overlay::None;
-                state.dirty = true;
-            }
-            Vec::new()
-        }
-        "tabclose" => {
-            let closed = if let Some(arg) = parts.next() {
-                arg.parse::<usize>()
-                    .ok()
-                    .and_then(|n| n.checked_sub(1))
-                    .is_some_and(|idx| state.tabs.close_index(idx))
-            } else {
-                state.tabs.close_active()
-            };
-            if closed {
-                schedule_preview(state, false);
-                state.dirty = true;
-            }
-            Vec::new()
-        }
-        "tab" => {
-            if let Some(arg) = parts.next()
-                && let Ok(num) = arg.parse::<usize>()
-                && state.tabs.select_number(num)
-            {
-                if matches!(state.overlay, Overlay::Image(_)) {
-                    state.overlay = Overlay::None;
-                }
-                schedule_preview(state, false);
-                state.dirty = true;
-            }
-            Vec::new()
-        }
-        "reload" => reload_explorer(state),
-        _ => return None,
-    };
-    Some(effects)
-}
-
-fn active_key_context(state: &AppState) -> KeyContext {
+pub(super) fn active_key_context(state: &AppState) -> KeyContext {
     if matches!(state.overlay, Overlay::Image(_)) {
         KeyContext::ImageModal
     } else {
@@ -661,7 +616,7 @@ fn handle_viewport_key(state: &mut AppState, key: KeyInput) -> Vec<Effect> {
     dispatch_action(state, action)
 }
 
-fn dispatch_action(state: &mut AppState, action: Action) -> Vec<Effect> {
+pub(super) fn dispatch_action(state: &mut AppState, action: Action) -> Vec<Effect> {
     match action {
         Action::FocusCliCommand => {
             enter_cli(state, CliMode::Command);
@@ -1001,7 +956,7 @@ fn open_entry(state: &mut AppState, entry: &Entry, tab_only: bool) -> Vec<Effect
     }
 }
 
-fn dispatch_open_target(
+pub(super) fn dispatch_open_target(
     state: &mut AppState,
     vpath: &VPath,
     target: OpenTarget,
@@ -1061,7 +1016,9 @@ fn dispatch_open_target(
         }
         OpenTarget::Binary { mime } => {
             if tab_only {
-                state.status.set_error(BINARY_TAB_ERROR);
+                state
+                    .status
+                    .set_error(format!("{BINARY_TAB_ERROR}: {}", vpath.path.display()));
             } else {
                 let kind_label = mime.as_deref().unwrap_or("binary");
                 let size_label = format_size(size);
@@ -1074,6 +1031,9 @@ fn dispatch_open_target(
 }
 
 fn build_image_gallery(explorer: &ExplorerState, current: &Path) -> (Vec<std::path::PathBuf>, usize) {
+    if current.parent() != Some(explorer.cwd.path.as_path()) {
+        return (vec![current.to_path_buf()], 0);
+    }
     let mut gallery = Vec::new();
     for row in 0..explorer.visible_len() {
         if let Some(entry) = explorer.visible_entry(row)
@@ -1082,11 +1042,10 @@ fn build_image_gallery(explorer: &ExplorerState, current: &Path) -> (Vec<std::pa
             gallery.push(entry.path.clone());
         }
     }
-    if gallery.is_empty() {
-        gallery.push(current.to_path_buf());
+    match gallery.iter().position(|p| p == current) {
+        Some(index) => (gallery, index),
+        None => (vec![current.to_path_buf()], 0),
     }
-    let index = gallery.iter().position(|p| p == current).unwrap_or(0);
-    (gallery, index)
 }
 
 fn cycle_image(state: &mut AppState, forward: bool) -> Vec<Effect> {
@@ -1192,7 +1151,7 @@ pub(super) fn reload_explorer(state: &mut AppState) -> Vec<Effect> {
     vec![state.explorer.request_load(path, selected)]
 }
 
-fn request_quit(state: &mut AppState) -> Vec<Effect> {
+pub(super) fn request_quit(state: &mut AppState) -> Vec<Effect> {
     if state.status.active_jobs > 0 {
         state.overlay = Overlay::Confirm(ConfirmState {
             prompt: "Jobs are running. Quit anyway? (y/n)".to_owned(),
@@ -1827,46 +1786,6 @@ mod tests {
         let _ = update(&mut state, key_mod(KeyCode::Char('?'), KeyModifiers::SHIFT));
         assert_eq!(state.tabs.tabs.len(), 2);
         assert_eq!(state.tabs.active, 1);
-    }
-
-    #[test]
-    fn every_action_has_cli_command_in_registry() {
-        const CLI_REGISTRY: &[&str] = &[
-            ":",
-            "/",
-            ":next",
-            ":prev",
-            ":tab",
-            ":cancel",
-            ":help",
-            ":top",
-            ":bottom",
-            ":pagedown",
-            ":pageup",
-            ":open",
-            "cd ..",
-            ":back",
-            ":forward",
-            ":hidden",
-            ":reload",
-            "cd",
-            ":quit",
-            ":close",
-            ":search-next",
-            ":search-prev",
-            ":toc",
-            ":page +1",
-            ":page -1",
-            ":tabclose",
-        ];
-        for &action in Action::ALL {
-            let cmd = action.cli_command();
-            assert!(!cmd.is_empty(), "empty CLI command for {action:?}");
-            assert!(
-                CLI_REGISTRY.contains(&cmd),
-                "CLI command `{cmd}` for {action:?} missing from registry"
-            );
-        }
     }
 
     #[test]
@@ -2920,7 +2839,7 @@ mod tests {
         assert!(tab_bin_effects.is_empty());
         let msg = state.status.message.as_ref().expect("binary tab error");
         assert_eq!(msg.level, MessageLevel::Error);
-        assert_eq!(msg.text, "cannot open binary in a tab");
+        assert_eq!(msg.text, "cannot open binary in a tab: /tmp/unknown_file");
 
         state.explorer.cursor = 5;
         let effects = update(&mut state, key(KeyCode::Enter));
@@ -3553,6 +3472,7 @@ mod tests {
             ("mod.rs", include_str!("mod.rs")),
             ("req.rs", include_str!("req.rs")),
             ("types.rs", include_str!("types.rs")),
+            ("ui_commands.rs", include_str!("ui_commands.rs")),
             ("update.rs", include_str!("update.rs")),
         ];
         let forbidden = ["std::fs", "std::process", "std::net"];

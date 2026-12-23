@@ -62,7 +62,7 @@ impl EffectRuntime {
             Effect::LoadGitStatus { .. } => {
                 replace_token(&mut self.git_cancel, self.pool.submit(effect));
             }
-            Effect::ClassifyOpen { .. } => {
+            Effect::ClassifyOpen { .. } | Effect::ResolveOpen { .. } => {
                 replace_token(&mut self.open_cancel, self.pool.submit(effect));
             }
             Effect::CountChildren { .. } => {

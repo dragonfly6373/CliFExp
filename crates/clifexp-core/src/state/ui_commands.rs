@@ -1,0 +1,1268 @@
+use std::path::Path;
+
+use clifexp_engine::builtins::Registry;
+use clifexp_platform::config::SortBy;
+use clifexp_platform::path::normalize_user_path;
+use clifexp_platform::vfs::VPath;
+use clifexp_render::classify::OpenTarget;
+
+use crate::event::{AppEvent, Effect, OpenMode, ResolvedOpen};
+use crate::state::command_flow;
+use crate::state::keymap::{Action, KeyContext};
+use crate::state::types::{AppState, MessageLevel, Overlay};
+use crate::state::update::{
+    active_key_context, dispatch_action, dispatch_open_target, navigate_to, reload_explorer, request_quit,
+    schedule_preview, update,
+};
+
+pub(super) const TABNEW_USAGE: &str = "Usage: :tabnew <file> (multiple Explorer tabs are not supported)";
+pub(super) const TAB_USAGE: &str = "Usage: :tab <num|file>";
+pub(super) const EXPLORER_CLOSE_ERROR: &str = "cannot close Explorer";
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Kind {
+    Next,
+    Prev,
+    Open,
+    Close,
+    Quit,
+    Tab,
+    TabNew,
+    TabClose,
+    Sort,
+    Hidden,
+    Reload,
+    Help,
+    Messages,
+    Log,
+    Toc,
+    Page,
+    Top,
+    Bottom,
+    PageDown,
+    PageUp,
+    Back,
+    Forward,
+    Cancel,
+    SearchNext,
+    SearchPrev,
+}
+
+#[derive(Debug, Clone, Copy)]
+pub(super) struct UiCommand {
+    kind: Kind,
+    pub(super) name: &'static str,
+    pub(super) aliases: &'static [&'static str],
+    pub(super) usage: &'static str,
+    pub(super) summary: &'static str,
+}
+
+impl UiCommand {
+    fn matches(&self, verb: &str) -> bool {
+        self.name == verb || self.aliases.contains(&verb)
+    }
+}
+
+const fn ui(
+    kind: Kind,
+    name: &'static str,
+    aliases: &'static [&'static str],
+    usage: &'static str,
+    summary: &'static str,
+) -> UiCommand {
+    UiCommand {
+        kind,
+        name,
+        aliases,
+        usage,
+        summary,
+    }
+}
+
+pub(super) const UI_COMMANDS: &[UiCommand] = &[
+    ui(
+        Kind::Next,
+        "next",
+        &["n"],
+        ":next",
+        "cursor down, next image or next tab",
+    ),
+    ui(
+        Kind::Prev,
+        "prev",
+        &["p"],
+        ":prev",
+        "cursor up, previous image or previous tab",
+    ),
+    ui(
+        Kind::Open,
+        "open",
+        &[],
+        ":open [file]",
+        "open the selection or a file",
+    ),
+    ui(
+        Kind::Close,
+        "close",
+        &["q"],
+        ":close",
+        "close the modal or tab; quit from the Explorer",
+    ),
+    ui(Kind::Quit, "quit", &["qa"], ":quit", "quit CliFExp"),
+    ui(
+        Kind::Tab,
+        "tab",
+        &[],
+        ":tab <num|file>",
+        "go to tab n or open a file in a tab",
+    ),
+    ui(
+        Kind::TabNew,
+        "tabnew",
+        &[],
+        ":tabnew <file>",
+        "open a file in a tab",
+    ),
+    ui(
+        Kind::TabClose,
+        "tabclose",
+        &[],
+        ":tabclose [num]",
+        "close the active tab or tab n",
+    ),
+    ui(
+        Kind::Sort,
+        "sort",
+        &[],
+        ":sort <name|size|mtime|ext> [rev]",
+        "sort the Explorer list",
+    ),
+    ui(
+        Kind::Hidden,
+        "hidden",
+        &[],
+        ":hidden [on|off]",
+        "show or hide hidden files",
+    ),
+    ui(Kind::Reload, "reload", &[], ":reload", "reload the Explorer list"),
+    ui(
+        Kind::Help,
+        "help",
+        &[],
+        ":help [cmd]",
+        "open help, or show help for a command",
+    ),
+    ui(
+        Kind::Messages,
+        "messages",
+        &[],
+        ":messages",
+        "show the message history",
+    ),
+    ui(Kind::Log, "log", &[], ":log", "show the session journal"),
+    ui(Kind::Toc, "toc", &[], ":toc", "toggle the table of contents"),
+    ui(
+        Kind::Page,
+        "page",
+        &[],
+        ":page <n|+1|-1>",
+        "go to a document page",
+    ),
+    ui(Kind::Top, "top", &[], ":top", "go to the first row or line"),
+    ui(
+        Kind::Bottom,
+        "bottom",
+        &[],
+        ":bottom",
+        "go to the last row or line",
+    ),
+    ui(Kind::PageDown, "pagedown", &[], ":pagedown", "move one page down"),
+    ui(Kind::PageUp, "pageup", &[], ":pageup", "move one page up"),
+    ui(Kind::Back, "back", &[], ":back", "go back in directory history"),
+    ui(
+        Kind::Forward,
+        "forward",
+        &[],
+        ":forward",
+        "go forward in directory history",
+    ),
+    ui(
+        Kind::Cancel,
+        "cancel",
+        &[],
+        ":cancel",
+        "cancel running commands or clear the message",
+    ),
+    ui(
+        Kind::SearchNext,
+        "search-next",
+        &[],
+        ":search-next",
+        "jump to the next match",
+    ),
+    ui(
+        Kind::SearchPrev,
+        "search-prev",
+        &[],
+        ":search-prev",
+        "jump to the previous match",
+    ),
+];
+
+const FUTURE_COMMANDS: &[(&str, &str)] = &[
+    ("mark", "v1.5"),
+    ("unmark", "v1.5"),
+    ("undo", "v1.5"),
+    ("redo", "v1.5"),
+    ("bookmark", "v1.5"),
+    ("bookmarks", "v1.5"),
+    ("jump", "v1.5"),
+    ("yank", "v1.5"),
+    ("git", "v1.5"),
+    ("extract", "v1.5"),
+    ("zoom", "v1.5"),
+    ("vsplit", "v2.0"),
+    ("split", "v2.0"),
+    ("only", "v2.0"),
+    ("jobs", "v2.0"),
+    ("kill", "v2.0"),
+    ("diffimg", "v2.0"),
+    ("connect", "v2.5"),
+    ("disconnect", "v2.5"),
+    ("remotes", "v2.5"),
+];
+
+pub(super) fn lookup(verb: &str) -> Option<&'static UiCommand> {
+    UI_COMMANDS.iter().find(|command| command.matches(verb))
+}
+
+pub(super) fn dispatch(state: &mut AppState, line: &str) -> Option<Vec<Effect>> {
+    let line = line.trim();
+    let (head, rest) = line.split_once(char::is_whitespace).unwrap_or((line, ""));
+    let explicit = head.starts_with(':');
+    let verb = head.strip_prefix(':').unwrap_or(head);
+    if verb.is_empty() || Registry::standard().lookup(verb).is_some() {
+        return None;
+    }
+    if lookup(verb).is_some() {
+        return Some(run(state, verb, operand(rest)));
+    }
+    let release = FUTURE_COMMANDS
+        .iter()
+        .find(|(name, _)| explicit && *name == verb)
+        .map(|(_, release)| *release)?;
+    state.set_info(format!(":{verb} is available in {release}"));
+    state.dirty = true;
+    Some(Vec::new())
+}
+
+fn operand(rest: &str) -> Option<String> {
+    let rest = rest.trim();
+    if rest.is_empty() {
+        return None;
+    }
+    let unquoted = ['"', '\'']
+        .iter()
+        .find_map(|quote| {
+            rest.strip_prefix(*quote)
+                .and_then(|inner| inner.strip_suffix(*quote))
+        })
+        .unwrap_or(rest);
+    Some(unquoted.to_owned())
+}
+
+fn fail(state: &mut AppState, message: impl Into<String>) -> Vec<Effect> {
+    let message = message.into();
+    state.messages.push((MessageLevel::Error, message.clone()));
+    state.status.set_error(message);
+    state.dirty = true;
+    Vec::new()
+}
+
+fn by_context(
+    state: &mut AppState,
+    explorer: Option<Action>,
+    modal: Option<Action>,
+    doc: Option<Action>,
+) -> Vec<Effect> {
+    let action = match active_key_context(state) {
+        KeyContext::Explorer | KeyContext::Global => explorer,
+        KeyContext::ImageModal => modal,
+        KeyContext::DocumentTab => doc,
+    };
+    action.map_or_else(Vec::new, |action| dispatch_action(state, action))
+}
+
+fn run(state: &mut AppState, verb: &str, arg: Option<String>) -> Vec<Effect> {
+    let Some(command) = lookup(verb) else {
+        return Vec::new();
+    };
+    match command.kind {
+        Kind::Next => by_context(
+            state,
+            Some(Action::CursorDown),
+            Some(Action::ImageNext),
+            Some(Action::NextTab),
+        ),
+        Kind::Prev => by_context(
+            state,
+            Some(Action::CursorUp),
+            Some(Action::ImagePrev),
+            Some(Action::PrevTab),
+        ),
+        Kind::Open => match arg {
+            Some(file) => resolve_open(state, file, OpenMode::Open),
+            None if active_key_context(state) == KeyContext::Explorer => {
+                dispatch_action(state, Action::OpenSelected)
+            }
+            None => fail(state, "Usage: :open <file>"),
+        },
+        Kind::Close => match active_key_context(state) {
+            KeyContext::Explorer | KeyContext::Global => request_quit(state),
+            KeyContext::ImageModal => dispatch_action(state, Action::CloseOverlay),
+            KeyContext::DocumentTab => dispatch_action(state, Action::CloseTab),
+        },
+        Kind::Quit => request_quit(state),
+        Kind::Tab => match arg {
+            None => fail(state, TAB_USAGE),
+            Some(text) => match text.parse::<usize>() {
+                Ok(num) => go_to_tab(state, num),
+                Err(_) => resolve_open(state, text, OpenMode::Tab),
+            },
+        },
+        Kind::TabNew => match arg {
+            None => fail(state, TABNEW_USAGE),
+            Some(file) => resolve_open(state, file, OpenMode::Tab),
+        },
+        Kind::TabClose => tab_close(state, arg.as_deref()),
+        Kind::Sort => sort(state, arg.as_deref()),
+        Kind::Hidden => hidden(state, arg.as_deref()),
+        Kind::Reload => reload_explorer(state),
+        Kind::Help => help(state, arg.as_deref()),
+        Kind::Messages => messages(state),
+        Kind::Log => log(state),
+        Kind::Toc => dispatch_action(state, Action::ToggleToc),
+        Kind::Page => page(state, arg.as_deref()),
+        Kind::Top => by_context(state, Some(Action::CursorFirst), None, Some(Action::ScrollTop)),
+        Kind::Bottom => by_context(state, Some(Action::CursorLast), None, Some(Action::ScrollBottom)),
+        Kind::PageDown => by_context(state, Some(Action::PageDown), None, Some(Action::PageDown)),
+        Kind::PageUp => by_context(state, Some(Action::PageUp), None, Some(Action::PageUp)),
+        Kind::Back => dispatch_action(state, Action::HistoryBack),
+        Kind::Forward => dispatch_action(state, Action::HistoryForward),
+        Kind::Cancel => dispatch_action(state, Action::CancelOrClearMessage),
+        Kind::SearchNext => dispatch_action(state, Action::SearchNext),
+        Kind::SearchPrev => dispatch_action(state, Action::SearchPrev),
+    }
+}
+
+fn resolve_open(state: &mut AppState, display: String, mode: OpenMode) -> Vec<Effect> {
+    let home = state.config.home_dir.as_deref().unwrap_or_else(|| Path::new(""));
+    let path = normalize_user_path(&display, &state.explorer.cwd.path, home);
+    let req = state.explorer.open_req.next();
+    vec![Effect::ResolveOpen {
+        req,
+        path: VPath {
+            backend: state.explorer.cwd.backend.clone(),
+            path,
+        },
+        display,
+        mode,
+    }]
+}
+
+fn go_to_tab(state: &mut AppState, num: usize) -> Vec<Effect> {
+    if num == 0 || num > state.tabs.tabs.len() {
+        return fail(state, format!("no tab {num}"));
+    }
+    if matches!(state.overlay, Overlay::Image(_)) {
+        state.overlay = Overlay::None;
+    }
+    let _ = state.tabs.select_number(num);
+    schedule_preview(state, false);
+    state.dirty = true;
+    Vec::new()
+}
+
+fn tab_close(state: &mut AppState, arg: Option<&str>) -> Vec<Effect> {
+    let index = match arg {
+        None => match active_key_context(state) {
+            KeyContext::ImageModal => return Vec::new(),
+            _ => state.tabs.active,
+        },
+        Some(text) => match text.parse::<usize>() {
+            Ok(num) if num == 0 || num > state.tabs.tabs.len() => {
+                return fail(state, format!("no tab {num}"));
+            }
+            Ok(num) => num - 1,
+            Err(_) => return fail(state, "Usage: :tabclose [num]"),
+        },
+    };
+    if index == 0 {
+        return fail(state, EXPLORER_CLOSE_ERROR);
+    }
+    if state.tabs.close_index(index) {
+        schedule_preview(state, false);
+        state.dirty = true;
+    }
+    Vec::new()
+}
+
+fn sort(state: &mut AppState, arg: Option<&str>) -> Vec<Effect> {
+    const USAGE: &str = "Usage: :sort <name|size|mtime|ext> [rev]";
+    let mut words = arg.unwrap_or_default().split_whitespace();
+    let sort = match words.next() {
+        Some("name") => SortBy::Name,
+        Some("size") => SortBy::Size,
+        Some("mtime") => SortBy::Mtime,
+        Some("ext") => SortBy::Ext,
+        _ => return fail(state, USAGE),
+    };
+    let reverse = match (words.next(), words.next()) {
+        (None, None) => false,
+        (Some("rev"), None) => true,
+        _ => return fail(state, USAGE),
+    };
+    update(state, AppEvent::SetSort { sort, reverse })
+}
+
+fn hidden(state: &mut AppState, arg: Option<&str>) -> Vec<Effect> {
+    let show = match arg {
+        None => !state.explorer.show_hidden,
+        Some("on") => true,
+        Some("off") => false,
+        Some(_) => return fail(state, "Usage: :hidden [on|off]"),
+    };
+    if show == state.explorer.show_hidden {
+        return Vec::new();
+    }
+    dispatch_action(state, Action::ToggleHidden)
+}
+
+fn help(state: &mut AppState, arg: Option<&str>) -> Vec<Effect> {
+    let Some(topic) = arg else {
+        return dispatch_action(state, Action::OpenHelp);
+    };
+    let ui_only = topic.starts_with(':');
+    let name = topic.strip_prefix(':').unwrap_or(topic);
+    if !ui_only && Registry::standard().lookup(name).is_some() {
+        return command_flow::start_command(state, format!("{name} --help"));
+    }
+    if let Some(command) = lookup(name) {
+        state.set_info(format!("{} — {}", command.usage, command.summary));
+        state.dirty = true;
+        return Vec::new();
+    }
+    fail(state, format!("no help for '{topic}'"))
+}
+
+fn show_lines(state: &mut AppState, command: &str, body: Vec<String>) {
+    if matches!(state.overlay, Overlay::Image(_)) {
+        state.overlay = Overlay::None;
+    }
+    let mut lines = Vec::with_capacity(body.len() + 1);
+    lines.push(format!("$ {command}"));
+    lines.extend(body);
+    let _ = state.tabs.open_or_replace_output(command, lines);
+    state.dirty = true;
+}
+
+fn messages(state: &mut AppState) -> Vec<Effect> {
+    if state.messages.is_empty() {
+        state.set_info("no messages");
+        state.dirty = true;
+        return Vec::new();
+    }
+    let body = state
+        .messages
+        .iter()
+        .map(|(level, text)| {
+            let label = match level {
+                MessageLevel::Info => "info",
+                MessageLevel::Warn => "warning",
+                MessageLevel::Error => "error",
+            };
+            format!("{label}: {text}")
+        })
+        .collect();
+    show_lines(state, ":messages", body);
+    Vec::new()
+}
+
+fn log(state: &mut AppState) -> Vec<Effect> {
+    if state.journal.is_empty() {
+        state.set_info("journal is empty");
+        state.dirty = true;
+        return Vec::new();
+    }
+    let body = state.journal.render_log(state.config.utc_offset_secs);
+    show_lines(state, ":log", body);
+    Vec::new()
+}
+
+fn page(state: &mut AppState, arg: Option<&str>) -> Vec<Effect> {
+    match arg {
+        Some("+1") => dispatch_action(state, Action::NextPage),
+        Some("-1") => dispatch_action(state, Action::PrevPage),
+        Some(text) if text.trim_start_matches(['+', '-']).parse::<usize>().is_ok() => Vec::new(),
+        _ => fail(state, "Usage: :page <n|+1|-1>"),
+    }
+}
+
+fn refuse(state: &mut AppState, kind: &str, display: &str) -> Vec<Effect> {
+    fail(state, format!("cannot open {kind} in a tab: {display}"))
+}
+
+pub(super) fn open_resolved(
+    state: &mut AppState,
+    path: &VPath,
+    display: &str,
+    mode: OpenMode,
+    resolved: Result<ResolvedOpen, String>,
+) -> Vec<Effect> {
+    let resolved = match resolved {
+        Ok(resolved) => resolved,
+        Err(message) => return fail(state, message),
+    };
+    let context = active_key_context(state);
+    let in_tab = mode == OpenMode::Tab || context == KeyContext::DocumentTab;
+    match resolved {
+        ResolvedOpen::Directory if in_tab => refuse(state, "directory", display),
+        ResolvedOpen::Directory => navigate_to(state, &path.path),
+        ResolvedOpen::Special if in_tab => refuse(state, "special file", display),
+        ResolvedOpen::Special => {
+            state.set_info(format!("cannot open special file: {display}"));
+            state.dirty = true;
+            Vec::new()
+        }
+        ResolvedOpen::File {
+            target,
+            size,
+            image_dimensions,
+        } => match target {
+            OpenTarget::Image => {
+                if context == KeyContext::DocumentTab && state.tabs.select(0) {
+                    schedule_preview(state, false);
+                }
+                dispatch_open_target(
+                    state,
+                    path,
+                    OpenTarget::Image,
+                    Some(size),
+                    image_dimensions,
+                    false,
+                )
+            }
+            OpenTarget::Archive(_) if in_tab => refuse(state, "archive", display),
+            OpenTarget::Binary { .. } if in_tab => refuse(state, "binary", display),
+            other => dispatch_open_target(state, path, other, Some(size), None, false),
+        },
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::path::PathBuf;
+
+    use clifexp_engine::journal::{FsOp, Transaction};
+    use clifexp_platform::meta::{Entry, EntryKind};
+    use clifexp_render::classify::ArchiveKind;
+
+    use super::*;
+    use crate::state::keymap::{
+        DOCUMENT_TAB_BINDINGS, DOCUMENT_TAB_CHORDS, EXPLORER_BINDINGS, EXPLORER_CHORDS, GLOBAL_BINDINGS,
+        GLOBAL_CHORDS, IMAGE_MODAL_BINDINGS,
+    };
+    use crate::state::types::{ImageModalState, TabKind};
+
+    #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+    enum Ctx {
+        Explorer,
+        Modal,
+        Doc,
+    }
+
+    const CONTEXTS: [Ctx; 3] = [Ctx::Explorer, Ctx::Modal, Ctx::Doc];
+
+    fn entry(name: &str, kind: EntryKind) -> Entry {
+        Entry {
+            name: name.to_owned(),
+            path: PathBuf::from("/tmp").join(name),
+            kind,
+            size: Some(10),
+            mtime: None,
+            perms: None,
+            is_hidden: false,
+            link_target: None,
+            error: None,
+        }
+    }
+
+    fn base() -> AppState {
+        let mut state = AppState::new(PathBuf::from("/tmp"));
+        let Effect::LoadDir { req, .. } = state.explorer.request_load(VPath::local("/tmp"), None) else {
+            panic!("expected LoadDir");
+        };
+        let entries = vec![
+            entry("sub", EntryKind::Dir),
+            entry("a.png", EntryKind::File),
+            entry("b.png", EntryKind::File),
+            entry("c.md", EntryKind::File),
+            entry("d.txt", EntryKind::File),
+        ];
+        let _ = update(
+            &mut state,
+            AppEvent::DirLoaded {
+                req,
+                path: VPath::local("/tmp"),
+                result: Ok(entries),
+            },
+        );
+        let _ = state.tabs.open_doc(PathBuf::from("/tmp/c.md"));
+        let _ = state.tabs.open_doc(PathBuf::from("/tmp/d.txt"));
+        let _ = state.tabs.select(0);
+        state.explorer.cursor = 0;
+        state.status.message = None;
+        state
+    }
+
+    fn in_context(ctx: Ctx) -> AppState {
+        let mut state = base();
+        match ctx {
+            Ctx::Explorer => {}
+            Ctx::Modal => {
+                state.overlay = Overlay::Image(ImageModalState::new(
+                    vec![PathBuf::from("/tmp/a.png"), PathBuf::from("/tmp/b.png")],
+                    0,
+                ));
+            }
+            Ctx::Doc => {
+                let _ = state.tabs.select(1);
+            }
+        }
+        state
+    }
+
+    fn ui(state: &mut AppState, line: &str) -> Vec<Effect> {
+        dispatch(state, line).unwrap_or_else(|| panic!("`{line}` is not a UI command"))
+    }
+
+    fn resolve(state: &mut AppState, effects: &[Effect], resolved: ResolvedOpen) -> Vec<Effect> {
+        let [
+            Effect::ResolveOpen {
+                req,
+                path,
+                display,
+                mode,
+            },
+        ] = effects
+        else {
+            panic!("expected one ResolveOpen, got {effects:?}");
+        };
+        update(
+            state,
+            AppEvent::OpenResolved {
+                req: *req,
+                path: path.clone(),
+                display: display.clone(),
+                mode: *mode,
+                resolved: Ok(resolved),
+            },
+        )
+    }
+
+    fn file(target: OpenTarget) -> ResolvedOpen {
+        ResolvedOpen::File {
+            target,
+            size: 10,
+            image_dimensions: Some((4, 4)),
+        }
+    }
+
+    fn error(state: &AppState) -> Option<&str> {
+        state
+            .status
+            .message
+            .as_ref()
+            .filter(|message| message.level == MessageLevel::Error)
+            .map(|message| message.text.as_str())
+    }
+
+    fn info(state: &AppState) -> Option<&str> {
+        state
+            .status
+            .message
+            .as_ref()
+            .filter(|message| message.level == MessageLevel::Info)
+            .map(|message| message.text.as_str())
+    }
+
+    fn modal_image(state: &AppState) -> Option<PathBuf> {
+        match &state.overlay {
+            Overlay::Image(modal) => modal.current_path().map(Path::to_path_buf),
+            _ => None,
+        }
+    }
+
+    fn active_doc(state: &AppState) -> Option<PathBuf> {
+        match &state.tabs.active_tab().kind {
+            TabKind::Document(doc) => Some(doc.path.clone()),
+            _ => None,
+        }
+    }
+
+    fn snapshot(state: &AppState, effects: &[Effect]) -> String {
+        format!(
+            "{:?}|{:?}|{}|{}|{:?}|{}|{effects:?}",
+            state.tabs,
+            state.overlay,
+            state.explorer.cursor,
+            state.explorer.show_hidden,
+            state.status.message.as_ref().map(|message| &message.text),
+            state.should_quit,
+        )
+    }
+
+    #[test]
+    fn next_moves_cursor_in_explorer() {
+        let mut state = in_context(Ctx::Explorer);
+        let _ = ui(&mut state, ":next");
+        assert_eq!(state.explorer.cursor, 1);
+        let _ = ui(&mut state, ":n");
+        assert_eq!(state.explorer.cursor, 2);
+        assert_eq!(state.tabs.active, 0);
+    }
+
+    #[test]
+    fn next_cycles_image_in_modal() {
+        let mut state = in_context(Ctx::Modal);
+        let effects = ui(&mut state, ":n");
+        assert_eq!(modal_image(&state), Some(PathBuf::from("/tmp/b.png")));
+        assert!(matches!(effects.as_slice(), [Effect::DecodeImage { .. }]));
+        assert_eq!(state.explorer.cursor, 0);
+    }
+
+    #[test]
+    fn next_switches_tab_in_document_tab() {
+        let mut state = in_context(Ctx::Doc);
+        let _ = ui(&mut state, ":next");
+        assert_eq!(state.tabs.active, 2);
+    }
+
+    #[test]
+    fn prev_moves_cursor_in_explorer() {
+        let mut state = in_context(Ctx::Explorer);
+        state.explorer.cursor = 2;
+        let _ = ui(&mut state, ":prev");
+        assert_eq!(state.explorer.cursor, 1);
+        let _ = ui(&mut state, ":p");
+        assert_eq!(state.explorer.cursor, 0);
+    }
+
+    #[test]
+    fn prev_cycles_image_in_modal() {
+        let mut state = in_context(Ctx::Modal);
+        let _ = ui(&mut state, ":p");
+        assert_eq!(modal_image(&state), Some(PathBuf::from("/tmp/b.png")));
+    }
+
+    #[test]
+    fn prev_switches_tab_in_document_tab() {
+        let mut state = in_context(Ctx::Doc);
+        let _ = ui(&mut state, ":prev");
+        assert_eq!(state.tabs.active, 0);
+    }
+
+    #[test]
+    fn open_in_explorer_routes_image_doc_and_directory() {
+        let mut state = in_context(Ctx::Explorer);
+        let effects = ui(&mut state, ":open b.png");
+        let _ = resolve(&mut state, &effects, file(OpenTarget::Image));
+        assert_eq!(modal_image(&state), Some(PathBuf::from("/tmp/b.png")));
+
+        let mut state = in_context(Ctx::Explorer);
+        let effects = ui(&mut state, ":open notes.md");
+        let effects = resolve(&mut state, &effects, file(OpenTarget::Markdown));
+        assert_eq!(active_doc(&state), Some(PathBuf::from("/tmp/notes.md")));
+        assert!(matches!(effects.as_slice(), [Effect::RenderDoc { .. }]));
+
+        let mut state = in_context(Ctx::Explorer);
+        let effects = ui(&mut state, ":open sub");
+        let effects = resolve(&mut state, &effects, ResolvedOpen::Directory);
+        assert!(matches!(
+            effects.as_slice(),
+            [Effect::LoadDir { path, .. }] if path.path == Path::new("/tmp/sub")
+        ));
+    }
+
+    #[test]
+    fn bare_open_in_explorer_opens_the_selection() {
+        let mut state = in_context(Ctx::Explorer);
+        let effects = ui(&mut state, ":open");
+        assert!(matches!(
+            effects.as_slice(),
+            [Effect::LoadDir { path, .. }] if path.path == Path::new("/tmp/sub")
+        ));
+    }
+
+    #[test]
+    fn open_in_modal_replaces_the_image_or_moves_a_doc_to_a_tab() {
+        let mut state = in_context(Ctx::Modal);
+        let effects = ui(&mut state, ":open b.png");
+        let effects = resolve(&mut state, &effects, file(OpenTarget::Image));
+        assert_eq!(modal_image(&state), Some(PathBuf::from("/tmp/b.png")));
+        assert!(matches!(effects.as_slice(), [Effect::DecodeImage { .. }]));
+
+        let effects = ui(&mut state, ":open notes.md");
+        let _ = resolve(&mut state, &effects, file(OpenTarget::Markdown));
+        assert_eq!(state.overlay, Overlay::None);
+        assert_eq!(active_doc(&state), Some(PathBuf::from("/tmp/notes.md")));
+    }
+
+    #[test]
+    fn open_in_document_tab_opens_a_new_tab() {
+        let mut state = in_context(Ctx::Doc);
+        let effects = ui(&mut state, ":open notes.md");
+        let _ = resolve(&mut state, &effects, file(OpenTarget::Markdown));
+        assert_eq!(state.tabs.tabs.len(), 4);
+        assert_eq!(active_doc(&state), Some(PathBuf::from("/tmp/notes.md")));
+
+        let effects = ui(&mut state, ":open sub");
+        let _ = resolve(&mut state, &effects, ResolvedOpen::Directory);
+        assert_eq!(error(&state), Some("cannot open directory in a tab: sub"));
+    }
+
+    #[test]
+    fn open_reports_resolution_errors() {
+        let mut state = in_context(Ctx::Explorer);
+        let effects = ui(&mut state, ":open missing.txt");
+        let [
+            Effect::ResolveOpen {
+                req,
+                path,
+                display,
+                mode,
+            },
+        ] = effects.as_slice()
+        else {
+            panic!("expected ResolveOpen");
+        };
+        let _ = update(
+            &mut state,
+            AppEvent::OpenResolved {
+                req: *req,
+                path: path.clone(),
+                display: display.clone(),
+                mode: *mode,
+                resolved: Err("no such file or directory: missing.txt".to_owned()),
+            },
+        );
+        assert_eq!(error(&state), Some("no such file or directory: missing.txt"));
+    }
+
+    #[test]
+    fn stale_open_resolution_is_dropped() {
+        let mut state = in_context(Ctx::Explorer);
+        let first = ui(&mut state, ":open c.md");
+        let _ = ui(&mut state, ":open d.txt");
+        let effects = resolve(&mut state, &first, file(OpenTarget::Markdown));
+        assert!(effects.is_empty());
+        assert_eq!(state.tabs.active, 0);
+    }
+
+    #[test]
+    fn close_in_explorer_quits_after_confirming_running_jobs() {
+        for verb in [":close", ":q"] {
+            let mut state = in_context(Ctx::Explorer);
+            let effects = ui(&mut state, verb);
+            assert_eq!(effects, vec![Effect::Quit]);
+            assert!(state.should_quit);
+
+            let mut state = in_context(Ctx::Explorer);
+            state.status.active_jobs = 1;
+            let effects = ui(&mut state, verb);
+            assert!(effects.is_empty());
+            assert!(matches!(state.overlay, Overlay::Confirm(_)));
+        }
+    }
+
+    #[test]
+    fn close_in_modal_closes_the_modal() {
+        for verb in [":close", ":q"] {
+            let mut state = in_context(Ctx::Modal);
+            let _ = ui(&mut state, verb);
+            assert_eq!(state.overlay, Overlay::None);
+            assert!(!state.should_quit);
+            assert_eq!(state.tabs.tabs.len(), 3);
+        }
+    }
+
+    #[test]
+    fn close_in_document_tab_closes_the_tab() {
+        for verb in [":close", ":q"] {
+            let mut state = in_context(Ctx::Doc);
+            let _ = ui(&mut state, verb);
+            assert_eq!(state.tabs.tabs.len(), 2);
+            assert_eq!(state.tabs.active, 0);
+            assert!(!state.should_quit);
+        }
+    }
+
+    #[test]
+    fn quit_and_qa_quit_from_every_context() {
+        for ctx in CONTEXTS {
+            for verb in [":quit", ":qa"] {
+                let mut state = in_context(ctx);
+                assert_eq!(ui(&mut state, verb), vec![Effect::Quit], "{ctx:?} {verb}");
+                assert!(state.should_quit);
+            }
+        }
+    }
+
+    #[test]
+    fn tab_number_in_explorer_goes_to_tab() {
+        let mut state = in_context(Ctx::Explorer);
+        let _ = ui(&mut state, ":tab 3");
+        assert_eq!(state.tabs.active, 2);
+    }
+
+    #[test]
+    fn tab_number_in_modal_closes_modal_then_goes_to_tab() {
+        let mut state = in_context(Ctx::Modal);
+        let _ = ui(&mut state, ":tab 2");
+        assert_eq!(state.overlay, Overlay::None);
+        assert_eq!(state.tabs.active, 1);
+    }
+
+    #[test]
+    fn tab_number_in_document_tab_goes_to_tab() {
+        let mut state = in_context(Ctx::Doc);
+        let _ = ui(&mut state, ":tab 1");
+        assert_eq!(state.tabs.active, 0);
+    }
+
+    #[test]
+    fn tab_out_of_range_is_an_error_in_every_context() {
+        for ctx in CONTEXTS {
+            let mut state = in_context(ctx);
+            let active = state.tabs.active;
+            let _ = ui(&mut state, ":tab 99");
+            assert_eq!(error(&state), Some("no tab 99"), "{ctx:?}");
+            assert_eq!(state.tabs.active, active);
+            let _ = ui(&mut state, ":tab 0");
+            assert_eq!(error(&state), Some("no tab 0"));
+        }
+    }
+
+    #[test]
+    fn tab_file_and_tabnew_follow_fr_1_2b_in_every_context() {
+        for ctx in CONTEXTS {
+            for verb in [":tab", ":tabnew"] {
+                let label = format!("{ctx:?} {verb}");
+
+                let mut state = in_context(ctx);
+                let effects = ui(&mut state, &format!("{verb} notes.md"));
+                let effects = resolve(&mut state, &effects, file(OpenTarget::Markdown));
+                assert_eq!(
+                    active_doc(&state),
+                    Some(PathBuf::from("/tmp/notes.md")),
+                    "{label}"
+                );
+                assert_eq!(state.overlay, Overlay::None, "{label}");
+                assert!(
+                    matches!(effects.as_slice(), [Effect::RenderDoc { .. }]),
+                    "{label}"
+                );
+
+                let mut state = in_context(ctx);
+                let effects = ui(&mut state, &format!("{verb} b.png"));
+                let _ = resolve(&mut state, &effects, file(OpenTarget::Image));
+                assert_eq!(modal_image(&state), Some(PathBuf::from("/tmp/b.png")), "{label}");
+                assert_eq!(state.tabs.active, 0, "{label}");
+                assert_eq!(state.tabs.tabs.len(), 3, "{label}");
+
+                for (name, resolved, kind) in [
+                    ("sub", ResolvedOpen::Directory, "directory"),
+                    ("x.zip", file(OpenTarget::Archive(ArchiveKind::Zip)), "archive"),
+                    ("blob", file(OpenTarget::Binary { mime: None }), "binary"),
+                ] {
+                    let mut state = in_context(ctx);
+                    let before = (state.tabs.clone(), state.overlay.clone());
+                    let effects = ui(&mut state, &format!("{verb} {name}"));
+                    let effects = resolve(&mut state, &effects, resolved);
+                    assert!(effects.is_empty(), "{label} {name}");
+                    let expected = format!("cannot open {kind} in a tab: {name}");
+                    assert_eq!(error(&state), Some(expected.as_str()), "{label}");
+                    assert_eq!(
+                        (state.tabs.clone(), state.overlay.clone()),
+                        before,
+                        "{label} {name}"
+                    );
+                }
+            }
+
+            let mut state = in_context(ctx);
+            let before = state.tabs.clone();
+            assert!(ui(&mut state, ":tabnew").is_empty());
+            assert_eq!(
+                error(&state),
+                Some("Usage: :tabnew <file> (multiple Explorer tabs are not supported)")
+            );
+            assert_eq!(state.tabs, before);
+            let _ = ui(&mut state, ":tab");
+            assert_eq!(error(&state), Some(TAB_USAGE));
+        }
+    }
+
+    #[test]
+    fn tab_file_focuses_an_already_open_document() {
+        let mut state = in_context(Ctx::Explorer);
+        let effects = ui(&mut state, ":tab c.md");
+        let effects = resolve(&mut state, &effects, file(OpenTarget::Markdown));
+        assert!(effects.is_empty());
+        assert_eq!(state.tabs.tabs.len(), 3);
+        assert_eq!(state.tabs.active, 1);
+    }
+
+    #[test]
+    fn tabclose_in_explorer_is_an_error() {
+        let mut state = in_context(Ctx::Explorer);
+        let _ = ui(&mut state, ":tabclose");
+        assert_eq!(error(&state), Some("cannot close Explorer"));
+        assert_eq!(state.tabs.tabs.len(), 3);
+        let _ = ui(&mut state, ":tabclose 1");
+        assert_eq!(error(&state), Some("cannot close Explorer"));
+        let _ = ui(&mut state, ":tabclose 7");
+        assert_eq!(error(&state), Some("no tab 7"));
+        let _ = ui(&mut state, ":tabclose 3");
+        assert_eq!(state.tabs.tabs.len(), 2);
+        assert_eq!(state.tabs.active, 0);
+    }
+
+    #[test]
+    fn tabclose_in_modal_does_nothing() {
+        let mut state = in_context(Ctx::Modal);
+        let _ = ui(&mut state, ":tabclose");
+        assert_eq!(state.tabs.tabs.len(), 3);
+        assert!(matches!(state.overlay, Overlay::Image(_)));
+        assert_eq!(error(&state), None);
+    }
+
+    #[test]
+    fn tabclose_in_document_tab_closes_it() {
+        let mut state = in_context(Ctx::Doc);
+        let _ = ui(&mut state, ":tabclose");
+        assert_eq!(state.tabs.tabs.len(), 2);
+        assert_eq!(state.tabs.active, 0);
+    }
+
+    #[test]
+    fn explorer_tab_cannot_be_closed_or_duplicated() {
+        for ctx in CONTEXTS {
+            let mut state = in_context(ctx);
+            for line in [":tabclose 1", ":tabnew", ":q", ":close", ":tabclose"] {
+                let _ = ui(&mut state, line);
+                assert!(
+                    matches!(state.tabs.tabs[0].kind, TabKind::Explorer),
+                    "{ctx:?} {line}"
+                );
+            }
+            let explorers = state
+                .tabs
+                .tabs
+                .iter()
+                .filter(|tab| matches!(tab.kind, TabKind::Explorer))
+                .count();
+            assert_eq!(explorers, 1);
+        }
+    }
+
+    #[test]
+    fn fs_builtins_run_against_the_explorer_cwd_in_every_context() {
+        for ctx in CONTEXTS {
+            let mut state = in_context(ctx);
+            assert!(dispatch(&mut state, "mkdir new").is_none());
+            assert!(dispatch(&mut state, ":cp a b").is_none());
+            let effects = command_flow::start_command(&mut state, "mkdir new".to_owned());
+            let [Effect::RunCommand(request)] = effects.as_slice() else {
+                panic!("expected RunCommand");
+            };
+            assert_eq!(request.cwd.path, Path::new("/tmp"), "{ctx:?}");
+        }
+    }
+
+    #[test]
+    fn sort_hidden_and_reload_drive_the_explorer() {
+        let mut state = in_context(Ctx::Explorer);
+        let effects = ui(&mut state, ":sort size rev");
+        assert_eq!(state.explorer.sort, SortBy::Size);
+        assert!(state.explorer.sort_reverse);
+        assert!(matches!(effects.as_slice(), [Effect::LoadDir { .. }]));
+        let _ = ui(&mut state, ":sort mtime");
+        assert_eq!(state.explorer.sort, SortBy::Mtime);
+        assert!(!state.explorer.sort_reverse);
+        let _ = ui(&mut state, ":sort color");
+        assert_eq!(error(&state), Some("Usage: :sort <name|size|mtime|ext> [rev]"));
+
+        let effects = ui(&mut state, ":hidden on");
+        assert!(state.explorer.show_hidden);
+        assert!(matches!(effects.as_slice(), [Effect::LoadDir { .. }]));
+        assert!(ui(&mut state, ":hidden on").is_empty());
+        let _ = ui(&mut state, ":hidden");
+        assert!(!state.explorer.show_hidden);
+        let _ = ui(&mut state, ":hidden maybe");
+        assert_eq!(error(&state), Some("Usage: :hidden [on|off]"));
+
+        let effects = ui(&mut state, ":reload");
+        assert!(matches!(effects.as_slice(), [Effect::LoadDir { .. }]));
+        assert!(state.explorer.pending_git_refresh);
+    }
+
+    #[test]
+    fn help_opens_help_tab_or_describes_a_command() {
+        let mut state = in_context(Ctx::Explorer);
+        let _ = ui(&mut state, ":help");
+        assert_eq!(state.tabs.active_tab().title, "Help");
+
+        let mut state = in_context(Ctx::Explorer);
+        let effects = ui(&mut state, ":help cp");
+        let [Effect::RunCommand(request)] = effects.as_slice() else {
+            panic!("expected RunCommand");
+        };
+        assert_eq!(request.line, "cp --help");
+
+        let _ = ui(&mut state, ":help :tabnew");
+        assert_eq!(info(&state), Some(":tabnew <file> — open a file in a tab"));
+        let _ = ui(&mut state, ":help nope");
+        assert_eq!(error(&state), Some("no help for 'nope'"));
+    }
+
+    #[test]
+    fn messages_and_log_open_the_output_tab() {
+        let mut state = in_context(Ctx::Explorer);
+        let _ = ui(&mut state, ":messages");
+        assert_eq!(info(&state), Some("no messages"));
+        let _ = ui(&mut state, ":log");
+        assert_eq!(info(&state), Some("journal is empty"));
+
+        state.messages.push((MessageLevel::Warn, "careful".to_owned()));
+        let _ = ui(&mut state, ":tab 42");
+        let _ = ui(&mut state, ":messages");
+        let TabKind::Output(out) = &state.tabs.active_tab().kind else {
+            panic!("expected Output tab");
+        };
+        assert_eq!(
+            out.lines,
+            vec!["$ :messages", "warning: careful", "error: no tab 42"]
+        );
+
+        let _ = state.journal.record(Transaction::new(
+            "rm -f gone",
+            vec![FsOp::DeletePermanent {
+                path: PathBuf::from("/tmp/gone"),
+            }],
+            std::time::SystemTime::UNIX_EPOCH,
+        ));
+        let _ = ui(&mut state, ":log");
+        let TabKind::Output(out) = &state.tabs.active_tab().kind else {
+            panic!("expected Output tab");
+        };
+        assert_eq!(out.lines[0], "$ :log");
+    }
+
+    #[test]
+    fn future_commands_report_their_release() {
+        let mut state = in_context(Ctx::Explorer);
+        let _ = ui(&mut state, ":vsplit 2");
+        assert_eq!(info(&state), Some(":vsplit is available in v2.0"));
+        let _ = ui(&mut state, ":diffimg");
+        assert_eq!(info(&state), Some(":diffimg is available in v2.0"));
+        let _ = ui(&mut state, ":mark *.png");
+        assert_eq!(info(&state), Some(":mark is available in v1.5"));
+        assert!(dispatch(&mut state, "vsplit").is_none());
+        assert!(dispatch(&mut state, ":frobnicate").is_none());
+    }
+
+    #[test]
+    fn bare_ui_names_route_here_but_builtins_do_not() {
+        let mut state = in_context(Ctx::Explorer);
+        assert!(dispatch(&mut state, "reload").is_some());
+        assert!(dispatch(&mut state, "tab 2").is_some());
+        assert_eq!(state.tabs.active, 1);
+        assert!(dispatch(&mut state, "ls -la").is_none());
+        assert!(dispatch(&mut state, ":ls").is_none());
+        assert!(dispatch(&mut state, ": cp a b").is_none());
+        let effects = ui(&mut state, ":open \"my notes.md\"");
+        assert!(matches!(
+            effects.as_slice(),
+            [Effect::ResolveOpen { path, display, .. }]
+                if path.path == Path::new("/tmp/my notes.md") && display == "my notes.md"
+        ));
+    }
+
+    #[test]
+    fn every_action_command_exists_in_the_real_registry() {
+        let builtins = Registry::standard();
+        for &action in Action::ALL {
+            let command = action.cli_command();
+            if command == ":" || command == "/" {
+                continue;
+            }
+            let verb = command.split_whitespace().next().unwrap_or_default();
+            let known = match verb.strip_prefix(':') {
+                Some(name) => lookup(name).is_some(),
+                None => builtins.lookup(verb).is_some(),
+            };
+            assert!(known, "`{command}` for {action:?} is not a registered command");
+        }
+    }
+
+    #[test]
+    fn keymap_and_commands_agree_per_context() {
+        const CONTEXT_REMAPS: &[(Ctx, Action)] = &[
+            (Ctx::Explorer, Action::NextTab),
+            (Ctx::Explorer, Action::PrevTab),
+            (Ctx::Explorer, Action::HalfPageDown),
+            (Ctx::Explorer, Action::HalfPageUp),
+            (Ctx::Modal, Action::NextTab),
+            (Ctx::Modal, Action::PrevTab),
+            (Ctx::Doc, Action::ScrollDown),
+            (Ctx::Doc, Action::ScrollUp),
+            (Ctx::Doc, Action::HalfPageDown),
+            (Ctx::Doc, Action::HalfPageUp),
+        ];
+        let mut checked = 0;
+        for ctx in CONTEXTS {
+            let (bindings, chords): (&[_], &[_]) = match ctx {
+                Ctx::Explorer => (EXPLORER_BINDINGS, EXPLORER_CHORDS),
+                Ctx::Modal => (IMAGE_MODAL_BINDINGS, &[]),
+                Ctx::Doc => (DOCUMENT_TAB_BINDINGS, DOCUMENT_TAB_CHORDS),
+            };
+            let actions = bindings
+                .iter()
+                .chain(GLOBAL_BINDINGS)
+                .map(|binding| binding.action)
+                .chain(chords.iter().chain(GLOBAL_CHORDS).map(|chord| chord.action));
+            for action in actions {
+                let command = action.cli_command();
+                if !command.starts_with(':')
+                    || command == ":"
+                    || command == ":tab"
+                    || CONTEXT_REMAPS.contains(&(ctx, action))
+                {
+                    continue;
+                }
+                let mut by_key = in_context(ctx);
+                let key_effects = dispatch_action(&mut by_key, action);
+                let mut by_command = in_context(ctx);
+                let command_effects = ui(&mut by_command, command);
+                assert_eq!(
+                    snapshot(&by_key, &key_effects),
+                    snapshot(&by_command, &command_effects),
+                    "{ctx:?}: {action:?} vs `{command}`"
+                );
+                checked += 1;
+            }
+        }
+        assert!(checked >= 25, "only {checked} bindings compared");
+    }
+}

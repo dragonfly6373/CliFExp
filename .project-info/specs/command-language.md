@@ -167,6 +167,49 @@ v1.5: `:mark <glob>`, `:unmark [glob]`, `:undo`, `:redo`, `:bookmark`, `:jump`, 
 v2.0: `:vsplit [n]` (alias `:split`), `:only`, `:jobs`, `:kill <id>`, `:diffimg`.
 v2.5 (Remote Extension): `:connect <ssh-alias|sftp://…|s3://…>`, `:disconnect [name]`, `:remotes`. URI operands are accepted by `cd` and the file builtins, so `cp ./a.txt sftp://prod-web/srv/` uploads. Password/passphrase prompts appear masked in the CLI bar (FR-6.2, filesystem-platform.md §10).
 
+### UI command table (T040)
+
+- **Routing.** `ui_commands::dispatch` runs in `update()` before any worker. The verb is the first word with an optional
+  leading `:`. An engine builtin name always goes to the engine, so `:cp a b` and `cp a b` stay the same command (§1).
+  Otherwise a name from the UI table runs here, with or without the `:`. A `:`-prefixed v1.5/v2.0/v2.5 name
+  (`:mark`, `:undo`, `:git`, `:zoom`, `:vsplit`/`:split`, `:only`, `:jobs`, `:kill`, `:diffimg`, `:connect`, …) shows
+  the info message `:<name> is available in <release>`. Anything else (including a lone `:`) goes to the engine, which
+  reports unknown commands. The rest of the line is one operand: surrounding `"…"`/`'…'` quotes are stripped, so
+  `:open my notes.md` works without quoting.
+- **Table.** `:next`/`:n`, `:prev`/`:p`, `:open [file]`, `:close`/`:q`, `:quit`/`:qa`, `:tab <num|file>`,
+  `:tabnew <file>`, `:tabclose [num]`, `:sort <name|size|mtime|ext> [rev]`, `:hidden [on|off]`, `:reload`,
+  `:help [cmd]`, `:messages`, `:log`, `:toc`, `:page <n|+1|-1>`, plus the keymap aliases `:top`, `:bottom`,
+  `:pagedown`, `:pageup`, `:back`, `:forward`, `:cancel`, `:search-next`, `:search-prev`. Every `Action::cli_command()`
+  is checked against this table and the engine registry. For each context, every bound key is checked to change the
+  state exactly as its command does. The exceptions are listed in the test (`CONTEXT_REMAPS`): Ctrl+Tab in the
+  Explorer and modal (`:next` moves the cursor or image there), half-page keys (`:pagedown` is a full page), and
+  `j`/`k` scrolling in a document (`:next` switches tabs there).
+- **File operands.** `:open <file>`, `:tab <file>` and `:tabnew <file>` resolve the path against the Explorer cwd (`~`
+  expands) and emit `Effect::ResolveOpen`. The open worker stats the path (following links) and classifies regular files.
+  It answers `AppEvent::OpenResolved` with Directory, Special or File{target, size, dims}, or with the error
+  `no such file or directory: <file>`. The answer shares the `open_req` slot, so only the latest open applies.
+  The request is "in a tab" for `:tab`/`:tabnew` and for any request made while a document tab is active:
+  - A directory, archive, binary or special file in a tab gives `cannot open <kind> in a tab: <file>`, and nothing else changes.
+  - Outside a tab, a directory is a `cd`, an archive shows the v1.0 peek message, and a binary shows its info message.
+  - Docs and data open or focus their tab (closing the modal). Images open the floating modal, replacing the current
+    image when it is already open. From a document tab, focus first moves to tab 1.
+  - The gallery holds the cwd's images only when the image is listed in the cwd. Otherwise it holds just that image;
+    T048 owns galleries built from other directories.
+- **Bare forms and errors.** `:tab` gives `Usage: :tab <num|file>`. `:tabnew` gives the FR-1.2b usage line. `:tab <n>` is
+  strict: `no tab <n>` when n is 0 or past the last tab (`Alt+9` keeps its "last tab" meaning). `:tabclose` on the
+  Explorer, or `:tabclose 1`, gives `cannot close Explorer`. In the image modal, a bare `:tabclose` does nothing.
+  A bare `:open` opens the Explorer selection, and outside the Explorer it gives `Usage: :open <file>`. UI command
+  errors also go to `:messages`.
+- **`:help [cmd]`.** A bare `:help` opens the Help tab. `:help <builtin>` runs `<builtin> --help` through the engine
+  (its output goes to the Output tab). `:help <ui>` or `:help :<ui>` shows `<usage> — <summary>` in the status line.
+  An unknown name gives `no help for '<cmd>'`.
+- **`:messages` / `:log`.** These reuse the Output tab with a `$ :messages` / `$ :log` header. Message lines are
+  `info|warning|error: <text>`. When there is nothing to show, the status line says `no messages` /
+  `journal is empty`.
+- **`:sort`, `:hidden`.** These go through the same paths as `AppEvent::SetSort` and `ToggleHidden`, reloading with the
+  selection kept. `:hidden on|off` does nothing when the setting is already in that state. `:reload` reloads the
+  Explorer (with a forced git refresh) from any context.
+
 ## 6. Selection (v1.5)
 
 - `Space` toggles the entry under the cursor. `:mark <glob>` adds matches in the cwd. `:unmark` clears everything; `:unmark <glob>` clears matches.
