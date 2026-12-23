@@ -19,6 +19,7 @@ readme = "README.md"
 clifexp-platform = { path = "crates/clifexp-platform", version = "0.1.0" }
 clifexp-engine = { path = "crates/clifexp-engine", version = "0.1.0" }
 clifexp-render = { path = "crates/clifexp-render", version = "0.1.0" }
+clifexp-core = { path = "crates/clifexp-core", version = "0.1.0" }
 
 # External crates
 clap = { version = "4.6.10", features = ["derive"] }

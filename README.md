@@ -7,7 +7,7 @@
 - Linux-style commands (`ls`, `cp`, `mv`, `rm`, `grep`, …) typed into a persistent bottom command bar, executed natively in-process — no shell, no WSL.
 - Floating image preview with gallery navigation (Kitty / Sixel / iTerm2 / half-block / ASCII rendering).
 - Document tabs for Markdown, HTML, PDF and source code.
-- Single static binary.
+- Two frontends on one shared core (`clifexp-core`): the `clifexp` desktop GUI (`eframe`/`egui`, in progress) and the `clifexp-tui` terminal companion (`ratatui`/`crossterm`), a single static binary for SSH and headless servers.
 
 > **Status:** early development — nothing usable yet.
 
@@ -19,8 +19,8 @@
 # Debug build
 cargo build --workspace
 
-# Release build
-cargo build --release -p clifexp
+# Release build of the terminal companion
+cargo build --release -p clifexp-tui
 ```
 
 ### Run Tests & Checks
@@ -34,17 +34,17 @@ cargo clippy --workspace --all-targets -- -D warnings
 cargo fmt --all -- --check
 
 # Terminal lifecycle & restore verification (Linux/macOS, debug build)
-cargo build -p clifexp && python3 -I scripts/check-terminal-restore.py target/debug/clifexp
+cargo build -p clifexp-tui && python3 -I scripts/check-terminal-restore.py target/debug/clifexp-tui
 ```
 
-### Start the App
+### Start the Terminal Companion (`clifexp-tui`)
 
 ```bash
 # Start in the current directory
-cargo run -p clifexp
+cargo run -p clifexp-tui
 
 # Start in a specific directory
-cargo run -p clifexp -- /path/to/dir
+cargo run -p clifexp-tui -- /path/to/dir
 ```
 
 Press `q` to quit.

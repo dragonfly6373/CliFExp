@@ -1,0 +1,26 @@
+[package]
+name = "clifexp-core"
+description = "UI-agnostic application core of clifexp: state, pure update loop, worker pool and effect handlers"
+keywords = ["file-manager", "file-explorer"]
+categories = ["filesystem"]
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+readme.workspace = true
+
+[dependencies]
+clifexp-platform.workspace = true
+clifexp-render.workspace = true
+
+crossbeam-channel.workspace = true
+nucleo-matcher.workspace = true
+unicode-segmentation.workspace = true
+unicode-width.workspace = true
+
+[lib]
+bench = false
+
+[lints]
+workspace = true

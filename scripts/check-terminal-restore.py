@@ -1,12 +1,12 @@
 #!/usr/bin/env python3
-"""Checks that clifexp restores the terminal (NFR-3, architecture.md §4) after a normal quit, the panic test
+"""Checks that clifexp-tui restores the terminal (NFR-3, architecture.md §4) after a normal quit, the panic test
 hook, SIGTERM/SIGHUP/SIGINT and a real hang-up, with and without kitty keyboard protocol support (T010).
 
 Runs the binary on a pseudo-terminal as session leader with a controlling tty, answers the keyboard
 protocol query like a terminal would, and compares the pty's termios after exit with its state before launch.
 Linux and macOS only (pty). Needs a debug build, because the panic hook is debug-only.
 
-Usage: python3 -I scripts/check-terminal-restore.py target/debug/clifexp
+Usage: python3 -I scripts/check-terminal-restore.py target/debug/clifexp-tui
 """
 import fcntl, os, select, signal, struct, subprocess, sys, termios, time
 

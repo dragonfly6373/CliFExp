@@ -1,0 +1,16 @@
+---
+source: crates/clifexp-tui/tests/cli.rs
+expression: "clifexp(&[\"--help\"])"
+---
+Terminal companion of the clifexp file explorer: a fast, keyboard-only TUI with a built-in command line, image previews and document tabs
+
+Usage: clifexp-tui [OPTIONS] [PATH]
+
+Arguments:
+  [PATH]  Directory to open at startup. Defaults to the current directory
+
+Options:
+      --config <PATH>         Path to the configuration file
+      --print-default-config  Print the default configuration as TOML and exit
+  -h, --help                  Print help
+  -V, --version               Print version

@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
-# Enforces the crate dependency direction of adr/0002 / specs/architecture.md §1:
-#   - the library crates never depend (even transitively) on the terminal stack (ratatui, crossterm);
+# Enforces the crate dependency direction of adr/0002 + adr/0020 / specs/architecture.md §1:
+#   - the UI-agnostic crates never depend (even transitively) on a UI stack (ratatui, crossterm, egui, eframe);
 #   - clifexp-platform depends on no other workspace crate;
-#   - clifexp-engine and clifexp-render depend on no workspace crate except clifexp-platform.
+#   - clifexp-engine and clifexp-render depend on no workspace crate except clifexp-platform;
+#   - clifexp-core depends on no frontend crate (clifexp, clifexp-tui).
 # Checked for every target platform, with all features. Usage: scripts/check-dep-direction.sh
 set -euo pipefail
 
@@ -24,15 +25,16 @@ check_forbidden() {
     fi
 }
 
-terminal='^(ratatui|ratatui-.*|crossterm)$'
-for crate in clifexp-platform clifexp-engine clifexp-render; do
-    check_forbidden "$crate" "$terminal" "the terminal stack (adr/0002)"
+ui_stack='^(ratatui|ratatui-.*|crossterm|egui|egui-.*|egui_.*|eframe|epaint|winit)$'
+for crate in clifexp-platform clifexp-engine clifexp-render clifexp-core; do
+    check_forbidden "$crate" "$ui_stack" "a UI stack (adr/0002, adr/0020)"
 done
 check_forbidden clifexp-platform '^clifexp' "other workspace crates (adr/0002)"
-check_forbidden clifexp-engine '^clifexp-(engine|render|remote)$|^clifexp$' "workspace crates other than clifexp-platform (adr/0002)"
-check_forbidden clifexp-render '^clifexp-(engine|render|remote)$|^clifexp$' "workspace crates other than clifexp-platform (adr/0002)"
+check_forbidden clifexp-engine '^clifexp-(engine|render|remote|core|tui)$|^clifexp$' "workspace crates other than clifexp-platform (adr/0002)"
+check_forbidden clifexp-render '^clifexp-(engine|render|remote|core|tui)$|^clifexp$' "workspace crates other than clifexp-platform (adr/0002)"
+check_forbidden clifexp-core '^clifexp-tui$|^clifexp$' "a frontend crate (adr/0020)"
 
 if [[ $fail -eq 0 ]]; then
-    echo "dependency direction ok (adr/0002)"
+    echo "dependency direction ok (adr/0002, adr/0020)"
 fi
 exit $fail

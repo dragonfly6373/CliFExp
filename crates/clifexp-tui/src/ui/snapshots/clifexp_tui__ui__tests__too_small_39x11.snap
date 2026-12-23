@@ -1,0 +1,31 @@
+---
+source: crates/clifexp-tui/src/ui/tests.rs
+expression: "render_snapshot(&state, 39, 11)"
+---
+┌───────────────────────────────────────┐
+│                                       │
+│                                       │
+│                                       │
+│                                       │
+│                                       │
+│          Terminal too small           │
+│                                       │
+│                                       │
+│                                       │
+│                                       │
+│                                       │
+└───────────────────────────────────────┘
+styles:
+  row 0 [0..39]: default
+  row 1 [0..39]: default
+  row 2 [0..39]: default
+  row 3 [0..39]: default
+  row 4 [0..39]: default
+  row 5 [0..10]: default
+  row 5 [10..28]: fg=Yellow mod=BOLD
+  row 5 [28..39]: default
+  row 6 [0..39]: default
+  row 7 [0..39]: default
+  row 8 [0..39]: default
+  row 9 [0..39]: default
+  row 10 [0..39]: default

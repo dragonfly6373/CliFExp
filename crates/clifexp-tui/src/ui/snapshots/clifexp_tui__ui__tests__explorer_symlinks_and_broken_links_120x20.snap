@@ -1,0 +1,87 @@
+---
+source: crates/clifexp-tui/src/ui/tests.rs
+expression: "render_snapshot(&state, 120, 20)"
+---
+┌────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────┐
+│[1: Explorer ~/links]                                                                                                   │
+│  Name                                                              Size│ docs-link                                     │
+│  docs-link -> ../docs                                                12│                                               │
+│  readme-link -> README.md                                             9│                                               │
+│  dangling -> missing_target                                          14│                                               │
+│                                                                        │                                               │
+│                                                                        │                                               │
+│                                                                        │                                               │
+│                                                                        │                                               │
+│                                                                        │                                               │
+│                                                                        │                                               │
+│                                                                        │                                               │
+│                                                                        │                                               │
+│                                                                        │                                               │
+│                                                                        │                                               │
+│                                                                        │                                               │
+│                                                                        │                                               │
+│                                                                        │                                               │
+│~/links │ 3 items                                                                                                       │
+│Press : for commands, / to filter                                                                                       │
+└────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────┘
+styles:
+  row 0 [0..21]: fg=Cyan bg=DarkGray mod=BOLD|REVERSED
+  row 0 [21..120]: fg=White bg=DarkGray
+  row 1 [0..72]: fg=DarkGray mod=BOLD
+  row 1 [72..73]: fg=DarkGray
+  row 1 [73..74]: default
+  row 1 [74..83]: fg=DarkGray mod=BOLD
+  row 1 [83..120]: default
+  row 2 [0..72]: mod=DIM|REVERSED
+  row 2 [72..73]: fg=DarkGray
+  row 2 [73..120]: default
+  row 3 [0..72]: mod=DIM
+  row 3 [72..73]: fg=DarkGray
+  row 3 [73..120]: default
+  row 4 [0..72]: fg=Red
+  row 4 [72..73]: fg=DarkGray
+  row 4 [73..120]: default
+  row 5 [0..72]: default
+  row 5 [72..73]: fg=DarkGray
+  row 5 [73..120]: default
+  row 6 [0..72]: default
+  row 6 [72..73]: fg=DarkGray
+  row 6 [73..120]: default
+  row 7 [0..72]: default
+  row 7 [72..73]: fg=DarkGray
+  row 7 [73..120]: default
+  row 8 [0..72]: default
+  row 8 [72..73]: fg=DarkGray
+  row 8 [73..120]: default
+  row 9 [0..72]: default
+  row 9 [72..73]: fg=DarkGray
+  row 9 [73..120]: default
+  row 10 [0..72]: default
+  row 10 [72..73]: fg=DarkGray
+  row 10 [73..120]: default
+  row 11 [0..72]: default
+  row 11 [72..73]: fg=DarkGray
+  row 11 [73..120]: default
+  row 12 [0..72]: default
+  row 12 [72..73]: fg=DarkGray
+  row 12 [73..120]: default
+  row 13 [0..72]: default
+  row 13 [72..73]: fg=DarkGray
+  row 13 [73..120]: default
+  row 14 [0..72]: default
+  row 14 [72..73]: fg=DarkGray
+  row 14 [73..120]: default
+  row 15 [0..72]: default
+  row 15 [72..73]: fg=DarkGray
+  row 15 [73..120]: default
+  row 16 [0..72]: default
+  row 16 [72..73]: fg=DarkGray
+  row 16 [73..120]: default
+  row 17 [0..72]: default
+  row 17 [72..73]: fg=DarkGray
+  row 17 [73..120]: default
+  row 18 [0..7]: fg=White bg=DarkGray
+  row 18 [7..10]: fg=Gray bg=DarkGray
+  row 18 [10..120]: fg=White bg=DarkGray
+  row 19 [0..33]: fg=DarkGray
+  row 19 [33..120]: default

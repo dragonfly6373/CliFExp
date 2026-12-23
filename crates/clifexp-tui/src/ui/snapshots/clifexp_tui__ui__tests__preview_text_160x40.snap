@@ -1,0 +1,166 @@
+---
+source: crates/clifexp-tui/src/ui/tests.rs
+expression: "render_snapshot(&state, 160, 40)"
+---
+┌────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────┐
+│[1: Explorer ~/projects/clifexp]                                                                                                                                │
+│  Name                                                                     Size Modified        │ Cargo.toml                                                    │
+│  src/                                                                        - -               │ [package]                                                     │
+│  Cargo.toml                                                                128 -               │ name = "clifexp"                                              │
+│  .gitignore                                                                128 -               │ version = "0.1.0"                                             │
+│                                                                                                │ edition = "2024"                                              │
+│                                                                                                │                                                               │
+│                                                                                                │                                                               │
+│                                                                                                │                                                               │
+│                                                                                                │                                                               │
+│                                                                                                │                                                               │
+│                                                                                                │                                                               │
+│                                                                                                │                                                               │
+│                                                                                                │                                                               │
+│                                                                                                │                                                               │
+│                                                                                                │                                                               │
+│                                                                                                │                                                               │
+│                                                                                                │                                                               │
+│                                                                                                │                                                               │
+│                                                                                                │                                                               │
+│                                                                                                │                                                               │
+│                                                                                                │                                                               │
+│                                                                                                │                                                               │
+│                                                                                                │                                                               │
+│                                                                                                │                                                               │
+│                                                                                                │                                                               │
+│                                                                                                │                                                               │
+│                                                                                                │                                                               │
+│                                                                                                │                                                               │
+│                                                                                                │                                                               │
+│                                                                                                │                                                               │
+│                                                                                                │                                                               │
+│                                                                                                │                                                               │
+│                                                                                                │                                                               │
+│                                                                                                │                                                               │
+│                                                                                                │                                                               │
+│                                                                                                │                                                               │
+│                                                                                                │                                                               │
+│~/projects/clifexp │ 3 items (1 hidden)                                                                                                                         │
+│Press : for commands, / to filter                                                                                                                               │
+└────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────┘
+styles:
+  row 0 [0..32]: fg=Cyan bg=DarkGray mod=BOLD|REVERSED
+  row 0 [32..160]: fg=White bg=DarkGray
+  row 1 [0..96]: fg=DarkGray mod=BOLD
+  row 1 [96..97]: fg=DarkGray
+  row 1 [97..98]: default
+  row 1 [98..108]: fg=DarkGray mod=BOLD
+  row 1 [108..160]: default
+  row 2 [0..96]: fg=Blue mod=BOLD
+  row 2 [96..97]: fg=DarkGray
+  row 2 [97..160]: default
+  row 3 [0..96]: mod=REVERSED
+  row 3 [96..97]: fg=DarkGray
+  row 3 [97..160]: default
+  row 4 [0..97]: fg=DarkGray
+  row 4 [97..160]: default
+  row 5 [0..96]: default
+  row 5 [96..97]: fg=DarkGray
+  row 5 [97..160]: default
+  row 6 [0..96]: default
+  row 6 [96..97]: fg=DarkGray
+  row 6 [97..160]: default
+  row 7 [0..96]: default
+  row 7 [96..97]: fg=DarkGray
+  row 7 [97..160]: default
+  row 8 [0..96]: default
+  row 8 [96..97]: fg=DarkGray
+  row 8 [97..160]: default
+  row 9 [0..96]: default
+  row 9 [96..97]: fg=DarkGray
+  row 9 [97..160]: default
+  row 10 [0..96]: default
+  row 10 [96..97]: fg=DarkGray
+  row 10 [97..160]: default
+  row 11 [0..96]: default
+  row 11 [96..97]: fg=DarkGray
+  row 11 [97..160]: default
+  row 12 [0..96]: default
+  row 12 [96..97]: fg=DarkGray
+  row 12 [97..160]: default
+  row 13 [0..96]: default
+  row 13 [96..97]: fg=DarkGray
+  row 13 [97..160]: default
+  row 14 [0..96]: default
+  row 14 [96..97]: fg=DarkGray
+  row 14 [97..160]: default
+  row 15 [0..96]: default
+  row 15 [96..97]: fg=DarkGray
+  row 15 [97..160]: default
+  row 16 [0..96]: default
+  row 16 [96..97]: fg=DarkGray
+  row 16 [97..160]: default
+  row 17 [0..96]: default
+  row 17 [96..97]: fg=DarkGray
+  row 17 [97..160]: default
+  row 18 [0..96]: default
+  row 18 [96..97]: fg=DarkGray
+  row 18 [97..160]: default
+  row 19 [0..96]: default
+  row 19 [96..97]: fg=DarkGray
+  row 19 [97..160]: default
+  row 20 [0..96]: default
+  row 20 [96..97]: fg=DarkGray
+  row 20 [97..160]: default
+  row 21 [0..96]: default
+  row 21 [96..97]: fg=DarkGray
+  row 21 [97..160]: default
+  row 22 [0..96]: default
+  row 22 [96..97]: fg=DarkGray
+  row 22 [97..160]: default
+  row 23 [0..96]: default
+  row 23 [96..97]: fg=DarkGray
+  row 23 [97..160]: default
+  row 24 [0..96]: default
+  row 24 [96..97]: fg=DarkGray
+  row 24 [97..160]: default
+  row 25 [0..96]: default
+  row 25 [96..97]: fg=DarkGray
+  row 25 [97..160]: default
+  row 26 [0..96]: default
+  row 26 [96..97]: fg=DarkGray
+  row 26 [97..160]: default
+  row 27 [0..96]: default
+  row 27 [96..97]: fg=DarkGray
+  row 27 [97..160]: default
+  row 28 [0..96]: default
+  row 28 [96..97]: fg=DarkGray
+  row 28 [97..160]: default
+  row 29 [0..96]: default
+  row 29 [96..97]: fg=DarkGray
+  row 29 [97..160]: default
+  row 30 [0..96]: default
+  row 30 [96..97]: fg=DarkGray
+  row 30 [97..160]: default
+  row 31 [0..96]: default
+  row 31 [96..97]: fg=DarkGray
+  row 31 [97..160]: default
+  row 32 [0..96]: default
+  row 32 [96..97]: fg=DarkGray
+  row 32 [97..160]: default
+  row 33 [0..96]: default
+  row 33 [96..97]: fg=DarkGray
+  row 33 [97..160]: default
+  row 34 [0..96]: default
+  row 34 [96..97]: fg=DarkGray
+  row 34 [97..160]: default
+  row 35 [0..96]: default
+  row 35 [96..97]: fg=DarkGray
+  row 35 [97..160]: default
+  row 36 [0..96]: default
+  row 36 [96..97]: fg=DarkGray
+  row 36 [97..160]: default
+  row 37 [0..96]: default
+  row 37 [96..97]: fg=DarkGray
+  row 37 [97..160]: default
+  row 38 [0..18]: fg=White bg=DarkGray
+  row 38 [18..21]: fg=Gray bg=DarkGray
+  row 38 [21..160]: fg=White bg=DarkGray
+  row 39 [0..33]: fg=DarkGray
+  row 39 [33..160]: default

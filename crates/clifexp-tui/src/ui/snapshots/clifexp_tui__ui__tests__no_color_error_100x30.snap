@@ -1,0 +1,73 @@
+---
+source: crates/clifexp-tui/src/ui/tests.rs
+expression: "format_snapshot(&buffer, cursor)"
+---
+┌────────────────────────────────────────────────────────────────────────────────────────────────────┐
+│[1: Explorer ~/projects/clifexp]                                                                    │
+│  Name                                                  Size│ src                                   │
+│  src/                                                     -│                                       │
+│  Cargo.toml                                             128│                                       │
+│  .gitignore                                             128│                                       │
+│                                                            │                                       │
+│                                                            │                                       │
+│                                                            │                                       │
+│                                                            │                                       │
+│                                                            │                                       │
+│                                                            │                                       │
+│                                                            │                                       │
+│                                                            │                                       │
+│                                                            │                                       │
+│                                                            │                                       │
+│                                                            │                                       │
+│                                                            │                                       │
+│                                                            │                                       │
+│                                                            │                                       │
+│                                                            │                                       │
+│                                                            │                                       │
+│                                                            │                                       │
+│                                                            │                                       │
+│                                                            │                                       │
+│                                                            │                                       │
+│                                                            │                                       │
+│                                                            │                                       │
+│                                                            │                                       │
+│ERROR: permission denied: /root/secret                                                              │
+│Press : for commands, / to filter                                                                   │
+└────────────────────────────────────────────────────────────────────────────────────────────────────┘
+styles:
+  row 0 [0..32]: mod=REVERSED
+  row 0 [32..100]: default
+  row 1 [0..60]: mod=BOLD|UNDERLINED
+  row 1 [60..62]: default
+  row 1 [62..65]: mod=BOLD|UNDERLINED
+  row 1 [65..100]: default
+  row 2 [0..60]: mod=BOLD|REVERSED
+  row 2 [60..100]: default
+  row 3 [0..100]: default
+  row 4 [0..60]: mod=DIM
+  row 4 [60..100]: default
+  row 5 [0..100]: default
+  row 6 [0..100]: default
+  row 7 [0..100]: default
+  row 8 [0..100]: default
+  row 9 [0..100]: default
+  row 10 [0..100]: default
+  row 11 [0..100]: default
+  row 12 [0..100]: default
+  row 13 [0..100]: default
+  row 14 [0..100]: default
+  row 15 [0..100]: default
+  row 16 [0..100]: default
+  row 17 [0..100]: default
+  row 18 [0..100]: default
+  row 19 [0..100]: default
+  row 20 [0..100]: default
+  row 21 [0..100]: default
+  row 22 [0..100]: default
+  row 23 [0..100]: default
+  row 24 [0..100]: default
+  row 25 [0..100]: default
+  row 26 [0..100]: default
+  row 27 [0..100]: default
+  row 28 [0..100]: mod=BOLD|REVERSED
+  row 29 [0..100]: default

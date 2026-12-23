@@ -1,0 +1,229 @@
+pub mod cli;
+pub mod explorer;
+pub mod layout;
+pub mod preview;
+pub mod status;
+pub mod tabbar;
+
+#[cfg(test)]
+mod tests;
+
+use std::ffi::OsStr;
+
+use ratatui::Frame;
+use ratatui::layout::Rect;
+use ratatui::style::{Color, Modifier, Style};
+use ratatui::text::Line;
+use ratatui::widgets::Paragraph;
+
+use clifexp_core::state::{AppState, Config, OutputTabState, TabKind};
+
+#[derive(Debug, Clone, Copy)]
+pub struct Symbols {
+    pub sep: &'static str,
+    pub overflow_left: &'static str,
+    pub overflow_right: &'static str,
+    pub ellipsis: &'static str,
+    pub cross: &'static str,
+}
+
+impl Symbols {
+    pub const UTF8: Self = Self {
+        sep: " │ ",
+        overflow_left: "‹ ",
+        overflow_right: " ›",
+        ellipsis: "…",
+        cross: "×",
+    };
+
+    pub const ASCII: Self = Self {
+        sep: " | ",
+        overflow_left: "< ",
+        overflow_right: " >",
+        ellipsis: "...",
+        cross: "x",
+    };
+}
+
+#[derive(Debug, Clone, Copy)]
+pub struct Theme {
+    pub tab_bar: Style,
+    pub tab_active: Style,
+    pub tab_inactive: Style,
+    pub tab_overflow: Style,
+    pub status_bar: Style,
+    pub status_sep: Style,
+    pub msg_info: Style,
+    pub msg_warn: Style,
+    pub msg_error: Style,
+    pub cli_prompt: Style,
+    pub cli_text: Style,
+    pub cli_hint: Style,
+    pub too_small: Style,
+    pub explorer_header: Style,
+    pub explorer_selected: Style,
+    pub explorer_dir: Style,
+    pub explorer_file: Style,
+    pub explorer_symlink: Style,
+    pub explorer_broken: Style,
+    pub explorer_error: Style,
+    pub explorer_dim: Style,
+    pub explorer_match: Style,
+    pub git_staged: Style,
+    pub git_modified: Style,
+    pub git_untracked: Style,
+    pub git_conflict: Style,
+    pub preview_border: Style,
+    pub preview_label: Style,
+    pub symbols: Symbols,
+    pub ascii: bool,
+}
+
+impl Theme {
+    #[must_use]
+    pub fn for_config(config: &Config) -> Self {
+        let symbols = if config.ascii {
+            Symbols::ASCII
+        } else {
+            Symbols::UTF8
+        };
+        if config.no_color {
+            Self {
+                tab_bar: Style::default(),
+                tab_active: Style::default().add_modifier(Modifier::REVERSED),
+                tab_inactive: Style::default(),
+                tab_overflow: Style::default().add_modifier(Modifier::BOLD),
+                status_bar: Style::default().add_modifier(Modifier::REVERSED),
+                status_sep: Style::default().add_modifier(Modifier::REVERSED),
+                msg_info: Style::default().add_modifier(Modifier::BOLD),
+                msg_warn: Style::default().add_modifier(Modifier::BOLD | Modifier::UNDERLINED),
+                msg_error: Style::default().add_modifier(Modifier::REVERSED | Modifier::BOLD),
+                cli_prompt: Style::default().add_modifier(Modifier::BOLD),
+                cli_text: Style::default(),
+                cli_hint: Style::default(),
+                too_small: Style::default().add_modifier(Modifier::BOLD),
+                explorer_header: Style::default().add_modifier(Modifier::BOLD | Modifier::UNDERLINED),
+                explorer_selected: Style::default().add_modifier(Modifier::REVERSED),
+                explorer_dir: Style::default().add_modifier(Modifier::BOLD),
+                explorer_file: Style::default(),
+                explorer_symlink: Style::default().add_modifier(Modifier::DIM),
+                explorer_broken: Style::default().add_modifier(Modifier::UNDERLINED),
+                explorer_error: Style::default().add_modifier(Modifier::BOLD | Modifier::UNDERLINED),
+                explorer_dim: Style::default().add_modifier(Modifier::DIM),
+                explorer_match: Style::default().add_modifier(Modifier::BOLD | Modifier::UNDERLINED),
+                git_staged: Style::default().add_modifier(Modifier::BOLD),
+                git_modified: Style::default().add_modifier(Modifier::BOLD),
+                git_untracked: Style::default().add_modifier(Modifier::DIM),
+                git_conflict: Style::default().add_modifier(Modifier::BOLD | Modifier::UNDERLINED),
+                preview_border: Style::default(),
+                preview_label: Style::default().add_modifier(Modifier::BOLD),
+                symbols,
+                ascii: config.ascii,
+            }
+        } else {
+            Self {
+                tab_bar: Style::default().bg(Color::DarkGray).fg(Color::White),
+                tab_active: Style::default()
+                    .fg(Color::Cyan)
+                    .add_modifier(Modifier::REVERSED | Modifier::BOLD),
+                tab_inactive: Style::default().bg(Color::DarkGray).fg(Color::Gray),
+                tab_overflow: Style::default()
+                    .bg(Color::DarkGray)
+                    .fg(Color::Yellow)
+                    .add_modifier(Modifier::BOLD),
+                status_bar: Style::default().bg(Color::DarkGray).fg(Color::White),
+                status_sep: Style::default().bg(Color::DarkGray).fg(Color::Gray),
+                msg_info: Style::default()
+                    .bg(Color::DarkGray)
+                    .fg(Color::Cyan)
+                    .add_modifier(Modifier::BOLD),
+                msg_warn: Style::default()
+                    .bg(Color::DarkGray)
+                    .fg(Color::Yellow)
+                    .add_modifier(Modifier::BOLD),
+                msg_error: Style::default()
+                    .bg(Color::Red)
+                    .fg(Color::White)
+                    .add_modifier(Modifier::BOLD),
+                cli_prompt: Style::default().fg(Color::Cyan).add_modifier(Modifier::BOLD),
+                cli_text: Style::default(),
+                cli_hint: Style::default().fg(Color::DarkGray),
+                too_small: Style::default().fg(Color::Yellow).add_modifier(Modifier::BOLD),
+                explorer_header: Style::default().fg(Color::DarkGray).add_modifier(Modifier::BOLD),
+                explorer_selected: Style::default().add_modifier(Modifier::REVERSED),
+                explorer_dir: Style::default().fg(Color::Blue).add_modifier(Modifier::BOLD),
+                explorer_file: Style::default(),
+                explorer_symlink: Style::default().add_modifier(Modifier::DIM),
+                explorer_broken: Style::default().fg(Color::Red),
+                explorer_error: Style::default().fg(Color::Red).add_modifier(Modifier::BOLD),
+                explorer_dim: Style::default().fg(Color::DarkGray),
+                explorer_match: Style::default()
+                    .fg(Color::Yellow)
+                    .add_modifier(Modifier::BOLD | Modifier::UNDERLINED),
+                git_staged: Style::default().fg(Color::Green),
+                git_modified: Style::default().fg(Color::Yellow),
+                git_untracked: Style::default().fg(Color::Red).add_modifier(Modifier::DIM),
+                git_conflict: Style::default().fg(Color::Red).add_modifier(Modifier::BOLD),
+                preview_border: Style::default().fg(Color::DarkGray),
+                preview_label: Style::default().fg(Color::Cyan),
+                symbols,
+                ascii: config.ascii,
+            }
+        }
+    }
+}
+
+#[must_use]
+pub fn is_no_color_env(val: Option<&OsStr>) -> bool {
+    val.is_some_and(|v| !v.is_empty())
+}
+
+#[must_use]
+pub fn no_color_from_env() -> bool {
+    is_no_color_env(std::env::var_os("NO_COLOR").as_deref())
+}
+
+pub fn draw(state: &AppState, frame: &mut Frame<'_>) {
+    let theme = Theme::for_config(&state.config);
+    let area = frame.area();
+    if layout::is_too_small(area) {
+        layout::render_too_small(frame, area, &theme);
+        return;
+    }
+    let areas = layout::split(area);
+    tabbar::render(state, frame, areas.tabbar, &theme);
+    match &state.tabs.active_tab().kind {
+        TabKind::Explorer => {
+            if preview::is_visible(state, areas.viewport.width) {
+                let [list_area, preview_area] = preview::split_viewport(areas.viewport);
+                explorer::render(state, frame, list_area, &theme);
+                preview::render(state, frame, preview_area, &theme);
+            } else {
+                explorer::render(state, frame, areas.viewport, &theme);
+            }
+        }
+        TabKind::Output(out) => render_output_viewport(out, frame, areas.viewport),
+        TabKind::Document(_) => {}
+    }
+    status::render(state, frame, areas.status, &theme);
+    cli::render(state, frame, areas.cli, &theme);
+}
+
+fn render_output_viewport(out: &OutputTabState, frame: &mut Frame<'_>, area: Rect) {
+    if area.width == 0 || area.height == 0 {
+        return;
+    }
+    let mut all_lines: Vec<Line<'_>> = Vec::with_capacity(out.total_lines());
+    if !out.command.is_empty() {
+        all_lines.push(Line::from(format!("$ {}", out.command)));
+    }
+    for line in &out.lines {
+        all_lines.push(Line::from(line.as_str()));
+    }
+    let visible: Vec<Line<'_>> = all_lines
+        .into_iter()
+        .skip(out.scroll)
+        .take(usize::from(area.height))
+        .collect();
+    frame.render_widget(Paragraph::new(visible), area);
+}

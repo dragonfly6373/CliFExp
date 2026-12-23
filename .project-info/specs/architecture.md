@@ -28,7 +28,7 @@ Dependency direction (strict, enforced by review):
 ## 2. Runtime Topology
 
 - **Desktop GUI (`clifexp`, `eframe`/`egui`):** `eframe::App::update()` runs on the main GUI thread, owns `AppState` and GPU textures (`egui::TextureHandle`), drains `AppEvent`s from the `crossbeam_channel::Receiver`, runs pure `update(&mut state, ev) -> Vec<Effect>`, submits `Effect`s to the `std::thread` `WorkerPool`, and renders the frame. Workers call `egui::Context::request_repaint()` when posting an `AppEvent` so idle CPU stays near zero.
-- **Companion TUI (`clifexp-tui`, `ratatui`/`crossterm`):** Uses the same `AppEvent` channel and `WorkerPool`, plus a detached `crossterm` input thread and 250 ms tick thread.
+- **Companion TUI (`clifexp-tui`, `ratatui`/`crossterm`):** Uses the same `AppEvent` channel and `WorkerPool`, plus a detached `crossterm` input thread and 250 ms tick thread. The input thread converts each `crossterm::event::KeyEvent` to `KeyInput` (`clifexp_tui::input::key_input`) before sending `AppEvent::Key`.
 
 ```
  ┌──────────────┐   AppEvent   ┌────────────────────────────┐   Effect    ┌─────────────────┐
@@ -65,7 +65,7 @@ pub struct AppState {
 }
 
 pub enum AppEvent {
-    Key(KeyEvent), Resize(u16, u16), Tick,
+    Key(KeyInput), Resize(u16, u16), Paste(String), Tick,
     DirLoaded { req: ReqId, path: PathBuf, result: Result<Vec<Entry>, FsError> },
     GitStatus { root: PathBuf, statuses: GitStatusMap, branch: Option<String> },
     CommandDone { req: ReqId, outcome: CommandOutcome },
@@ -83,6 +83,21 @@ pub enum Effect {
 }
 ```
 
+Keyboard input is UI-agnostic (`clifexp_core::input`, T042). Each frontend maps its native key event to it with a thin adapter:
+`crossterm::event::KeyEvent` in `clifexp-tui`, `egui::Event::Key` in `clifexp` (T043).
+
+```rust
+pub struct KeyInput { pub code: KeyCode, pub modifiers: KeyModifiers, pub kind: KeyKind }  // KeyInput::new(code, mods) is a Press
+pub enum KeyCode { Char(char), Enter, Esc, Tab, BackTab, Backspace, Delete, Insert,
+                   Left, Right, Up, Down, Home, End, PageUp, PageDown, F(u8), Unidentified }
+pub struct KeyModifiers(u8);       // NONE, SHIFT, CONTROL, ALT, SUPER; |, -, contains, intersects, union
+pub enum KeyKind { Press, Repeat, Release }   // update() acts on Press only
+```
+
+Rules for adapters: a native key with no `KeyCode` equivalent maps to `KeyCode::Unidentified` (it still reaches `update()`, which
+binds nothing to it), and modifiers outside the four above (Hyper, Meta) are dropped. Shift with a `Char` is ignored by the keymap
+(`normalize_modifiers`), so adapters pass the produced character as-is (`'G'`, not `Shift+'g'`).
+
 `update(state: &mut AppState, ev: AppEvent) -> Vec<Effect>` is pure with respect to I/O. It is unit-tested
 without a terminal. Stale async results are dropped by comparing `ReqId` with the latest request id stored
 in the relevant sub-state. This is what keeps fast typing and navigation race-free.
@@ -99,13 +114,15 @@ in the relevant sub-state. This is what keeps fast typing and navigation race-fr
    and console close on Windows go through `signal-hook` / `ctrlc` and set `should_quit`, which leads to a normal teardown.
 5. Graphics protocol detection (`ratatui_image::picker::Picker::from_query_stdio`) runs after step 1 and
    before the input thread starts, because it reads stdin.
-6. Verified behavior (T010, `crates/clifexp/src/terminal.rs`):
+6. Verified behavior (T010, `crates/clifexp-tui/src/terminal.rs` since T042):
    - `enter()` refuses to start when stdout is not a terminal, before any terminal I/O (exit code 1, message on stderr).
    - Raw mode and the alternate screen are required: if either fails, the steps already applied are undone and the error is returned.
      Bracketed paste, cursor hiding and keyboard flags are optional: if one fails (bracketed paste on the legacy Windows console), it is skipped.
    - Restore undoes exactly the applied steps, in reverse. The record is process-wide (`static`), so the panic hook and `Drop` share it and
      the second one does nothing. The panic hook restores only for panics on the thread that entered (the UI owner). Panics on other threads
      go straight to the previous hook and leave the UI running.
+   - Panics inside worker jobs never restore the terminal: `WorkerPool` (in `clifexp-core`) flags the job's thread
+     (`clifexp_core::event::in_worker_job()`), the TUI panic hook returns early for it, and the pool reports `AppEvent::WorkerError`.
    - The keyboard-protocol query blocks for up to 2 s on a terminal that never answers it (crossterm). Real terminals answer within a few ms.
    - crossterm 0.29 `event::read`/`poll` spin at 100% CPU and ignore their timeout once the tty hangs up (EOF/EIO). So input is never read
      on the main thread, and the input thread is detached on quit, never joined. SIGHUP then ends the main loop normally.

@@ -419,21 +419,13 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "e0921b3876b3a1df8a1c9f912e7f94342458022c2e84288015893d83c4d62a79"
 
 [[package]]
-name = "clifexp"
+name = "clifexp-core"
 version = "0.1.0"
 dependencies = [
- "clap",
- "clifexp-engine",
  "clifexp-platform",
  "clifexp-render",
- "criterion",
  "crossbeam-channel",
- "crossterm",
- "ctrlc",
- "insta",
  "nucleo-matcher",
- "ratatui",
- "signal-hook",
  "unicode-segmentation",
  "unicode-width",
 ]
@@ -470,6 +462,26 @@ dependencies = [
  "infer",
  "syntect",
  "tempfile",
+]
+
+[[package]]
+name = "clifexp-tui"
+version = "0.1.0"
+dependencies = [
+ "clap",
+ "clifexp-core",
+ "clifexp-engine",
+ "clifexp-platform",
+ "clifexp-render",
+ "criterion",
+ "crossbeam-channel",
+ "crossterm",
+ "ctrlc",
+ "insta",
+ "ratatui",
+ "signal-hook",
+ "unicode-segmentation",
+ "unicode-width",
 ]
 
 [[package]]
