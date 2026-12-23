@@ -1,13 +1,15 @@
 use std::path::PathBuf;
 
-use clifexp_engine::exec::{Choice, CommandOutcome, ExecConfig, PromptRequest, UiEffect};
+use clifexp_engine::exec::{Choice, CommandOutcome, ExecConfig, OutputLink, PromptRequest, UiEffect};
 
 use crate::command::{CommandRequest, ReplyTx};
 use crate::event::Effect;
 use crate::state::cli::CliErrorCaret;
 use crate::state::history::NavMove;
 use crate::state::req::ReqId;
-use crate::state::types::{AppState, ConfirmAction, ConfirmState, MessageLevel, Overlay, RunningCommand};
+use crate::state::types::{
+    AppState, ConfirmAction, ConfirmState, MessageLevel, Overlay, RunningCommand, TabKind,
+};
 use crate::state::update::{navigate_to, reload_explorer};
 
 const HINT_PREFIX: &str = "Try '";
@@ -173,6 +175,16 @@ fn show_output(state: &mut AppState, outcome: &CommandOutcome, body: Vec<String>
     let _ = state
         .tabs
         .open_or_replace_output(outcome.command_line.clone(), lines);
+    if let TabKind::Output(out) = &mut state.tabs.active_tab_mut().kind {
+        out.links = outcome
+            .links
+            .iter()
+            .map(|link| OutputLink {
+                line: link.line + 1,
+                ..link.clone()
+            })
+            .collect();
+    }
 }
 
 pub(super) fn answer_confirm(action: ConfirmAction, choice: Choice) -> Vec<Effect> {
@@ -268,6 +280,32 @@ mod tests {
         let effects = update(&mut state, key(KeyCode::Enter));
         assert!(matches!(effects.as_slice(), [Effect::LoadDir { .. }]));
         assert!(state.commands.running.is_empty());
+    }
+
+    #[test]
+    fn output_links_follow_the_header_line() {
+        let mut state = new_state();
+        let req = submit(&mut state, "grep -rn x");
+        let mut found = outcome("grep -rn x", &["a:1:x", "b:2:x"]);
+        found.links = vec![OutputLink {
+            line: 1,
+            path: PathBuf::from("/w/b"),
+            line_number: Some(2),
+        }];
+        let _ = done(&mut state, req, found);
+        let TabKind::Output(out) = &state.tabs.active_tab().kind else {
+            panic!("expected the Output tab");
+        };
+        assert_eq!(out.lines[2], "b:2:x");
+        assert_eq!(out.links[0].line, 2);
+        assert_eq!(out.links[0].line_number, Some(2));
+
+        let req = submit(&mut state, "ls -1");
+        let _ = done(&mut state, req, outcome("ls -1", &["a", "b"]));
+        let TabKind::Output(out) = &state.tabs.active_tab().kind else {
+            panic!("expected the Output tab");
+        };
+        assert!(out.links.is_empty());
     }
 
     #[test]

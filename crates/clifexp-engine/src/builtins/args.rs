@@ -9,6 +9,7 @@ pub trait BuiltinArgs: CommandFactory + FromArgMatches + Sized {
     const ALIASES: &'static [&'static str] = &[];
     const SUMMARY: &'static str;
     const MUTATES: bool = false;
+    const SINGLE_DASH_LONGS: &'static [&'static str] = &[];
 
     fn run(self, invocation: &Invocation<'_>, ctx: &ExecContext, out: &mut Output) -> Result<(), CmdError>;
 }
@@ -35,7 +36,12 @@ pub fn run<A: BuiltinArgs>(
     ctx: &ExecContext,
     out: &mut Output,
 ) -> Result<(), CmdError> {
-    let argv = std::iter::once(A::NAME.to_owned()).chain(invocation.args.iter().map(|arg| arg.text.clone()));
+    let argv = std::iter::once(A::NAME.to_owned()).chain(
+        invocation
+            .args
+            .iter()
+            .map(|arg| single_dash_long(&arg.text, A::SINGLE_DASH_LONGS)),
+    );
     let parsed = command::<A>()
         .try_get_matches_from(argv)
         .and_then(|mut matches| A::from_arg_matches_mut(&mut matches));
@@ -50,6 +56,13 @@ pub fn run<A: BuiltinArgs>(
             Ok(())
         }
         Err(error) => Err(CmdError::Usage(usage_message(&error))),
+    }
+}
+
+fn single_dash_long(text: &str, longs: &[&str]) -> String {
+    match text.strip_prefix('-') {
+        Some(name) if !name.starts_with('-') && longs.contains(&name) => format!("-{text}"),
+        _ => text.to_owned(),
     }
 }
 

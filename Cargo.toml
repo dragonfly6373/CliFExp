@@ -35,7 +35,13 @@ egui = "0.38.1"
 egui_material_icons = "0.10.0"
 # Glob matching for CLI expansion (command-language.md §3, T031).
 globset = "0.4.22"
+# grep builtin (T037): line search over VirtualFs readers, binary detection, CRLF.
+grep-matcher = "0.1.10"
+grep-regex = "0.1.15"
+grep-searcher = "0.1.18"
 git2 = { version = "0.21", default-features = false, features = ["vendored-libgit2"] }
+# `.gitignore` matching for `find --gitignore` (T037). Only the gitignore matcher is used; files are read through VirtualFs.
+ignore = "0.4.35"
 infer = "0.19"
 # Pinned with `static` so libz-sys never links system libz.so (adr/0019).
 libz-sys = { version = "1.1", default-features = false, features = ["libc", "stock-zlib", "static"] }

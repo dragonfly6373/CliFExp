@@ -2,7 +2,9 @@ mod args;
 mod copy;
 mod echo;
 mod fileops;
+mod find;
 mod fsutil;
+mod grep;
 mod nav;
 mod rm;
 
@@ -13,6 +15,8 @@ use clap::ValueHint;
 pub use args::BuiltinArgs;
 pub use echo::Echo;
 pub use fileops::{Cp, Mkdir, Mv, Touch};
+pub use find::Find;
+pub use grep::Grep;
 pub use nav::{Cd, Ls, Pwd};
 pub use rm::{Protected, Rm, protection};
 
@@ -34,6 +38,7 @@ pub struct Builtin {
     pub aliases: &'static [&'static str],
     pub summary: &'static str,
     pub mutates: bool,
+    pub single_dash_longs: &'static [&'static str],
     command: fn() -> clap::Command,
     run: RunFn,
 }
@@ -46,6 +51,7 @@ impl Builtin {
             aliases: A::ALIASES,
             summary: A::SUMMARY,
             mutates: A::MUTATES,
+            single_dash_longs: A::SINGLE_DASH_LONGS,
             command: args::command::<A>,
             run: args::run::<A>,
         }
@@ -169,10 +175,12 @@ pub struct Registry {
     builtins: &'static [Builtin],
 }
 
-static STANDARD: [Builtin; 9] = [
+static STANDARD: [Builtin; 11] = [
     Builtin::of::<Cd>(),
     Builtin::of::<Cp>(),
     Builtin::of::<Echo>(),
+    Builtin::of::<Find>(),
+    Builtin::of::<Grep>(),
     Builtin::of::<Ls>(),
     Builtin::of::<Mkdir>(),
     Builtin::of::<Mv>(),

@@ -103,7 +103,7 @@ Flags are parsed per command with `clap` (`try_parse_from`), so `-rf` is equival
 | `cd [dir]` | `-` (previous dir) | No arg → home. Changes the Explorer cwd and triggers LoadDir. |
 | `pwd` | — | Prints the normalized cwd (status line). |
 | `ls [paths…]` | `-l -a -h -1 -R`(depth ≤ 3) | With no paths and no `-l`/`-R`, `ls` only sets explorer flags (`-a` toggles hidden). Otherwise it prints to Output. |
-| `find [path] [expr]` | `-name <glob> -iname <glob> -type f\|d\|l -maxdepth N -mindepth N -size [+-]N[kMG] -newer <file>` | Uses `walkdir`. Respects no ignore files by default; `--gitignore` enables the `ignore` crate. |
+| `find [path…] [expr]` | `-name <glob> -iname <glob> -type f\|d\|l -maxdepth N -mindepth N -size [+-]N[ckMG] -newer <file>` | Walks through `VirtualFs` (T037). Respects no ignore files by default; `--gitignore` applies `.gitignore` rules (`ignore` crate matcher). |
 | `grep <pattern> [paths…]` | `-r -i -n -l -c -v -w -F -E`(default regex) `--include <glob> --exclude <glob> -m N` | Uses `grep-regex` + `grep-searcher`. Binary files are skipped. Output is `path:line:text`. |
 | `du [paths…]` | `-s -h -a -d N` | Apparent size. Hard links are counted once (Unix inode set). |
 | `dd` | `if= of= bs= count= skip= seek= status=none\|progress` | Regular files only (A11). `bs` suffixes `K M G`. |
@@ -267,6 +267,36 @@ The Output tab is a normal document tab: it is scrollable, `/` search works, and
   path against `os_limited::list()` `time_deleted`. `NoTrash` always fails (`Unsupported`).
 - Routing: warnings go to `:messages` (Warn), are appended to the Output tab when it is shown, and the first warning replaces the
   success status message (warning level).
+
+### Search builtins (T037, `clifexp_engine::builtins::{find, grep}`)
+- Both walk through `VirtualFs` (`read_dir_sorted`, names sorted case-insensitively, hidden names included) instead of `walkdir`, per
+  adr/0015. grep reads through `VirtualFs::open_read` + `grep_searcher::Searcher::search_reader`; `find --gitignore` reads `.gitignore`
+  files through `VirtualFs` and feeds the lines to `ignore::gitignore::GitignoreBuilder::add_line`. Cancellation is checked per entry,
+  per file, and per read (a reader wrapper fails once the flag is set), so `grep -r` over 10k files stops well within 100 ms.
+- Result lines carry `OutputLink { line, path, line_number }` (`Output::link_line`, `CommandOutcome.links`; `line` indexes `stdout`).
+  The core copies them to `OutputTabState.links` shifted by one for the `$ <command>` header (T058 opens them).
+- Results are collected in memory and delivered with `CommandDone` (no live streaming in v1.0); after `MAX_RESULT_LINES` (100,000)
+  result lines the command stops with the warning `<cmd>: output truncated after 100000 lines`. Cancelled runs keep their partial output.
+- `BuiltinArgs::SINGLE_DASH_LONGS` (also `Builtin::single_dash_longs`, for T041 completion) maps GNU single-dash long options
+  (`-name` → `--name`) before clap parses, so `find` accepts both forms.
+- `find [PATH...] [predicates]`: no PATH means `.`. Output is the operand as typed, then `<operand>/<name>` below it (`find` → `.`,
+  `./a`; `find src` → `src/a`). Predicates are ANDed (repeatable `-name`/`-iname`/`-size`), `-o`/`!` are not supported. `-name`/`-iname`
+  match the base name (the operand text at depth 0) with globset; `*` matches leading dots, `-iname` folds Unicode case. `-type f|d|l`;
+  symbolic links are never followed (GNU `-P`), including operands. `-maxdepth`/`-mindepth` count the operand as depth 0.
+  `-size [+-]N[ckMG]`: no suffix = 512-byte blocks, the size is rounded up to the unit, `+` more than, `-` less than. `-newer FILE`
+  compares mtimes strictly (FILE's links followed). `--gitignore` skips `.git` and paths ignored by `.gitignore` files from the
+  repository root (the nearest ancestor with `.git`) down, plus `.git/info/exclude`; deeper files win, `!` re-includes. Errors:
+  `find: invalid argument '<x>' to -size`, `find: <op>: <reason>`; unreadable directories are reported and the walk goes on.
+- `grep PATTERN [PATH...]`: `PATTERN` is Rust `regex` syntax (`-E` is the default and accepted; `-F` literal; `-E -F` is a usage error).
+  Without PATH, `-r` searches `.` and prints names relative to it (`src/a.rs`); `grep -r x .` prints `./src/a.rs` (GNU). Without `-r`,
+  PATH is required (`missing file operand (standard input is not supported)`), and a directory operand is `<op>: is a directory`.
+  File names are shown with `-r` or several operands. Formats: `[name:][n:]text` (`-n` adds the line number), `-c` `[name:]count`,
+  `-l` `name`. Lines are split on LF with an optional CR (CRLF files match `$` and print without `\r`); `-i` and `-w` are
+  Unicode-aware; `-v` inverts; `-m N` limits selected lines per file. `--include`/`--exclude GLOB` (repeatable) filter base names of
+  all files, operands included. `-r` follows links given as operands but not links met below them; non-regular files are skipped
+  (operands: `<op>: not a regular file`). Binary files (a NUL byte) are skipped silently, including matches before the NUL.
+  No selected line and no other error → status 1 with `grep: no match`; an invalid pattern is a usage error (status 2).
+- New dependencies: `grep-matcher` 0.1.10, `grep-regex` 0.1.15, `grep-searcher` 0.1.18, `ignore` 0.4.35 (all pure Rust, MIT/Unlicense).
 
 ### Execution plumbing (T033, `clifexp_core::{command, state::command_flow}`)
 - Enter in command mode first tries the in-process UI commands (`q`, `quit`, `close`, `tab`, `tabclose`, `reload`; T040 adds the rest; a

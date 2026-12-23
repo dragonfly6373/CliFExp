@@ -34,10 +34,18 @@ pub enum UiEffect {
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
+pub struct OutputLink {
+    pub line: usize,
+    pub path: PathBuf,
+    pub line_number: Option<u64>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CommandOutcome {
     pub command_line: String,
     pub status: Status,
     pub stdout: Vec<String>,
+    pub links: Vec<OutputLink>,
     pub stderr: Vec<String>,
     pub warnings: Vec<String>,
     pub help: bool,
@@ -53,6 +61,7 @@ impl CommandOutcome {
             command_line: command_line.into(),
             status: Status::Ok,
             stdout: Vec::new(),
+            links: Vec::new(),
             stderr: Vec::new(),
             warnings: Vec::new(),
             help: false,
@@ -77,6 +86,7 @@ impl CommandOutcome {
 pub struct Output {
     name: String,
     stdout: Vec<String>,
+    links: Vec<OutputLink>,
     stderr: Vec<String>,
     warnings: Vec<String>,
     failures: usize,
@@ -100,6 +110,15 @@ impl Output {
     }
 
     pub fn line(&mut self, line: impl Into<String>) {
+        self.stdout.push(line.into());
+    }
+
+    pub fn link_line(&mut self, line: impl Into<String>, path: PathBuf, line_number: Option<u64>) {
+        self.links.push(OutputLink {
+            line: self.stdout.len(),
+            path,
+            line_number,
+        });
         self.stdout.push(line.into());
     }
 
@@ -144,6 +163,11 @@ impl Output {
     }
 
     #[must_use]
+    pub fn links(&self) -> &[OutputLink] {
+        &self.links
+    }
+
+    #[must_use]
     pub fn stderr(&self) -> &[String] {
         &self.stderr
     }
@@ -171,6 +195,7 @@ impl Output {
     ) -> CommandOutcome {
         let mut outcome = CommandOutcome::new(command_line);
         outcome.stdout = self.stdout;
+        outcome.links = self.links;
         outcome.stderr = self.stderr;
         outcome.warnings = self.warnings;
         outcome.effects = self.effects;

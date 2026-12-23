@@ -4,6 +4,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
+use clifexp_engine::exec::OutputLink;
 use clifexp_platform::config::{Config as FileConfig, LoadOutcome, SortBy};
 use clifexp_platform::git::{GitBadge, GitRepoStatus};
 use clifexp_platform::listing::{ListOptions, is_dir_like};
@@ -208,6 +209,8 @@ pub struct OutputTabState {
     pub search: String,
     /// Whether command output is still loading.
     pub loading: bool,
+    /// Result links (line index into `lines`) for grep/find output, opened by Enter (T058).
+    pub links: Vec<OutputLink>,
 }
 
 impl OutputTabState {
@@ -384,6 +387,7 @@ impl TabSet {
                 out.scroll = 0;
                 out.search.clear();
                 out.loading = false;
+                out.links.clear();
                 let id = tab.id;
                 self.active = idx;
                 return id;
@@ -400,6 +404,7 @@ impl TabSet {
                 scroll: 0,
                 search: String::new(),
                 loading: false,
+                links: Vec::new(),
             }),
         });
         self.active = self.tabs.len() - 1;
