@@ -8,6 +8,7 @@
 - **Local Specs & ADRs:** project-info/specs/previews-and-renderers.md, project-info/specs/architecture.md; project-info/adr/0008-image-rendering-ratatui-image.md, project-info/adr/0019-static-link-spike-results.md
 - **Depends on:** T010, T016
 - **Status:** Backlog
+- **Touches:** `crates/clifexp-tui/**`, `Cargo.toml`, `Cargo.lock`
 - **Builder:** auto
 - **Reviewer:** auto
 
