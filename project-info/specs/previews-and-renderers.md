@@ -21,6 +21,11 @@
 
 Size guards: text > 20 MB → only the first 20 MB is loaded, and a banner says so. Image > 50 MP → refuse with a message.
 
+> **Planned (adr/0023 proposed):** documents (Markdown, HTML, PDF, code/text) open in the floating document preview or a tab,
+> depending on the PO's answer to adr/0023 §Open Questions 1; `t` promotes the preview to a tab and, on the desktop, `w` /
+> `Ctrl+Enter` / `:window` open a separate window. Markdown and HTML have two view modes, Formatted (§3 renderers) and Source
+> (the code renderer), switched with `v` / `:view` and defaulting to `preview.doc_view`.
+
 ## 2. Image Modal (FR-3.1 – 3.4)
 
 ### 2.1 Layout

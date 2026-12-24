@@ -70,6 +70,7 @@ in `crates/clifexp/src/shell.rs`.
 - Floating overlays dim the Explorer viewport while keeping sidebar, header, tab bar, status bar, and CLI bar visible:
   - **Image preview modal** (`2_image_preview.png`): centered image with `<`/`>` arrows, floating zoom/fit/rotate/fullscreen pill toolbar, and bottom thumbnail filmstrip dock.
   - **Document preview overlay** (`4_document_preview.png`): centered rich document card with right-hand `CONTENTS` TOC sidebar, search highlights, `t open in tab` promotion, and `Esc close preview`.
+  - **Planned (adr/0023 proposed, T051/T069/T074):** the same viewer is also hosted by the preview pane (a capped formatted peek with a `Formatted | Source` switch and Open preview / Open in tab / Open in new window buttons) and, on the desktop, by separate document windows. Markdown and HTML switch between Formatted and Source with `v` or `:view`. New keys: `t`/`w`/`v` in the floating preview, `v`/`w` in document tabs, `Ctrl+Enter` (desktop Explorer) opens a window.
   - **Confirm dialog** (and in v1.5 command palette & archive peek).
 
 ### Companion TUI (`clifexp-tui`, `ratatui`/`crossterm`)
