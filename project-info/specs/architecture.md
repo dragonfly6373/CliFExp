@@ -90,7 +90,10 @@ pub enum AppEvent {
     GitStatus { root: PathBuf, statuses: GitStatusMap, branch: Option<String> },
     CommandDone { req: ReqId, line: String, outcome: CommandOutcome },
     ConfirmRequest { req: ReqId, request: PromptRequest, reply: ReplyTx },   // T033 prompt round-trip
-    DocRendered { tab_id: TabId, req: ReqId, result: Result<StyledDoc, String> },   // T051
+    DocRendered { host: DocHost, req: ReqId, result: Result<RenderedDoc, String> },   // T051, host since T074
+    DocWindowFocused(DocWindowId), DocWindowClosed(DocWindowId),                       // T074 desktop window intents
+    DocWindowKey { id, key }, DocWindowResized { id, cols, rows }, DocWindowScroll { id, lines },
+    DocWindowFind { id, query }, DocWindowAction { id, action }, DocWindowReveal(DocWindowId),
     ImageDecoded { req: ReqId, result: Result<Arc<DecodedImage>, String> },   // T046
     ImageViewport { width: u32, height: u32 },                                 // T046: frontend image pixel box
 }
@@ -100,8 +103,8 @@ pub enum Effect {
     LoadGit { path: PathBuf },
     RunCommand(CommandRequest),                // T033: { req, line, cwd, home, show_hidden, config }
     CancelCommands,
-    RenderDoc { tab_id: TabId, req: ReqId, path: VPath, width: usize, mode: ViewMode },   // T051
-    OpenDocWindow { path: VPath, mode: ViewMode },   // T051 intent when windows_supported; windows in T074
+    RenderDoc { host: DocHost, req: ReqId, path: VPath, width: usize, mode: ViewMode,
+                snapshot: Option<Arc<[u8]>> },   // T051; DocHost::{Tab, Window} and snapshot since T074
     DecodeImage { req: ReqId, path: PathBuf, target: (u32, u32) },   // T046
     PrefetchImages { paths: Vec<PathBuf>, target: (u32, u32) },
     Quit,
@@ -234,10 +237,21 @@ their colors only, and drops all colors under `NO_COLOR`.
 
 Each host (TUI document tab, desktop preview pane, desktop document window) owns a `DocView` (`clifexp-core` `state::DocView`): the
 rendered `Arc<StyledDoc>`, `ViewMode` (`Formatted` default, `Source`), first visible display line, latest render width and request id,
-search, TOC visibility, loading and error. `RenderDoc` runs on a worker (`clifexp-core` `doc::RenderDocHandler`, one cancel token per
-tab). A width change waits `DOC_RESIZE_DEBOUNCE` (100 ms, on the tick) and then re-renders; the result is applied only for the latest
+search, TOC visibility, loading and error, plus the source bytes of the last render (`source`). `RenderDoc` runs on a worker
+(`clifexp-core` `doc::RenderDocHandler`, one cancel token per `DocHost`). It reads the file (20 MB cap) unless the effect carries a
+`snapshot`, and returns `RenderedDoc { doc, source }`; `doc::render_bytes` is the format dispatch point for T053–T056. A re-render
+for a new width reuses the snapshot, so a document window shows the file as it was when opened until `r` (reload) drops it. A width change waits `DOC_RESIZE_DEBOUNCE` (100 ms, on the tick) and then re-renders; the result is applied only for the latest
 request id, and the first visible line maps to its source line and back, so the anchor line stays on top. `AppState.windows_supported`
-(set by the desktop) turns document opens into `OpenDocWindow` with the pane's view mode instead of a tab.
+(set by the desktop) turns document opens into a document window with the pane's view mode instead of a tab (T074).
+
+Document windows (T074, desktop only): `AppState.windows: DocWindows` (`state/doc_windows.rs`) holds at most `MAX_DOC_WINDOWS` (8)
+`DocWindow { id, source, canonical, title, view: DocView, rows, find_open, focus_seq }`, deduplicated by canonical path (opening an
+open document bumps `focus_seq`, which the frontend turns into `ViewportCommand::Focus`), plus the focus order and a size hint for
+new windows. `state/doc_hosts.rs` routes renders, resizes and scrolling to a `DocHost`. Window key presses arrive as
+`DocWindowKey` and resolve in `KeyContext::DocumentWindow`; main-window document commands (`:toc`, `:reload`, `:close` from a window,
+later `:page`/`:export txt`) act on the last focused window or report `no document window is open`. The desktop draws each window as
+an immediate viewport (`crates/clifexp/src/ui/doc_window.rs`) and translates its keys inside the viewport callback, because eframe's
+`raw_input_hook` runs for the root viewport only.
 
 ## 8. Filesystem Access via `VirtualFs` (adr/0015)
 

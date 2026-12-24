@@ -142,6 +142,10 @@ impl Action {
             Self::NextPage => "Next Page",
             Self::PrevPage => "Previous Page",
             Self::CloseTab => "Close Tab",
+            Self::OpenFind => "Find in Document",
+            Self::ReloadDoc => "Reload Document",
+            Self::CloseWindow => "Close Window",
+            Self::ClearSearch => "Clear Search",
         }
     }
 
@@ -172,7 +176,11 @@ impl Action {
             | Self::ToggleToc
             | Self::NextPage
             | Self::PrevPage
-            | Self::CloseTab => ShortcutSection::Document,
+            | Self::CloseTab
+            | Self::OpenFind
+            | Self::ReloadDoc
+            | Self::CloseWindow
+            | Self::ClearSearch => ShortcutSection::Document,
             Self::CursorDown
             | Self::CursorUp
             | Self::CursorFirst
@@ -190,11 +198,12 @@ impl Action {
     }
 }
 
-const CONTEXTS: [KeyContext; 4] = [
+const CONTEXTS: [KeyContext; 5] = [
     KeyContext::Global,
     KeyContext::Explorer,
     KeyContext::ImageModal,
     KeyContext::DocumentTab,
+    KeyContext::DocumentWindow,
 ];
 
 struct Extra {
@@ -373,7 +382,7 @@ pub fn shortcut_catalogue() -> Vec<ShortcutRow> {
                     cli: Some(action.cli_command()),
                     action: Some(action),
                     scope,
-                    coming_soon: ctx == KeyContext::DocumentTab,
+                    coming_soon: false,
                 });
             }
         }
@@ -401,7 +410,7 @@ const fn row_action(action: Action) -> Action {
 const fn section_in(ctx: KeyContext, action: Action) -> ShortcutSection {
     match ctx {
         KeyContext::ImageModal => ShortcutSection::ImageViewer,
-        KeyContext::DocumentTab => ShortcutSection::Document,
+        KeyContext::DocumentTab | KeyContext::DocumentWindow => ShortcutSection::Document,
         KeyContext::Global | KeyContext::Explorer => action.section(),
     }
 }
@@ -648,8 +657,17 @@ mod tests {
             .iter()
             .find(|r| r.scope == ShortcutScope::Keymap(KeyContext::DocumentTab))
             .expect("document row");
-        assert!(doc.coming_soon);
+        assert!(!doc.coming_soon);
         assert_eq!(doc.section, ShortcutSection::Document);
+        let window = rows
+            .iter()
+            .find(|r| {
+                r.scope == ShortcutScope::Keymap(KeyContext::DocumentWindow)
+                    && r.action == Some(Action::CloseWindow)
+            })
+            .expect("window row");
+        assert_eq!(window.keys, ["q", "Ctrl+w"]);
+        assert_eq!(window.section, ShortcutSection::Document);
     }
 
     #[test]

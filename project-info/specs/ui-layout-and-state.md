@@ -49,7 +49,7 @@ in `crates/clifexp/src/shell.rs`.
 | Search entry | `Panel::top` under the header, only while `Focus::Cli(Filter)` or a filter is applied | Centred rounded entry, at most 480 px wide, that renders the core filter state: `/`, the header search button and the sidebar search button focus it. Typing filters live, `Enter` keeps the filter and focuses the list with the entry still showing, `Esc` or `×` clears and hides it. The CLI bar never shows the `/` prompt on desktop. |
 | Tab bar | `Panel::top` below the header and search entry | Shown only while 2 or more tabs are open, or always with `ui.tab_bar = "always"`. Pinned Explorer tab + closable document tabs + reusable `Output` tab; right-side shortcut hint (`Ctrl+Tab next tab · :q close tab`). |
 | Sidebar | `Panel::left`, drawn right after the status bar so it spans the full height above it | Header-height strip with a Search button, the `CliFExp` title (also a drag area with client decorations) and the ☰ **app menu**: zoom row (− 100% +), Undo / Redo (disabled, v1.5), Preferences (disabled until T059), Keyboard Shortcuts `Ctrl+?` (opens the Keyboard Shortcuts dialog), Help `?`, About CliFExp (version, license, repository), Quit `q`. Below it the places as rounded pill rows, then a separator and the devices; there are no section titles. `F9` or the header toggle hides / shows it. It hides by itself below 640 logical px (zoom counts); a manual toggle holds until the width crosses 640 again. |
-| Main viewport | `CentralPanel` | Explorer file table (`Name` with file-type icons & Git badges, `Size`/item count, `Type`, `Modified`) or active document/output tab (`DocViewer` + right-hand `CONTENTS` TOC panel). |
+| Main viewport | `CentralPanel` | Explorer file table (`Name` with file-type icons & Git badges, `Size`/item count, `Type`, `Modified`) or the active Help / Output page (`DocViewer`). Documents open in document windows, not here (T074). |
 | Status bar | `Panel::bottom`, drawn first: the bottom row of the window at full width, under the sidebar too | Mode pill badge (`NORMAL` blue, `VIEWER` green, `COMMAND` orange, `PREVIEW` purple), context summary + inline key hints, and right-aligned `Sort · Hidden · Tab i/n · Item k/m`. Mode mapping (T043): CLI focus in either `:` or `/` mode is `COMMAND`. The image modal and document/output tabs are `VIEWER`. `PREVIEW` is reserved for the floating preview overlays (T044/Phase 5). Otherwise the mode is `NORMAL`. Sort direction is shown as `asc`/`desc`, because egui's default fonts have no arrow glyphs. |
 | Integrated CLI bar | `Panel::bottom` above the status bar, right of the sidebar, styled like the VS Code terminal panel | Flat terminal-style panel (`extreme_bg_color` fill, no input box or icon): monospace `: ` prompt line, idle placeholder `: Type a command — …` with `: focus · ? help` right-aligned, accent top border when focused. Idle while the search entry or the location entry has focus. The command text wraps at the panel width and the panel grows upward (at least 40 px, at most 40% of the space right of the sidebar). Inline ghost-text completion is drawn weak after the cursor on the same wrapped line. The floating Autocomplete Popup (`DIRECTORIES` + `HISTORY` sections, ref: `3_command_autocomplete.png`) is anchored to the panel's top edge, left-aligned with the prompt text, and never covers the sidebar (T041). |
 
@@ -58,7 +58,7 @@ in `crates/clifexp/src/shell.rs`.
   flow into two columns per page (one below 720 px) and are never split; a section taller than the page scrolls. Rows show keycap
   chips (`+` between keys pressed together, `/` between alternatives, which wrap onto extra lines, `Alt + 1 … 9` for digit
   ranges, Material glyphs for arrows and Enter), the description with a weak `coming soon` tag for features not built yet
-  (document tab), and the CLI equivalent in weak monospace. Numbered round page buttons at the bottom. Keys: `Esc` clears an
+  (none at the moment; the desktop leaves out the TUI-only `Document tab` rows), and the CLI equivalent in weak monospace. Numbered round page buttons at the bottom. Keys: `Esc` clears an
   active search, otherwise closes; `←`/`→` and `PgUp`/`PgDn` change page; `↑`/`↓`/`Tab`/`Shift+Tab` move a focus ring; any
   printable character opens the search, which filters all rows (description, key or CLI command) into one list with section
   headings and an empty state. Clicking outside the card closes it. While it is open, no app key fires; core focus does not
@@ -70,6 +70,14 @@ in `crates/clifexp/src/shell.rs`.
 - Floating overlays dim the Explorer viewport while keeping sidebar, header, tab bar, status bar, and CLI bar visible:
   - **Image preview modal** (`2_image_preview.png`): centered image with `<`/`>` arrows, floating zoom/fit/rotate/fullscreen pill toolbar, and bottom thumbnail filmstrip dock.
   - **Documents (adr/0023, PO decisions 2026-12-24; built by T051/T069/T074; design pages 4–7 `4_document_in_preview_pane.png`, `5_source_view_and_file_menu.png`, `6_document_window.png`, `7_document_window_source_view_and_menu.png`):** no floating document overlay and no document tabs on the desktop. Focusing a document previews it in the preview pane (formatted, capped, with a `Formatted | Source` switch and **Open in new window**). A double-click, right-click → Open (new Explorer entry context menu), `Enter`, `:open <file>` and `:tab <file>` open the document in its own window, with a header bar (Formatted | Source, title, find, `⋮` menu), a find bar, the `CONTENTS` panel and a hints footer (keys in adr/0023 §Decision 4). Markdown and HTML switch view mode with `v` or `:view`. The TUI keeps document tabs (PO, 2026-12-24).
+  - **Document windows as built (T074, `crates/clifexp/src/ui/doc_window.rs`):** one immediate viewport per document, 960×720
+    logical px by default (minimum 360×240), titled `<file> — clifexp`. Opening a document that already has a window focuses it;
+    at most 8 windows (the 9th gives `too many document windows`). Regions: a header (title, parent folder, find button, `⋮`
+    menu with Reload `r`, Export as Text… (disabled until T056), Copy Path, Show in Explorer, Close `q`), the find bar under it
+    (`/`; `Enter`/`Shift+Enter` next/previous, `Esc` closes), the `CONTENTS` panel on the right (`t`, only when the window is at
+    least 720 px wide), the body (monospace rows with 16 px margins and a thin scrollbar; the wheel scrolls) and a footer with key
+    hints and `Line l / total · pct%`. A window keeps the bytes it rendered, so a resize re-wraps the same text and only `r`
+    re-reads the file. Closing the main window closes every document window without an extra prompt.
   - **Confirm dialog** (and in v1.5 command palette & archive peek).
 
 ### Companion TUI (`clifexp-tui`, `ratatui`/`crossterm`)
@@ -96,11 +104,16 @@ ExplorerNormal ──':'──▶ CliCommand ──Enter──▶ dispatch(scrip
      │  │
      │  └── Esc / :close / n,p cycle ── ImageModal (overlay, viewport focus)
      │
-     └── Enter on doc ──▶ DocumentTab(k) ── Alt+1 / :tab 1 / :tabclose ──▶ ExplorerNormal
+     └── Enter on doc ──▶ DocumentTab(k) ── Alt+1 / :tab 1 / :tabclose ──▶ ExplorerNormal      (TUI)
+     └── Enter on doc ──▶ DocumentWindow(id), a separate OS window; core focus stays put      (desktop, T074)
 ```
 
+- Desktop document windows (T074) have their own key context, `DocumentWindow`. Keys typed in a window reach `update()` as
+  `AppEvent::DocWindowKey` and never change the main window's focus or mode. The last focused window is remembered for
+  main-window commands such as `:toc`.
+
 - `Focus::Cli(_)` captures all printable keys. `Esc` returns to the previous viewport mode without executing.
-- `:` and `/` are available from **every** viewport mode, including the image modal and document tabs (wireframe §3).
+- `:` and `/` are available from **every** viewport mode, including the image modal and document tabs (wireframe §3). Desktop document windows are the exception: there `/` opens the window's find bar and `:` does nothing.
 - Only one overlay at a time in v1.0. Opening an image while a doc tab is active switches to tab 1 first.
   The modal belongs to the Explorer (gallery = images in the Explorer cwd).
 - `ConfirmState` is a modal yes/no prompt (`y`/`n`/`Esc`) used for quit, permanent delete and overwrite.
@@ -137,10 +150,13 @@ drop columns in this order: perms, mtime, size.
   - `Type`: derived from the extension through `classify_by_extension`, for example `Folder`, `PNG image`, `Markdown`, `Rust source`, `TOML document`, `Plain text` or `<EXT> file`. Labels are cached per extension.
   - `Modified`: in the local timezone, `Today, HH:MM`, `Yesterday, HH:MM`, the weekday name for 2–6 days ago, `Last week` for 7–13 days, otherwise `18 Dec 2026` (future dates too). Hovering a row shows the full timestamp, or the link target or error.
 - **Header:** weak labels without dividers; a hovered label gets a rounded fill. Clicking a column sorts by it (Name→`name`, Size→`size`, Type→`ext`, Modified→`mtime`). Clicking the sorted column again flips the direction. Only the sorted column shows a Material up/down arrow.
-- **Mouse:** a click selects the row (debounced preview). A double-click opens it. The wheel scrolls without moving the cursor. Mouse back/forward buttons (X1/X2) step through directory history.
+- **Mouse:** a click selects the row (debounced preview). A double-click opens it. A right-click selects the row and opens the
+  entry menu (list and grid, T074): **Open** (`Enter`) and **Properties** (`Alt+Return`, the pinned pane). `Esc` or a click
+  outside closes it; keys go to the menu while it is open. The wheel scrolls without moving the cursor. Mouse back/forward buttons (X1/X2) step through directory history.
 - **Grid view:** a virtualized tile grid with the same click, double-click and Git badge behaviour, rounded tile selection with the same tokens and focus ring, and icons sized by density. The cursor is still a flat index.
 - **Preview pane:** a resizable right panel inside the central area, 38% of its width by default and between 220 px and 70% of it. It shows when `preview.enabled` is set and the central panel is at least `preview.min_width` columns (8 px each; 100 columns = 800 px). The view menu's "Preview Pane" switches it for the session.
   - Header: icon, name, type and size (SI). `Alt+Return` / Properties pins the current folder here until the selection changes.
+    For a document (not pinned) an **Open in new window** button at the right opens its document window (T074).
   - Directory: item count and child list.
   - Text: the first lines in monospace with line numbers (no syntax highlighting yet), or `Empty file`.
   - Image and other files: a large type icon and a metadata grid (format, dimensions, size, modified, permissions, link target).
@@ -163,9 +179,9 @@ drop columns in this order: perms, mtime, size.
 - Each document tab keeps its own `DocView` (rendered document, view mode, scroll, search, TOC visibility); the desktop preview pane
   and each document window have their own too, and a window opened from the pane starts in the pane's view mode. Switching tabs never
   reloads. A terminal resize re-renders open documents after 100 ms and keeps the first visible source line on top (T051).
-- On the desktop (`windows_supported`), `Enter`, `:open <file>`, `:tab <file>` and `:tabnew <file>` on a document emit an open-window
-  intent instead of a tab; until T074 builds the windows, the status bar shows `<path>: document windows are not available yet`. The
-  Help and Output pages stay desktop tabs and render through the `DocViewer`.
+- On the desktop (`windows_supported`), `Enter`, `:open <file>`, `:tab <file>` and `:tabnew <file>` on a document open or focus its
+  document window (§1, T074) instead of a tab, so the desktop never shows document tabs. The Help and Output pages stay desktop
+  tabs and render through the `DocViewer`.
 - **4.4 (v2.0) `:vsplit [n]` (alias `:split`):** shows the active tab and tab n (default: the previous one) side by side. `Ctrl+W` toggles which pane is focused. `:only` leaves split view.
 
 ## 5. Status Line Segments
@@ -239,6 +255,21 @@ drop columns in this order: perms, mtime, size.
 | `t` | Toggle TOC (same as `:toc`, Markdown/HTML) |
 | `]` / `[` | Next / previous page (PDF) |
 | `q` | Close tab |
+
+### Document window (desktop, T074)
+| Key | Action |
+|---|---|
+| `j/k`, `↓/↑` | Scroll a line |
+| `Ctrl+D/U`, `PgDn/PgUp`, `Space` | Half page / page |
+| `gg` / `Home`, `G` / `End` | Top / bottom |
+| `/` | Open the find bar (`:` and `/` do not reach the main CLI from a window) |
+| `n` / `N` | Next / previous match (matching arrives with T052) |
+| `t` | Toggle the `CONTENTS` panel |
+| `]` / `[` | Next / previous page (PDF, T056) |
+| `v` | Formatted / Source (T069) |
+| `r` | Reload from disk |
+| `q`, `Ctrl+W`, OS close button | Close the window |
+| `Esc` | Clear the search |
 
 ## 7. Visual Defaults
 

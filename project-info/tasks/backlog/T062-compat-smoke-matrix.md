@@ -31,6 +31,10 @@ and document the known limitations. Windows Command Prompt (conhost) is a **requ
 - [ ] Manual checks carried from Phase 2.6 (2026-12-24, checked only on Linux X11 with xdotool):
   - T066: with `ui.client_decorations = true`, dragging the header moves the window and the window edges resize, on GNOME Wayland,
     KDE, Windows and macOS; the OS light/dark switch flips the palette live.
+- [ ] Manual checks carried from Phase 5 (2026-12-24, checked only on Linux X11 with xdotool):
+  - T074: document windows on GNOME Wayland, KDE, Windows and macOS: a window opens beside the main window, keys and the find bar
+    work inside it, reopening a document focuses its window, `q` / `Ctrl+W` / the OS close button close it, closing the main window
+    closes all, and idle CPU stays 0 with two windows open.
 
 ## Implementation Steps
 - [ ] Prepare the checklist script and fixtures bundle

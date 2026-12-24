@@ -1,0 +1,444 @@
+use std::collections::HashMap;
+
+use clifexp_core::event::AppEvent;
+use clifexp_core::state::{Action, AppState, DocWindow, DocWindowId};
+use clifexp_render::doc::StyledDoc;
+use egui::{
+    Align, Button, CentralPanel, Color32, Context, CornerRadius, Frame, Key, Label, Layout, Margin, Panel,
+    Popup, Rect, RichText, Sense, TextEdit, TextStyle, Ui, ViewportBuilder, ViewportCommand, ViewportId,
+    pos2, vec2,
+};
+use egui_material_icons::icons::{
+    ICON_CLOSE, ICON_KEYBOARD_ARROW_DOWN, ICON_KEYBOARD_ARROW_UP, ICON_MORE_VERT, ICON_SEARCH,
+};
+
+use super::doc_viewer;
+use super::header::{flat_icon, icon};
+use crate::input::KeyTranslator;
+use crate::theme::{self, ICON_SIZE};
+
+pub const WINDOW_SIZE: [f32; 2] = [960.0, 720.0];
+pub const WINDOW_MIN_SIZE: [f32; 2] = [360.0, 240.0];
+pub const TOC_MIN_WIDTH: f32 = 720.0;
+pub const TOC_WIDTH: f32 = 240.0;
+pub const BODY_MARGIN: f32 = 16.0;
+const MENU_WIDTH: f32 = 220.0;
+const MEASURE: &str = "MMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMM";
+const MEASURE_LEN: f32 = 40.0;
+pub const FOOTER_HINTS: &str = "j / k scroll · / find · n / N match · t contents · r reload · q close";
+
+#[derive(Debug, Default)]
+pub struct WindowUi {
+    keys: KeyTranslator,
+    find: String,
+    focus_seq: u64,
+    focused: bool,
+    reported: Option<(usize, usize)>,
+    find_was_open: bool,
+    wheel: f32,
+}
+
+#[derive(Debug, Default)]
+pub struct DocWindowsUi {
+    windows: HashMap<DocWindowId, WindowUi>,
+}
+
+#[must_use]
+pub fn viewport_id(id: DocWindowId) -> ViewportId {
+    ViewportId::from_hash_of(("doc-window", id.raw()))
+}
+
+#[must_use]
+pub fn window_title(window: &DocWindow) -> String {
+    format!("{} — clifexp", window.title)
+}
+
+pub fn show_all(ctx: &Context, state: &AppState, ui_state: &mut DocWindowsUi, intents: &mut Vec<AppEvent>) {
+    ui_state.windows.retain(|id, _| state.windows.get(*id).is_some());
+    for window in &state.windows.list {
+        let window_ui = ui_state.windows.entry(window.id).or_insert_with(|| WindowUi {
+            focus_seq: window.focus_seq,
+            ..WindowUi::default()
+        });
+        let id = viewport_id(window.id);
+        if window_ui.focus_seq != window.focus_seq {
+            window_ui.focus_seq = window.focus_seq;
+            ctx.send_viewport_cmd_to(id, ViewportCommand::Focus);
+        }
+        let builder = ViewportBuilder::default()
+            .with_title(window_title(window))
+            .with_inner_size(WINDOW_SIZE)
+            .with_min_inner_size(WINDOW_MIN_SIZE);
+        ctx.show_viewport_immediate(id, builder, |ui, _| {
+            window_contents(ui, window, window_ui, intents);
+        });
+    }
+}
+
+fn window_contents(ui: &mut Ui, window: &DocWindow, window_ui: &mut WindowUi, intents: &mut Vec<AppEvent>) {
+    let id = window.id;
+    let ctx = ui.ctx().clone();
+    let (events, close, focused) = ctx.input(|i| {
+        (
+            i.events.clone(),
+            i.viewport().close_requested(),
+            i.viewport().focused.unwrap_or(false),
+        )
+    });
+    if close {
+        intents.push(AppEvent::DocWindowClosed(id));
+        return;
+    }
+    if focused && !window_ui.focused {
+        intents.push(AppEvent::DocWindowFocused(id));
+    }
+    window_ui.focused = focused;
+    let typing = ctx.memory(|m| m.focused().is_some()) || Popup::is_any_open(&ctx);
+    if !typing {
+        let mut keys = Vec::new();
+        for event in &events {
+            let _ = window_ui.keys.translate(event, &mut keys);
+        }
+        window_ui.keys.shell.clear();
+        intents.extend(keys.into_iter().filter_map(|event| match event {
+            AppEvent::Key(key) => Some(AppEvent::DocWindowKey { id, key }),
+            _ => None,
+        }));
+    }
+    if !window.find_open {
+        window_ui.find.clear();
+    }
+    let palette = theme::palette(ui.visuals());
+    let _ = Panel::top(("doc-window-header", id.raw()))
+        .frame(
+            Frame::new()
+                .fill(palette.header)
+                .inner_margin(Margin::symmetric(12, 6)),
+        )
+        .show(ui, |ui| header(ui, window, intents));
+    if window.find_open {
+        let _ = Panel::top(("doc-window-find", id.raw()))
+            .frame(
+                Frame::new()
+                    .fill(palette.header)
+                    .inner_margin(Margin::symmetric(12, 6)),
+            )
+            .show(ui, |ui| find_bar(ui, window, window_ui, intents));
+    }
+    window_ui.find_was_open = window.find_open;
+    let _ = Panel::bottom(("doc-window-footer", id.raw()))
+        .frame(
+            Frame::new()
+                .fill(palette.header)
+                .inner_margin(Margin::symmetric(12, 6)),
+        )
+        .show(ui, |ui| footer(ui, window));
+    let toc = window.view.toc_visible
+        && ui.available_width() >= TOC_MIN_WIDTH
+        && window
+            .view
+            .doc
+            .as_ref()
+            .is_some_and(|doc| !doc.outline.is_empty());
+    if toc && let Some(doc) = &window.view.doc {
+        let _ = Panel::right(("doc-window-toc", id.raw()))
+            .exact_size(TOC_WIDTH)
+            .frame(Frame::new().fill(palette.window).inner_margin(Margin::same(12)))
+            .show(ui, |ui| contents(ui, window, doc, intents));
+    }
+    let _ = CentralPanel::default()
+        .frame(Frame::new().fill(palette.view))
+        .show(ui, |ui| body(ui, window, window_ui, intents));
+}
+
+fn header(ui: &mut Ui, window: &DocWindow, intents: &mut Vec<AppEvent>) {
+    let id = window.id;
+    ui.horizontal(|ui| {
+        let right = 2.0 * 36.0;
+        ui.allocate_ui_with_layout(
+            vec2(ui.available_width() - right, 38.0),
+            Layout::top_down(Align::Center),
+            |ui| {
+                let _ = ui.add(Label::new(RichText::new(&window.title).strong()).truncate());
+                if let Some(parent) = window.source.path.parent() {
+                    let _ =
+                        ui.add(Label::new(RichText::new(parent.to_string_lossy()).weak().small()).truncate());
+                }
+            },
+        );
+        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+            let menu = ui
+                .add(Button::new(icon(ICON_MORE_VERT).size(ICON_SIZE)).frame_when_inactive(false))
+                .on_hover_text("Document menu");
+            let _ = Popup::menu(&menu).show(|ui| document_menu(ui, window, intents));
+            if flat_icon(ui, ICON_SEARCH, true, "Find (/)").clicked() {
+                intents.push(AppEvent::DocWindowAction {
+                    id,
+                    action: Action::OpenFind,
+                });
+            }
+        });
+    });
+}
+
+fn document_menu(ui: &mut Ui, window: &DocWindow, intents: &mut Vec<AppEvent>) {
+    ui.set_width(MENU_WIDTH);
+    let id = window.id;
+    let item = |ui: &mut Ui, label: &str, hint: &str, enabled: bool| {
+        ui.add_enabled(
+            enabled,
+            Button::new(label)
+                .shortcut_text(RichText::new(hint).weak())
+                .frame_when_inactive(false)
+                .min_size(vec2(MENU_WIDTH, 28.0)),
+        )
+    };
+    if item(ui, "Reload", "r", true).clicked() {
+        intents.push(AppEvent::DocWindowAction {
+            id,
+            action: Action::ReloadDoc,
+        });
+        ui.close();
+    }
+    let _ = item(ui, "Export as Text…", "", false).on_disabled_hover_text("Available for PDF documents");
+    if item(ui, "Copy Path", "", true).clicked() {
+        ui.ctx()
+            .copy_text(window.source.path.to_string_lossy().into_owned());
+        ui.close();
+    }
+    if item(ui, "Show in Explorer", "", true).clicked() {
+        intents.push(AppEvent::DocWindowReveal(id));
+        ui.close();
+    }
+    ui.separator();
+    if item(ui, "Close", "q", true).clicked() {
+        intents.push(AppEvent::DocWindowAction {
+            id,
+            action: Action::CloseWindow,
+        });
+        ui.close();
+    }
+}
+
+fn find_bar(ui: &mut Ui, window: &DocWindow, window_ui: &mut WindowUi, intents: &mut Vec<AppEvent>) {
+    let id = window.id;
+    let action = |action| AppEvent::DocWindowAction { id, action };
+    ui.horizontal(|ui| {
+        let _ = ui.label(icon(ICON_SEARCH).size(ICON_SIZE).weak());
+        let edit = ui.add(
+            TextEdit::singleline(&mut window_ui.find)
+                .hint_text("Find in document")
+                .desired_width((ui.available_width() - 120.0).max(120.0)),
+        );
+        if !window_ui.find_was_open {
+            edit.request_focus();
+        }
+        if edit.changed() {
+            intents.push(AppEvent::DocWindowFind {
+                id,
+                query: window_ui.find.clone(),
+            });
+        }
+        let (escape, enter, shift) = ui.input(|i| {
+            (
+                i.key_pressed(Key::Escape),
+                i.key_pressed(Key::Enter),
+                i.modifiers.shift,
+            )
+        });
+        if edit.lost_focus() && escape {
+            intents.push(action(Action::ClearSearch));
+        } else if edit.lost_focus() && enter {
+            intents.push(action(if shift {
+                Action::SearchPrev
+            } else {
+                Action::SearchNext
+            }));
+            edit.request_focus();
+        }
+        if flat_icon(ui, ICON_KEYBOARD_ARROW_UP, true, "Previous match (N)").clicked() {
+            intents.push(action(Action::SearchPrev));
+        }
+        if flat_icon(ui, ICON_KEYBOARD_ARROW_DOWN, true, "Next match (n)").clicked() {
+            intents.push(action(Action::SearchNext));
+        }
+        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+            if flat_icon(ui, ICON_CLOSE, true, "Close find (Esc)").clicked() {
+                intents.push(action(Action::ClearSearch));
+            }
+        });
+    });
+}
+
+fn footer(ui: &mut Ui, window: &DocWindow) {
+    ui.horizontal(|ui| {
+        let _ = ui.label(RichText::new(FOOTER_HINTS).weak().small());
+        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+            let _ = ui.label(
+                RichText::new(position_label(window.view.position(window.rows)))
+                    .weak()
+                    .small(),
+            );
+        });
+    });
+}
+
+#[must_use]
+pub fn position_label((line, total, pct): (usize, usize, usize)) -> String {
+    if total == 0 {
+        "Line 0 / 0".to_owned()
+    } else {
+        format!("Line {line} / {total} · {pct}%")
+    }
+}
+
+fn contents(ui: &mut Ui, window: &DocWindow, doc: &StyledDoc, intents: &mut Vec<AppEvent>) {
+    let _ = ui.label(RichText::new("CONTENTS").weak().small());
+    ui.add_space(6.0);
+    let current = doc
+        .outline
+        .iter()
+        .rposition(|item| item.line <= window.view.scroll)
+        .unwrap_or(0);
+    egui::ScrollArea::vertical()
+        .auto_shrink([false, false])
+        .show(ui, |ui| {
+            for (index, item) in doc.outline.iter().enumerate() {
+                ui.horizontal(|ui| {
+                    ui.add_space(f32::from(item.level.saturating_sub(1)) * 14.0);
+                    let text = RichText::new(&item.title);
+                    let text = if index == current { text.strong() } else { text };
+                    if ui
+                        .add(
+                            Button::new(text)
+                                .frame_when_inactive(false)
+                                .selected(index == current),
+                        )
+                        .clicked()
+                    {
+                        intents.push(AppEvent::DocWindowScroll {
+                            id: window.id,
+                            lines: scroll_delta(window.view.scroll, item.line),
+                        });
+                    }
+                });
+            }
+        });
+}
+
+#[must_use]
+pub fn scroll_delta(from: usize, to: usize) -> isize {
+    let to = isize::try_from(to).unwrap_or(isize::MAX);
+    let from = isize::try_from(from).unwrap_or(isize::MAX);
+    to - from
+}
+
+#[must_use]
+#[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+pub fn body_cells(width: f32, height: f32, char_width: f32, row_height: f32) -> (usize, usize) {
+    let cols = ((width - 2.0 * BODY_MARGIN) / char_width.max(1.0))
+        .floor()
+        .max(1.0) as usize;
+    let rows = ((height - 2.0 * BODY_MARGIN) / row_height.max(1.0))
+        .floor()
+        .max(1.0) as usize;
+    (cols, rows)
+}
+
+fn body(ui: &mut Ui, window: &DocWindow, window_ui: &mut WindowUi, intents: &mut Vec<AppEvent>) {
+    let id = window.id;
+    let rect = ui.max_rect();
+    let font = TextStyle::Monospace.resolve(ui.style());
+    let row_height = ui.text_style_height(&TextStyle::Monospace);
+    let char_width = ui
+        .painter()
+        .layout_no_wrap(MEASURE.to_owned(), font.clone(), Color32::WHITE)
+        .size()
+        .x
+        / MEASURE_LEN;
+    let (cols, rows) = body_cells(rect.width(), rect.height(), char_width, row_height);
+    if window_ui.reported != Some((cols, rows)) {
+        window_ui.reported = Some((cols, rows));
+        intents.push(AppEvent::DocWindowResized { id, cols, rows });
+    }
+    let response = ui.allocate_rect(rect, Sense::hover());
+    if response.hovered() {
+        let delta = ui.input(|i| i.smooth_scroll_delta.y);
+        window_ui.wheel -= delta / row_height;
+        let whole = window_ui.wheel.trunc();
+        if whole != 0.0 {
+            window_ui.wheel -= whole;
+            #[allow(clippy::cast_possible_truncation)]
+            intents.push(AppEvent::DocWindowScroll {
+                id,
+                lines: whole as isize,
+            });
+        }
+    }
+    let origin = rect.min + vec2(BODY_MARGIN, BODY_MARGIN);
+    let painter = ui.painter_at(rect);
+    let Some(doc) = &window.view.doc else {
+        let (text, color) = match &window.view.error {
+            Some(error) => (error.as_str(), ui.visuals().error_fg_color),
+            None => ("Rendering…", ui.visuals().weak_text_color()),
+        };
+        let _ = painter.text(
+            origin,
+            egui::Align2::LEFT_TOP,
+            text,
+            egui::FontId::proportional(14.0),
+            color,
+        );
+        return;
+    };
+    let visuals = ui.visuals().clone();
+    for (offset, line) in doc.lines.iter().skip(window.view.scroll).take(rows).enumerate() {
+        #[allow(clippy::cast_precision_loss)]
+        let y = origin.y + offset as f32 * row_height;
+        let galley = painter.layout_job(doc_viewer::layout_line(line, &font, &visuals));
+        painter.galley(pos2(origin.x, y), galley, visuals.text_color());
+    }
+    scrollbar(ui, rect, window, doc.len(), rows);
+}
+
+#[allow(clippy::cast_precision_loss)]
+fn scrollbar(ui: &Ui, rect: Rect, window: &DocWindow, total: usize, rows: usize) {
+    if total <= rows {
+        return;
+    }
+    let track = Rect::from_min_max(
+        pos2(rect.right() - 6.0, rect.top() + 4.0),
+        pos2(rect.right() - 2.0, rect.bottom() - 4.0),
+    );
+    let height = (track.height() * rows as f32 / total as f32).max(24.0);
+    let top = track.top() + (track.height() - height) * window.view.scroll as f32 / (total - rows) as f32;
+    let thumb = Rect::from_min_size(pos2(track.left(), top), vec2(track.width(), height));
+    ui.painter().rect_filled(
+        thumb,
+        CornerRadius::same(2),
+        ui.visuals().widgets.inactive.bg_fill.gamma_multiply(1.5),
+    );
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn body_cells_subtract_margins_and_never_reach_zero() {
+        assert_eq!(body_cells(832.0, 432.0, 8.0, 16.0), (100, 25));
+        assert_eq!(body_cells(10.0, 10.0, 8.0, 16.0), (1, 1));
+    }
+
+    #[test]
+    fn position_label_matches_the_design() {
+        assert_eq!(position_label((1, 30, 100)), "Line 1 / 30 · 100%");
+        assert_eq!(position_label((0, 0, 100)), "Line 0 / 0");
+    }
+
+    #[test]
+    fn scroll_delta_is_signed() {
+        assert_eq!(scroll_delta(10, 4), -6);
+        assert_eq!(scroll_delta(4, 10), 6);
+    }
+}

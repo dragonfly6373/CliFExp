@@ -290,9 +290,10 @@ fn list(ui: &mut Ui, ctx: &mut DrawCtx<'_>) {
                 }
                 if response.double_clicked() {
                     intents.push(AppEvent::OpenRow(row));
-                } else if response.clicked() {
+                } else if response.clicked() || response.secondary_clicked() {
                     intents.push(AppEvent::SelectRow(row));
                 }
+                entry_menu(&response, row, &entry.path, intents);
                 row_hover(response, entry, offset);
             }
         },
@@ -507,9 +508,10 @@ fn grid(ui: &mut Ui, ctx: &mut DrawCtx<'_>) {
                     tile(ui, rect, entry, badge, kinds, look, &metrics);
                     if response.double_clicked() {
                         intents.push(AppEvent::OpenRow(idx));
-                    } else if response.clicked() {
+                    } else if response.clicked() || response.secondary_clicked() {
                         intents.push(AppEvent::SelectRow(idx));
                     }
+                    entry_menu(&response, idx, &entry.path, intents);
                     let _ = response.on_hover_text(&entry.name);
                 }
             }
@@ -560,6 +562,36 @@ fn tile(
     let galley = ui.fonts_mut(|fonts| fonts.layout_job(job));
     let pos = pos2(rect.center().x, rect.top() + icon + 20.0);
     painter.galley(pos, galley, style.text);
+}
+
+pub const ENTRY_MENU_WIDTH: f32 = 220.0;
+pub const ENTRY_MENU: [(&str, &str); 2] = [("Open", "Enter"), ("Properties", "Alt+Enter")];
+
+fn entry_menu(response: &Response, row: usize, path: &std::path::Path, intents: &mut Vec<AppEvent>) {
+    let _ = response.context_menu(|ui| {
+        ui.set_width(ENTRY_MENU_WIDTH);
+        for (index, (label, hint)) in ENTRY_MENU.into_iter().enumerate() {
+            if index > 0 {
+                ui.separator();
+            }
+            let clicked = ui
+                .add(
+                    egui::Button::new(label)
+                        .shortcut_text(egui::RichText::new(hint).weak())
+                        .frame_when_inactive(false)
+                        .min_size(vec2(ENTRY_MENU_WIDTH, 28.0)),
+                )
+                .clicked();
+            if clicked {
+                intents.push(if index == 0 {
+                    AppEvent::OpenRow(row)
+                } else {
+                    AppEvent::ShowProperties(path.to_path_buf())
+                });
+                ui.close();
+            }
+        }
+    });
 }
 
 #[cfg(test)]

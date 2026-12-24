@@ -1,17 +1,32 @@
+use clifexp_core::event::AppEvent;
 use clifexp_core::preview::PreviewContent;
-use clifexp_core::state::{AppState, MessageLevel};
+use clifexp_core::state::{Action, AppState, MessageLevel};
 use clifexp_platform::meta::EntryKind;
+use clifexp_render::classify::classify_by_extension;
 use egui::{Align, Grid, Layout, RichText, ScrollArea, Spinner, Ui};
+use egui_material_icons::icons::ICON_OPEN_IN_NEW;
 
 use super::UiState;
-use super::header::icon;
+use super::header::{flat_icon, icon};
 use crate::explorer::{self, FileIcon};
 use crate::theme;
 use crate::view;
 
 const LARGE_ICON: f32 = 64.0;
 
-pub fn show(ui: &mut Ui, state: &AppState, ui_state: &mut UiState) {
+#[must_use]
+pub fn is_document(path: &std::path::Path) -> bool {
+    classify_by_extension(path).is_some_and(|target| target.is_doc_tab())
+}
+
+fn title(ui: &mut Ui, name: &str, kind: &str, detail: &str) {
+    ui.vertical(|ui| {
+        ui.add(egui::Label::new(RichText::new(name).strong().size(15.0)).truncate());
+        ui.label(RichText::new(format!("{kind} · {detail}")).weak());
+    });
+}
+
+pub fn show(ui: &mut Ui, state: &AppState, ui_state: &mut UiState, intents: &mut Vec<AppEvent>) {
     let explorer = &state.explorer;
     let preview = &explorer.preview;
     let (target, kind, detail) = if let Some(pin) = &preview.pinned {
@@ -40,10 +55,19 @@ pub fn show(ui: &mut Ui, state: &AppState, ui_state: &mut UiState) {
                 .size(28.0)
                 .color(theme::file_color(kind.icon, weak)),
         );
-        ui.vertical(|ui| {
-            ui.add(egui::Label::new(RichText::new(name).strong().size(15.0)).truncate());
-            ui.label(RichText::new(format!("{} · {detail}", kind.label)).weak());
-        });
+        let document = preview.pinned.is_none() && is_document(target);
+        if document {
+            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                if flat_icon(ui, ICON_OPEN_IN_NEW, true, "Open in new window (Enter)").clicked() {
+                    intents.push(AppEvent::Action(Action::OpenSelected));
+                }
+                ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
+                    title(ui, &name, &kind.label, &detail);
+                });
+            });
+        } else {
+            title(ui, &name, &kind.label, &detail);
+        }
     });
     if preview.pinned.is_some() {
         ui.label(RichText::new(target.to_string_lossy()).weak().small());

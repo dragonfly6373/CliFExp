@@ -3,6 +3,7 @@ mod cli;
 mod completion;
 mod dialogs;
 mod doc_viewer;
+pub mod doc_window;
 mod explorer;
 mod header;
 mod image_modal;
@@ -16,7 +17,9 @@ mod tabbar;
 use std::path::PathBuf;
 
 use clifexp_core::event::AppEvent;
-use clifexp_core::state::{Action, AppState, ConfirmAction, Overlay, ShortcutRow, shortcut_catalogue};
+use clifexp_core::state::{
+    Action, AppState, ConfirmAction, KeyContext, Overlay, ShortcutRow, ShortcutScope, shortcut_catalogue,
+};
 use egui::{Align2, Frame, Id, Margin, Modal, Panel, PointerButton, Ui};
 use time::UtcOffset;
 
@@ -67,6 +70,7 @@ pub struct UiState {
     pub about_open: bool,
     pub shortcuts: Option<shortcuts::ShortcutsDialog>,
     pub shortcut_rows: Vec<ShortcutRow>,
+    pub doc_windows: doc_window::DocWindowsUi,
 }
 
 impl Default for UiState {
@@ -84,9 +88,18 @@ impl Default for UiState {
             new_folder: None,
             about_open: false,
             shortcuts: None,
-            shortcut_rows: shortcut_catalogue(),
+            shortcut_rows: desktop_shortcuts(),
+            doc_windows: doc_window::DocWindowsUi::default(),
         }
     }
+}
+
+#[must_use]
+pub fn desktop_shortcuts() -> Vec<ShortcutRow> {
+    shortcut_catalogue()
+        .into_iter()
+        .filter(|row| row.scope != ShortcutScope::Keymap(KeyContext::DocumentTab))
+        .collect()
 }
 
 impl UiState {

@@ -1,0 +1,319 @@
+use std::path::{Path, PathBuf};
+
+use clifexp_platform::vfs::VPath;
+
+use crate::doc::RenderedDoc;
+use crate::event::Effect;
+use crate::input::{KeyCode, KeyInput, KeyModifiers};
+use crate::state::doc_view::DocView;
+use crate::state::doc_windows::{DocHost, DocWindowId, NO_DOC_WINDOW};
+use crate::state::keymap::{
+    Action, KeyContext, PENDING_KEY_TIMEOUT, PendingKey, is_chord_prefix, lookup_chord, lookup_key,
+};
+use crate::state::req::ReqId;
+use crate::state::types::{AppState, TabId, TabKind};
+
+pub(super) fn page_step(rows: usize, half: bool) -> isize {
+    let step = if half { rows / 2 } else { rows };
+    isize::try_from(step.max(1)).unwrap_or(isize::MAX)
+}
+
+fn host_rows(state: &AppState, host: DocHost) -> usize {
+    match host {
+        DocHost::Tab(_) => state.doc_rows(),
+        DocHost::Window(id) => state.windows.get(id).map_or(1, |w| w.rows.max(1)),
+    }
+}
+
+fn host_parts(state: &mut AppState, host: DocHost) -> Option<(&mut DocView, Option<VPath>)> {
+    match host {
+        DocHost::Tab(id) => match &mut state.tabs.get_mut(id)?.kind {
+            TabKind::Document(doc) => Some((&mut doc.view, doc.source.clone())),
+            _ => None,
+        },
+        DocHost::Window(id) => state
+            .windows
+            .get_mut(id)
+            .map(|w| (&mut w.view, Some(w.source.clone()))),
+    }
+}
+
+pub(super) fn render_host(state: &mut AppState, host: DocHost, width: usize, reload: bool) -> Vec<Effect> {
+    let Some((view, Some(path))) = host_parts(state, host) else {
+        return Vec::new();
+    };
+    if reload {
+        view.source = None;
+    }
+    let req = view.begin_render(width);
+    vec![Effect::RenderDoc {
+        host,
+        req,
+        path,
+        width,
+        mode: view.mode,
+        snapshot: view.source.clone(),
+    }]
+}
+
+pub(super) fn open_doc_tab(state: &mut AppState, source: VPath, canonical: &Path) -> (TabId, Vec<Effect>) {
+    let (tab_id, created) = state.tabs.open_doc_canonical(source, canonical);
+    state.dirty = true;
+    let effects = if created {
+        let width = state.doc_width();
+        render_host(state, DocHost::Tab(tab_id), width, false)
+    } else {
+        Vec::new()
+    };
+    (tab_id, effects)
+}
+
+pub(super) fn open_doc_window(state: &mut AppState, source: VPath, canonical: PathBuf) -> Vec<Effect> {
+    let mode = state.explorer.preview.doc.mode;
+    state.dirty = true;
+    match state.windows.open(source, canonical, mode) {
+        Err(message) => {
+            state.status.set_error(message);
+            Vec::new()
+        }
+        Ok((id, true)) => {
+            let width = state.windows.size_hint.0;
+            render_host(state, DocHost::Window(id), width, false)
+        }
+        Ok((_, false)) => Vec::new(),
+    }
+}
+
+pub(super) fn doc_rendered(
+    state: &mut AppState,
+    host: DocHost,
+    req: ReqId,
+    result: Result<RenderedDoc, String>,
+) -> Vec<Effect> {
+    let rows = host_rows(state, host);
+    let (result, source) = match result {
+        Ok(rendered) => (Ok(rendered.doc), Some(rendered.source)),
+        Err(message) => (Err(message), None),
+    };
+    let error = result.as_ref().err().cloned();
+    let Some((view, _)) = host_parts(state, host) else {
+        return Vec::new();
+    };
+    if view.finish_render(req, result) {
+        if let Some(source) = source {
+            view.source = Some(source);
+        }
+        let _ = view.scroll_to(view.scroll, rows);
+        if let Some(message) = error {
+            state.status.set_error(message);
+        }
+        state.dirty = true;
+    }
+    Vec::new()
+}
+
+pub(super) fn request_tab_resizes(state: &mut AppState) {
+    let now = state.clock.now();
+    let width = state.doc_width();
+    for tab in &mut state.tabs.tabs {
+        if let TabKind::Document(doc) = &mut tab.kind
+            && doc.source.is_some()
+        {
+            let _ = doc.view.request_resize(width, now);
+        }
+    }
+}
+
+pub(super) fn render_due_resizes(state: &mut AppState) -> Vec<Effect> {
+    let now = state.clock.now();
+    let mut due: Vec<(DocHost, usize)> = state
+        .tabs
+        .tabs
+        .iter()
+        .filter_map(|tab| match &tab.kind {
+            TabKind::Document(doc) => doc
+                .view
+                .due_resize(now)
+                .map(|width| (DocHost::Tab(tab.id), width)),
+            _ => None,
+        })
+        .collect();
+    due.extend(
+        state
+            .windows
+            .list
+            .iter()
+            .filter_map(|w| w.view.due_resize(now).map(|width| (DocHost::Window(w.id), width))),
+    );
+    due.into_iter()
+        .flat_map(|(host, width)| render_host(state, host, width, false))
+        .collect()
+}
+
+pub(super) fn window_focused(state: &mut AppState, id: DocWindowId) {
+    let _ = state.windows.touch(id);
+}
+
+pub(super) fn window_closed(state: &mut AppState, id: DocWindowId) {
+    if state.windows.close(id) {
+        state.dirty = true;
+    }
+}
+
+pub(super) fn window_resized(state: &mut AppState, id: DocWindowId, cols: usize, rows: usize) {
+    let now = state.clock.now();
+    let Some(window) = state.windows.get_mut(id) else {
+        return;
+    };
+    let rows = rows.max(1);
+    let cols = cols.max(1);
+    if window.rows != rows || window.view.width != cols {
+        window.rows = rows;
+        let _ = window.view.request_resize(cols, now);
+        let _ = window.view.scroll_to(window.view.scroll, rows);
+        state.windows.size_hint = (cols, rows);
+        state.dirty = true;
+    }
+}
+
+pub(super) fn window_scroll(state: &mut AppState, id: DocWindowId, lines: isize) {
+    if let Some(window) = state.windows.get_mut(id)
+        && window.view.scroll_by(lines, window.rows)
+    {
+        state.dirty = true;
+    }
+}
+
+pub(super) fn window_find(state: &mut AppState, id: DocWindowId, query: String) {
+    if let Some(window) = state.windows.get_mut(id)
+        && window.view.search != query
+    {
+        window.view.search = query;
+        state.dirty = true;
+    }
+}
+
+pub(super) fn window_reveal(state: &mut AppState, id: DocWindowId) -> Vec<Effect> {
+    let Some(window) = state.windows.get(id) else {
+        return Vec::new();
+    };
+    let Some(parent) = window.source.path.parent() else {
+        return Vec::new();
+    };
+    let target = VPath {
+        backend: window.source.backend.clone(),
+        path: parent.to_path_buf(),
+    };
+    let name = window
+        .source
+        .path
+        .file_name()
+        .map(|name| name.to_string_lossy().into_owned());
+    let _ = state.tabs.select(0);
+    state.dirty = true;
+    vec![state.explorer.request_load(target, name)]
+}
+
+fn no_ctrl_alt(modifiers: KeyModifiers) -> bool {
+    !modifiers.intersects(KeyModifiers::CONTROL | KeyModifiers::ALT)
+}
+
+pub(super) fn window_key(state: &mut AppState, id: DocWindowId, key: KeyInput) -> Vec<Effect> {
+    let ctx = KeyContext::DocumentWindow;
+    if let Some(pending) = state.pending_key.take() {
+        if let KeyCode::Char(ch) = key.code
+            && no_ctrl_alt(key.modifiers)
+            && let Some(action) = lookup_chord(ctx, pending.prefix, ch)
+        {
+            return window_action(state, id, action);
+        }
+        return Vec::new();
+    }
+    if let KeyCode::Char(ch) = key.code
+        && no_ctrl_alt(key.modifiers)
+        && is_chord_prefix(ctx, ch)
+    {
+        state.pending_key = Some(PendingKey {
+            prefix: ch,
+            expires_at: state.clock.now() + PENDING_KEY_TIMEOUT,
+        });
+        return Vec::new();
+    }
+    lookup_key(ctx, key).map_or_else(Vec::new, |action| window_action(state, id, action))
+}
+
+pub(super) fn window_action(state: &mut AppState, id: DocWindowId, action: Action) -> Vec<Effect> {
+    match action {
+        Action::ReloadDoc => {
+            let Some(width) = state.windows.get(id).map(|w| w.view.width) else {
+                return Vec::new();
+            };
+            return render_host(state, DocHost::Window(id), width, true);
+        }
+        Action::CloseWindow => {
+            window_closed(state, id);
+            return Vec::new();
+        }
+        _ => {}
+    }
+    let Some(window) = state.windows.get_mut(id) else {
+        return Vec::new();
+    };
+    let rows = window.rows;
+    let view = &mut window.view;
+    let changed = match action {
+        Action::ScrollDown => view.scroll_by(1, rows),
+        Action::ScrollUp => view.scroll_by(-1, rows),
+        Action::HalfPageDown => view.scroll_by(page_step(rows, true), rows),
+        Action::HalfPageUp => view.scroll_by(-page_step(rows, true), rows),
+        Action::PageDown => view.scroll_by(page_step(rows, false), rows),
+        Action::PageUp => view.scroll_by(-page_step(rows, false), rows),
+        Action::ScrollTop => view.scroll_to(0, rows),
+        Action::ScrollBottom => view.scroll_to(usize::MAX, rows),
+        Action::ToggleToc => {
+            view.toc_visible = !view.toc_visible;
+            true
+        }
+        Action::OpenFind => {
+            window.find_open = true;
+            true
+        }
+        Action::ClearSearch => {
+            let changed = window.find_open || !view.search.is_empty();
+            window.find_open = false;
+            view.search.clear();
+            changed
+        }
+        _ => false,
+    };
+    if changed {
+        state.dirty = true;
+    }
+    Vec::new()
+}
+
+pub(super) fn focused_window_action(state: &mut AppState, action: Action) -> Vec<Effect> {
+    match state.windows.last_focused() {
+        Some(id) => window_action(state, id, action),
+        None => {
+            state.status.set_error(NO_DOC_WINDOW);
+            state.dirty = true;
+            Vec::new()
+        }
+    }
+}
+
+pub(super) fn scroll_active_doc(
+    state: &mut AppState,
+    apply: impl FnOnce(&mut DocView, usize) -> bool,
+) -> bool {
+    let rows = state.doc_rows();
+    let TabKind::Document(doc) = &mut state.tabs.active_tab_mut().kind else {
+        return false;
+    };
+    let changed = apply(&mut doc.view, rows);
+    if changed {
+        state.dirty = true;
+    }
+    changed
+}

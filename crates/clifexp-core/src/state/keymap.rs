@@ -25,6 +25,8 @@ pub enum KeyContext {
     ImageModal,
     /// Bindings active in a document tab.
     DocumentTab,
+    /// Bindings active in a desktop document window.
+    DocumentWindow,
 }
 
 /// High-level UI action dispatched from keymaps or CLI commands.
@@ -114,6 +116,14 @@ pub enum Action {
     PrevPage,
     /// Close the active document tab.
     CloseTab,
+    /// Open the find bar of a document window.
+    OpenFind,
+    /// Read the document file again.
+    ReloadDoc,
+    /// Close the document window.
+    CloseWindow,
+    /// Clear the active document search.
+    ClearSearch,
 }
 
 impl Action {
@@ -161,6 +171,10 @@ impl Action {
         Self::NextPage,
         Self::PrevPage,
         Self::CloseTab,
+        Self::OpenFind,
+        Self::ReloadDoc,
+        Self::CloseWindow,
+        Self::ClearSearch,
     ];
 
     /// CLI command equivalent for this action (FR-1.4).
@@ -198,6 +212,10 @@ impl Action {
             Self::NextPage => ":page +1",
             Self::PrevPage => ":page -1",
             Self::CloseTab => ":tabclose",
+            Self::OpenFind => "/",
+            Self::ReloadDoc => ":reload",
+            Self::CloseWindow => ":close",
+            Self::ClearSearch => "/",
         }
     }
 }
@@ -620,6 +638,120 @@ pub const DOCUMENT_TAB_BINDINGS: &[KeyBinding] = &[
     },
 ];
 
+/// Desktop document window single-key bindings.
+pub const DOCUMENT_WINDOW_BINDINGS: &[KeyBinding] = &[
+    KeyBinding {
+        code: KeyCode::Char('j'),
+        modifiers: NONE,
+        action: Action::ScrollDown,
+    },
+    KeyBinding {
+        code: KeyCode::Down,
+        modifiers: NONE,
+        action: Action::ScrollDown,
+    },
+    KeyBinding {
+        code: KeyCode::Char('k'),
+        modifiers: NONE,
+        action: Action::ScrollUp,
+    },
+    KeyBinding {
+        code: KeyCode::Up,
+        modifiers: NONE,
+        action: Action::ScrollUp,
+    },
+    KeyBinding {
+        code: KeyCode::Char('d'),
+        modifiers: CTRL,
+        action: Action::HalfPageDown,
+    },
+    KeyBinding {
+        code: KeyCode::Char('u'),
+        modifiers: CTRL,
+        action: Action::HalfPageUp,
+    },
+    KeyBinding {
+        code: KeyCode::PageDown,
+        modifiers: NONE,
+        action: Action::PageDown,
+    },
+    KeyBinding {
+        code: KeyCode::Char(' '),
+        modifiers: NONE,
+        action: Action::PageDown,
+    },
+    KeyBinding {
+        code: KeyCode::PageUp,
+        modifiers: NONE,
+        action: Action::PageUp,
+    },
+    KeyBinding {
+        code: KeyCode::Home,
+        modifiers: NONE,
+        action: Action::ScrollTop,
+    },
+    KeyBinding {
+        code: KeyCode::End,
+        modifiers: NONE,
+        action: Action::ScrollBottom,
+    },
+    KeyBinding {
+        code: KeyCode::Char('G'),
+        modifiers: NONE,
+        action: Action::ScrollBottom,
+    },
+    KeyBinding {
+        code: KeyCode::Char('/'),
+        modifiers: NONE,
+        action: Action::OpenFind,
+    },
+    KeyBinding {
+        code: KeyCode::Char('n'),
+        modifiers: NONE,
+        action: Action::SearchNext,
+    },
+    KeyBinding {
+        code: KeyCode::Char('N'),
+        modifiers: NONE,
+        action: Action::SearchPrev,
+    },
+    KeyBinding {
+        code: KeyCode::Char('t'),
+        modifiers: NONE,
+        action: Action::ToggleToc,
+    },
+    KeyBinding {
+        code: KeyCode::Char(']'),
+        modifiers: NONE,
+        action: Action::NextPage,
+    },
+    KeyBinding {
+        code: KeyCode::Char('['),
+        modifiers: NONE,
+        action: Action::PrevPage,
+    },
+    KeyBinding {
+        code: KeyCode::Char('r'),
+        modifiers: NONE,
+        action: Action::ReloadDoc,
+    },
+    KeyBinding {
+        code: KeyCode::Char('q'),
+        modifiers: NONE,
+        action: Action::CloseWindow,
+    },
+    KeyBinding {
+        code: KeyCode::Char('w'),
+        modifiers: CTRL,
+        action: Action::CloseWindow,
+    },
+    KeyBinding {
+        code: KeyCode::Esc,
+        modifiers: NONE,
+        action: Action::ClearSearch,
+    },
+];
+
 /// Global two-key chord bindings.
 pub const GLOBAL_CHORDS: &[ChordBinding] = &[
     ChordBinding {
@@ -656,6 +788,7 @@ pub const fn bindings_for(ctx: KeyContext) -> &'static [KeyBinding] {
         KeyContext::Explorer => EXPLORER_BINDINGS,
         KeyContext::ImageModal => IMAGE_MODAL_BINDINGS,
         KeyContext::DocumentTab => DOCUMENT_TAB_BINDINGS,
+        KeyContext::DocumentWindow => DOCUMENT_WINDOW_BINDINGS,
     }
 }
 
@@ -666,7 +799,7 @@ pub const fn chords_for(ctx: KeyContext) -> &'static [ChordBinding] {
         KeyContext::Global => GLOBAL_CHORDS,
         KeyContext::Explorer => EXPLORER_CHORDS,
         KeyContext::ImageModal => &[],
-        KeyContext::DocumentTab => DOCUMENT_TAB_CHORDS,
+        KeyContext::DocumentTab | KeyContext::DocumentWindow => DOCUMENT_TAB_CHORDS,
     }
 }
 

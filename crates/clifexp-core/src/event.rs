@@ -17,16 +17,16 @@ use clifexp_platform::listing::{self, ListOptions};
 use clifexp_platform::meta::{Entry, EntryKind};
 use clifexp_platform::vfs::{VPath, VfsCaps, VfsRegistry};
 use clifexp_render::classify::{self, OpenTarget};
-use clifexp_render::doc::StyledDoc;
 use crossbeam_channel::{Receiver, RecvTimeoutError, Sender};
 
 use clifexp_engine::exec::{CommandOutcome, PromptRequest};
 
 use crate::command::{CommandRequest, ReplyTx};
+use crate::doc::RenderedDoc;
 use crate::image::DecodedImage;
 use crate::input::KeyInput;
 use crate::preview::PreviewContent;
-use crate::state::{Action, ReqId, TabId, ViewMode};
+use crate::state::{Action, DocHost, DocWindowId, ReqId, TabId, ViewMode};
 
 pub const TICK_INTERVAL: Duration = Duration::from_millis(250);
 pub const SHORT_TICK_INTERVAL: Duration = Duration::from_millis(20);
@@ -128,10 +128,34 @@ pub enum AppEvent {
         canonical: Option<PathBuf>,
     },
     DocRendered {
-        tab_id: TabId,
+        host: DocHost,
         req: ReqId,
-        result: Result<StyledDoc, String>,
+        result: Result<RenderedDoc, String>,
     },
+    DocWindowFocused(DocWindowId),
+    DocWindowClosed(DocWindowId),
+    DocWindowKey {
+        id: DocWindowId,
+        key: KeyInput,
+    },
+    DocWindowResized {
+        id: DocWindowId,
+        cols: usize,
+        rows: usize,
+    },
+    DocWindowScroll {
+        id: DocWindowId,
+        lines: isize,
+    },
+    DocWindowFind {
+        id: DocWindowId,
+        query: String,
+    },
+    DocWindowAction {
+        id: DocWindowId,
+        action: Action,
+    },
+    DocWindowReveal(DocWindowId),
     #[allow(dead_code)]
     CloseTab {
         id: TabId,
@@ -252,15 +276,12 @@ pub enum Effect {
         size: (u32, u32),
     },
     RenderDoc {
-        tab_id: TabId,
+        host: DocHost,
         req: ReqId,
         path: VPath,
         width: usize,
         mode: ViewMode,
-    },
-    OpenDocWindow {
-        path: VPath,
-        mode: ViewMode,
+        snapshot: Option<Arc<[u8]>>,
     },
     RunCommand(CommandRequest),
     CancelCommands,

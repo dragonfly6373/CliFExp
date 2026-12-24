@@ -35,7 +35,7 @@ Name: **`clifexp`** (primary desktop binary, crate prefix, repo slug) and **`cli
 | FR-1.1 | Explorer list with permissions, size, mtime, Git badges (`M`,`U`,`S`) | v1.0 | ui-layout-and-state.md §3, filesystem-platform.md §4, git-integration.md |
 | FR-1.2 | Top tab bar: Explorer = tab 1, documents = tab 2..N; `Ctrl+Tab`, `Alt+<n>`, `:tab <n|file>`, `:tabnew <file>`, `:tabclose` | v1.0 | ui-layout-and-state.md §4 |
 | FR-1.2a | Single pinned Explorer tab; no multiple Explorer workspaces | v1.0 | ui-layout-and-state.md §4 |
-| FR-1.2b | `:tabnew`/`:tab <file>` validation: bare → usage error; image → floating modal; unsupported type → error. Desktop: a document opens in a window (adr/0023) | v1.0 | ui-layout-and-state.md §4, command-language.md §5 |
+| FR-1.2b | `:tabnew`/`:tab <file>` validation: bare → usage error; image → floating modal; unsupported type → error. Desktop: a document opens in a window (adr/0023, built in T074) | v1.0 | ui-layout-and-state.md §4, command-language.md §5 |
 | FR-1.3 | Persistent bottom CLI, focus via `:` (command) and `/` (filter/search) | v1.0 | ui-layout-and-state.md §2, command-language.md |
 | FR-1.4 | Keyboard-first + full mouse support in Desktop GUI: every action reachable by keyboard/CLI as well as mouse | v1.0 | ui-layout-and-state.md §6 (keymap), adr/0020 |
 | FR-2.1 | Linux command syntax → AST → native Rust FS ops: `cd pwd ls find grep du dd cp mv rm mkdir touch tar zip unzip`, UI commands, history and Tab completion | v1.0 | command-language.md |
@@ -48,7 +48,7 @@ Name: **`clifexp`** (primary desktop binary, crate prefix, repo slug) and **`cli
 | FR-3.3 | Gallery `n`/`→`/`:next`, `p`/`←`/`:prev`, `Esc`/`:close` | v1.0 | previews-and-renderers.md §2.3 |
 | FR-3.4 | Image info footer (resolution, color type, size, EXIF), zoom/pan (v1.5); `:diffimg` (v2.0) | v1.5 / v2.0 | previews-and-renderers.md §2.4 |
 | FR-3.5 | Archive peek modal (`zip`, `tar.gz`, `7z`) + `:extract` | v1.5 | previews-and-renderers.md §4 |
-| FR-4.1 | Documents open in new tabs, Explorer state untouched. **Desktop (adr/0023, PO 2026-12-24):** documents open in their own window instead, and are previewed in the preview pane on focus; the TUI keeps tabs | v1.0 | ui-layout-and-state.md §4, adr/0023 |
+| FR-4.1 | Documents open in new tabs, Explorer state untouched. **Desktop (adr/0023, PO 2026-12-24):** documents open in their own window instead (T074: one per document, at most 8), and are previewed in the preview pane on focus; the TUI keeps tabs | v1.0 | ui-layout-and-state.md §4, adr/0023 |
 | FR-4.2 | Renderers: Markdown (+`:toc`), HTML, PDF (page indicators, `:page`, `:export txt`), code/text; reader controls | v1.0 | previews-and-renderers.md §3 |
 | FR-4.3 | CSV/TSV/JSON/Parquet table viewer with `:sort <col>` and `/query` row filtering | v1.5 | previews-and-renderers.md §5 |
 | FR-4.4 | `:vsplit` (alias `:split`) two tabs side-by-side | v2.0 | ui-layout-and-state.md §4.4 |

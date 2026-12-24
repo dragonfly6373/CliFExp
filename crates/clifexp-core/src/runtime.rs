@@ -14,7 +14,7 @@ use crate::event::{
 };
 use crate::image::DecodeImageHandler;
 use crate::preview::LoadPreviewHandler;
-use crate::state::TabId;
+use crate::state::DocHost;
 
 /// Worker pool with the default effect handlers and the per-kind cancellation shared by every frontend.
 pub struct EffectRuntime {
@@ -29,7 +29,7 @@ pub struct EffectRuntime {
     prefetch_cancel: Option<CancelToken>,
     thumbnail_cancel: Option<CancelToken>,
     command_cancels: Vec<CancelToken>,
-    render_cancels: HashMap<TabId, CancelToken>,
+    render_cancels: HashMap<DocHost, CancelToken>,
 }
 
 impl EffectRuntime {
@@ -84,10 +84,10 @@ impl EffectRuntime {
     /// Submits `effect`, cancelling the previous request of the same kind for previews, git status and open.
     pub fn dispatch(&mut self, effect: Effect) {
         match effect {
-            Effect::OpenDocWindow { .. } | Effect::Quit => {}
-            Effect::RenderDoc { tab_id, .. } => {
+            Effect::Quit => {}
+            Effect::RenderDoc { host, .. } => {
                 let token = self.pool.submit(effect);
-                if let Some(prev) = self.render_cancels.insert(tab_id, token) {
+                if let Some(prev) = self.render_cancels.insert(host, token) {
                     prev.cancel();
                 }
                 self.render_cancels.retain(|_, token| token.in_use());
@@ -227,10 +227,6 @@ mod tests {
         let (tx, rx) = crossbeam_channel::unbounded();
         let mut runtime = EffectRuntime::new(&Arc::new(VfsRegistry::with_local()), &tx).expect("runtime");
         runtime.dispatch(Effect::Quit);
-        runtime.dispatch(Effect::OpenDocWindow {
-            path: VPath::local("x.md"),
-            mode: crate::state::ViewMode::Formatted,
-        });
         let req = ReqSlot::new().next();
         runtime.dispatch(Effect::LoadDir {
             req,
@@ -259,10 +255,10 @@ mod tests {
         registry.register(Arc::new(mem));
         let (tx, rx) = crossbeam_channel::unbounded();
         let mut runtime = EffectRuntime::new(&Arc::new(registry), &tx).expect("runtime");
-        let tab_id = crate::state::TabSet::new().active_id();
+        let host = DocHost::Tab(crate::state::TabSet::new().active_id());
         let req = ReqSlot::new().next();
         runtime.dispatch(Effect::RenderDoc {
-            tab_id,
+            host,
             req,
             path: VPath {
                 backend,
@@ -270,21 +266,21 @@ mod tests {
             },
             width: 4,
             mode: crate::state::ViewMode::Formatted,
+            snapshot: None,
         });
         let event = rx.recv_timeout(Duration::from_secs(5)).expect("render event");
         let AppEvent::DocRendered {
-            tab_id: id,
+            host: h,
             req: r,
             result,
         } = event
         else {
             panic!("expected DocRendered, got {event:?}");
         };
-        assert_eq!((id, r), (tab_id, req));
-        assert_eq!(
-            result.map(|doc| doc.plain_text()),
-            Ok("# Ti\ntle\nbody".to_owned())
-        );
+        assert_eq!((h, r), (host, req));
+        let rendered = result.expect("rendered");
+        assert_eq!(rendered.doc.plain_text(), "# Ti\ntle\nbody");
+        assert_eq!(&*rendered.source, b"# Title\nbody");
         runtime.shutdown();
     }
 

@@ -50,6 +50,8 @@ pub struct DocView {
     pub error: Option<String>,
     /// Request tracker for dropping stale renders.
     pub req: ReqSlot,
+    /// File bytes of the first render; later renders reuse them until a reload.
+    pub source: Option<Arc<[u8]>>,
 }
 
 impl DocView {
@@ -67,6 +69,7 @@ impl DocView {
             loading: false,
             error: None,
             req: ReqSlot::new(),
+            source: None,
         }
     }
 

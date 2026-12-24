@@ -18,6 +18,7 @@ use clifexp_engine::syntax::quote;
 
 use crate::state::command_flow;
 use crate::state::completion;
+use crate::state::doc_hosts::{self, page_step, scroll_active_doc};
 use crate::state::doc_view::DocView;
 use crate::state::history::NavMove;
 use crate::state::keymap::{
@@ -41,7 +42,7 @@ fn update_event(state: &mut AppState, event: AppEvent) -> Vec<Effect> {
         AppEvent::Key(key) => handle_key(state, key),
         AppEvent::Resize(width, height) => {
             state.viewport_size = (width, height);
-            request_doc_resizes(state);
+            doc_hosts::request_tab_resizes(state);
             let rows = ExplorerState::visible_rows(state.viewport_size);
             state.explorer.ensure_cursor_visible(rows);
             schedule_preview(state, false);
@@ -250,26 +251,32 @@ fn update_event(state: &mut AppState, event: AppEvent) -> Vec<Effect> {
             let canonical_path = canonical.unwrap_or_else(|| {
                 normalize_user_path(&path.to_string_lossy(), &state.explorer.cwd.path, home)
             });
-            open_doc_tab(state, VPath::local(path), &canonical_path).1
+            doc_hosts::open_doc_tab(state, VPath::local(path), &canonical_path).1
         }
-        AppEvent::DocRendered { tab_id, req, result } => {
-            let rows = state.doc_rows();
-            let error = result.as_ref().err().cloned();
-            let Some(tab) = state.tabs.get_mut(tab_id) else {
-                return Vec::new();
-            };
-            let TabKind::Document(doc) = &mut tab.kind else {
-                return Vec::new();
-            };
-            if doc.view.finish_render(req, result) {
-                let _ = doc.view.scroll_to(doc.view.scroll, rows);
-                if let Some(message) = error {
-                    state.status.set_error(message);
-                }
-                state.dirty = true;
-            }
+        AppEvent::DocRendered { host, req, result } => doc_hosts::doc_rendered(state, host, req, result),
+        AppEvent::DocWindowFocused(id) => {
+            doc_hosts::window_focused(state, id);
             Vec::new()
         }
+        AppEvent::DocWindowClosed(id) => {
+            doc_hosts::window_closed(state, id);
+            Vec::new()
+        }
+        AppEvent::DocWindowKey { id, key } => doc_hosts::window_key(state, id, key),
+        AppEvent::DocWindowResized { id, cols, rows } => {
+            doc_hosts::window_resized(state, id, cols, rows);
+            Vec::new()
+        }
+        AppEvent::DocWindowScroll { id, lines } => {
+            doc_hosts::window_scroll(state, id, lines);
+            Vec::new()
+        }
+        AppEvent::DocWindowFind { id, query } => {
+            doc_hosts::window_find(state, id, query);
+            Vec::new()
+        }
+        AppEvent::DocWindowAction { id, action } => doc_hosts::window_action(state, id, action),
+        AppEvent::DocWindowReveal(id) => doc_hosts::window_reveal(state, id),
         AppEvent::CloseTab { id } => {
             if state.tabs.close_by_id(id) {
                 schedule_preview(state, false);
@@ -353,7 +360,7 @@ fn update_event(state: &mut AppState, event: AppEvent) -> Vec<Effect> {
 }
 
 fn handle_tick(state: &mut AppState) -> Vec<Effect> {
-    let mut effects = render_due_resizes(state);
+    let mut effects = doc_hosts::render_due_resizes(state);
     if state.status.active_jobs > 0 {
         state.status.spinner_tick = state.status.spinner_tick.wrapping_add(1);
         state.dirty = true;
@@ -388,81 +395,6 @@ fn handle_tick(state: &mut AppState) -> Vec<Effect> {
         }
     }
     effects
-}
-
-fn open_doc_tab(state: &mut AppState, source: VPath, canonical: &Path) -> (TabId, Vec<Effect>) {
-    let (tab_id, created) = state.tabs.open_doc_canonical(source, canonical);
-    state.dirty = true;
-    let effects = if created {
-        render_doc_tab(state, tab_id)
-    } else {
-        Vec::new()
-    };
-    (tab_id, effects)
-}
-
-fn render_doc_tab(state: &mut AppState, tab_id: TabId) -> Vec<Effect> {
-    let width = state.doc_width();
-    let Some(tab) = state.tabs.get_mut(tab_id) else {
-        return Vec::new();
-    };
-    let TabKind::Document(doc) = &mut tab.kind else {
-        return Vec::new();
-    };
-    let Some(path) = doc.source.clone() else {
-        return Vec::new();
-    };
-    let req = doc.view.begin_render(width);
-    vec![Effect::RenderDoc {
-        tab_id,
-        req,
-        path,
-        width,
-        mode: doc.view.mode,
-    }]
-}
-
-fn request_doc_resizes(state: &mut AppState) {
-    let now = state.clock.now();
-    let width = state.doc_width();
-    for tab in &mut state.tabs.tabs {
-        if let TabKind::Document(doc) = &mut tab.kind
-            && doc.source.is_some()
-        {
-            let _ = doc.view.request_resize(width, now);
-        }
-    }
-}
-
-fn render_due_resizes(state: &mut AppState) -> Vec<Effect> {
-    let now = state.clock.now();
-    let due: Vec<TabId> = state
-        .tabs
-        .tabs
-        .iter()
-        .filter(|tab| matches!(&tab.kind, TabKind::Document(doc) if doc.view.due_resize(now).is_some()))
-        .map(|tab| tab.id)
-        .collect();
-    due.into_iter()
-        .flat_map(|tab_id| render_doc_tab(state, tab_id))
-        .collect()
-}
-
-fn scroll_active_doc(state: &mut AppState, apply: impl FnOnce(&mut DocView, usize) -> bool) -> bool {
-    let rows = state.doc_rows();
-    let TabKind::Document(doc) = &mut state.tabs.active_tab_mut().kind else {
-        return false;
-    };
-    let changed = apply(&mut doc.view, rows);
-    if changed {
-        state.dirty = true;
-    }
-    changed
-}
-
-fn page_step(rows: usize, half: bool) -> isize {
-    let step = if half { rows / 2 } else { rows };
-    isize::try_from(step.max(1)).unwrap_or(isize::MAX)
 }
 
 /// Error shown when a New Folder name is empty, `.`/`..`, or contains a path separator.
@@ -1060,6 +992,10 @@ pub(super) fn dispatch_action(state: &mut AppState, action: Action) -> Vec<Effec
             state.dirty = true;
             vec![state.explorer.request_load(path, selected)]
         }
+        Action::ToggleToc if state.windows_supported => doc_hosts::focused_window_action(state, action),
+        Action::OpenFind | Action::ReloadDoc | Action::CloseWindow | Action::ClearSearch => {
+            doc_hosts::focused_window_action(state, action)
+        }
         Action::ToggleToc => {
             if let TabKind::Document(doc) = &mut state.tabs.tabs[state.tabs.active].kind {
                 doc.view.toc_visible = !doc.view.toc_visible;
@@ -1245,13 +1181,9 @@ pub(super) fn dispatch_open_target(
                 state.set_warn(TEXT_TRUNCATED_BANNER);
             }
             if state.windows_supported {
-                state.dirty = true;
-                return vec![Effect::OpenDocWindow {
-                    path: vpath.clone(),
-                    mode: state.explorer.preview.doc.mode,
-                }];
+                return doc_hosts::open_doc_window(state, vpath.clone(), canonical_path);
             }
-            let (tab_id, effects) = open_doc_tab(state, vpath.clone(), &canonical_path);
+            let (tab_id, effects) = doc_hosts::open_doc_tab(state, vpath.clone(), &canonical_path);
             if truncated {
                 state
                     .tabs
@@ -1608,9 +1540,13 @@ mod tests {
     use clifexp_render::text;
 
     use super::*;
+    use crate::doc::RenderedDoc;
     use crate::image::DecodedImage;
     use crate::state::clock::{Clock, FakeClock};
     use crate::state::doc_view::ViewMode;
+    use crate::state::doc_windows::{
+        DEFAULT_DOC_WINDOW_SIZE, DocHost, DocWindowId, MAX_DOC_WINDOWS, NO_DOC_WINDOW, TOO_MANY_DOC_WINDOWS,
+    };
     use crate::state::req::{ReqId, ReqSlot};
     use crate::state::types::ImageModalState;
 
@@ -3024,11 +2960,12 @@ mod tests {
         assert_eq!(
             effects,
             vec![Effect::RenderDoc {
-                tab_id,
+                host: DocHost::Tab(tab_id),
                 req,
                 path: VPath::local(&path),
                 width: state.doc_width(),
                 mode: ViewMode::Formatted,
+                snapshot: None,
             }]
         );
         assert!(matches!(
@@ -3040,9 +2977,9 @@ mod tests {
         let loaded_effects = update(
             &mut state,
             AppEvent::DocRendered {
-                tab_id,
+                host: DocHost::Tab(tab_id),
                 req,
-                result: Ok(text::render(&body, 80)),
+                result: Ok(rendered(text::render(&body, 80))),
             },
         );
         assert!(loaded_effects.is_empty());
@@ -3787,7 +3724,10 @@ mod tests {
     fn render_effect(effects: &[Effect]) -> (TabId, ReqId, usize) {
         let [
             Effect::RenderDoc {
-                tab_id, req, width, ..
+                host: DocHost::Tab(tab_id),
+                req,
+                width,
+                ..
             },
         ] = effects
         else {
@@ -3796,32 +3736,265 @@ mod tests {
         (*tab_id, *req, *width)
     }
 
-    #[test]
-    fn enter_on_a_document_opens_a_window_from_the_pane_view_mode_when_supported() {
+    fn rendered(doc: clifexp_render::doc::StyledDoc) -> RenderedDoc {
+        let source: Arc<[u8]> = Arc::from(doc.plain_text().into_bytes());
+        RenderedDoc { doc, source }
+    }
+
+    fn error_text(state: &AppState) -> Option<&str> {
+        state
+            .status
+            .message
+            .as_ref()
+            .filter(|m| m.level == MessageLevel::Error)
+            .map(|m| m.text.as_str())
+    }
+
+    fn window_effect(effects: &[Effect]) -> (DocWindowId, ReqId, usize) {
+        let [
+            Effect::RenderDoc {
+                host: DocHost::Window(id),
+                req,
+                width,
+                ..
+            },
+        ] = effects
+        else {
+            panic!("expected one window RenderDoc: {effects:?}");
+        };
+        (*id, *req, *width)
+    }
+
+    fn desktop_state() -> AppState {
         let mut state = new_state();
         state.windows_supported = true;
-        state.explorer.entries = vec![dummy_entry("guide.md")];
-        let effects = update(&mut state, key(KeyCode::Enter));
-        assert_eq!(
-            effects,
-            vec![Effect::OpenDocWindow {
-                path: VPath::local("/tmp/guide.md"),
-                mode: ViewMode::Formatted,
-            }]
-        );
+        state.explorer.entries = (0..10).map(|n| dummy_entry(&format!("doc{n}.md"))).collect();
+        state
+    }
+
+    fn open_window_at(state: &mut AppState, cursor: usize) -> Vec<Effect> {
+        state.explorer.cursor = cursor;
+        update(state, key(KeyCode::Enter))
+    }
+
+    #[test]
+    fn enter_on_a_document_opens_a_window_from_the_pane_view_mode_when_supported() {
+        let mut state = desktop_state();
+        state.explorer.preview.doc.mode = ViewMode::Source;
+        let effects = open_window_at(&mut state, 0);
+        let (id, _, width) = window_effect(&effects);
+        assert_eq!(width, DEFAULT_DOC_WINDOW_SIZE.0);
         assert_eq!(state.tabs.len(), 1);
         assert!(state.tabs.is_explorer_active());
+        let window = state.windows.get(id).expect("window");
+        assert_eq!(window.title, "doc0.md");
+        assert_eq!(window.view.mode, ViewMode::Source);
+        assert!(window.view.loading);
+        assert!(matches!(
+            &effects[0],
+            Effect::RenderDoc {
+                mode: ViewMode::Source,
+                snapshot: None,
+                ..
+            }
+        ));
+    }
 
-        state.explorer.preview.doc.mode = ViewMode::Source;
-        let effects = update(&mut state, key(KeyCode::Enter));
+    #[test]
+    fn window_registry_dedups_limits_tracks_focus_and_closes() {
+        let mut state = desktop_state();
+        let (first, _, _) = window_effect(&open_window_at(&mut state, 0));
+        let (second, _, _) = window_effect(&open_window_at(&mut state, 1));
+        assert_eq!(state.windows.last_focused(), Some(second));
+
+        assert!(open_window_at(&mut state, 0).is_empty());
+        assert_eq!(state.windows.list.len(), 2);
+        assert_eq!(state.windows.last_focused(), Some(first));
+        assert_eq!(state.windows.get(first).map(|w| w.focus_seq), Some(1));
+
+        let _ = update(&mut state, AppEvent::DocWindowFocused(second));
+        assert_eq!(state.windows.last_focused(), Some(second));
+
+        for n in 2..MAX_DOC_WINDOWS {
+            let _ = window_effect(&open_window_at(&mut state, n));
+        }
+        assert!(open_window_at(&mut state, MAX_DOC_WINDOWS).is_empty());
+        assert_eq!(state.windows.list.len(), MAX_DOC_WINDOWS);
+        assert_eq!(error_text(&state), Some(TOO_MANY_DOC_WINDOWS));
+
+        let _ = update(&mut state, AppEvent::DocWindowClosed(second));
+        assert!(state.windows.get(second).is_none());
+        let _ = update(
+            &mut state,
+            AppEvent::DocWindowKey {
+                id: first,
+                key: KeyInput::new(KeyCode::Char('w'), KeyModifiers::CONTROL),
+            },
+        );
+        assert!(state.windows.get(first).is_none());
+        let last = state.windows.last_focused().expect("still open");
+        let _ = update(
+            &mut state,
+            AppEvent::DocWindowKey {
+                id: last,
+                key: KeyInput::new(KeyCode::Char('q'), KeyModifiers::NONE),
+            },
+        );
+        assert!(state.windows.get(last).is_none());
+    }
+
+    #[test]
+    fn window_keys_scroll_find_toc_and_reload_from_disk() {
+        let start = Instant::now();
+        let clock = Arc::new(FakeClock::new(start));
+        let mut state = AppState::with_clock(PathBuf::from("/tmp"), clock.clone());
+        state.windows_supported = true;
+        state.explorer.entries = vec![dummy_entry("guide.md")];
+        let (id, req, _) = window_effect(&open_window_at(&mut state, 0));
+        let _ = update(
+            &mut state,
+            AppEvent::DocWindowResized {
+                id,
+                cols: 100,
+                rows: 30,
+            },
+        );
+        let _ = update(
+            &mut state,
+            AppEvent::DocRendered {
+                host: DocHost::Window(id),
+                req,
+                result: Ok(rendered(numbered_doc(100, 100))),
+            },
+        );
+        let press = |state: &mut AppState, code: KeyCode, modifiers: KeyModifiers| {
+            update(
+                state,
+                AppEvent::DocWindowKey {
+                    id,
+                    key: KeyInput::new(code, modifiers),
+                },
+            )
+        };
+        let scroll = |state: &AppState| state.windows.get(id).map(|w| w.view.scroll);
+        let _ = press(&mut state, KeyCode::Char('j'), KeyModifiers::NONE);
+        assert_eq!(scroll(&state), Some(1));
+        let _ = press(&mut state, KeyCode::Char('d'), KeyModifiers::CONTROL);
+        assert_eq!(scroll(&state), Some(16));
+        let _ = press(&mut state, KeyCode::Char('G'), KeyModifiers::NONE);
+        assert_eq!(scroll(&state), Some(70));
+        let _ = press(&mut state, KeyCode::Char('g'), KeyModifiers::NONE);
+        let _ = press(&mut state, KeyCode::Char('g'), KeyModifiers::NONE);
+        assert_eq!(scroll(&state), Some(0));
+        let _ = update(&mut state, AppEvent::DocWindowScroll { id, lines: 5 });
+        assert_eq!(scroll(&state), Some(5));
+
+        let _ = press(&mut state, KeyCode::Char('/'), KeyModifiers::NONE);
+        assert!(state.windows.get(id).is_some_and(|w| w.find_open));
+        let _ = update(
+            &mut state,
+            AppEvent::DocWindowFind {
+                id,
+                query: "line 4".to_owned(),
+            },
+        );
+        assert_eq!(
+            state.windows.get(id).map(|w| w.view.search.as_str()),
+            Some("line 4")
+        );
+        let _ = press(&mut state, KeyCode::Esc, KeyModifiers::NONE);
+        assert!(
+            state
+                .windows
+                .get(id)
+                .is_some_and(|w| !w.find_open && w.view.search.is_empty())
+        );
+
+        let _ = press(&mut state, KeyCode::Char('t'), KeyModifiers::NONE);
+        assert!(state.windows.get(id).is_some_and(|w| w.view.toc_visible));
+
+        let effects = press(&mut state, KeyCode::Char('r'), KeyModifiers::NONE);
+        assert!(
+            matches!(
+                effects.as_slice(),
+                [Effect::RenderDoc {
+                    snapshot: None,
+                    width: 100,
+                    ..
+                }]
+            ),
+            "{effects:?}"
+        );
+        assert!(state.windows.get(id).is_some_and(|w| w.view.source.is_none()));
+    }
+
+    #[test]
+    fn window_resize_re_renders_from_the_snapshot_after_the_debounce() {
+        let start = Instant::now();
+        let clock = Arc::new(FakeClock::new(start));
+        let mut state = AppState::with_clock(PathBuf::from("/tmp"), clock.clone());
+        state.windows_supported = true;
+        state.explorer.entries = vec![dummy_entry("guide.md")];
+        let (id, req, _) = window_effect(&open_window_at(&mut state, 0));
+        let _ = update(
+            &mut state,
+            AppEvent::DocRendered {
+                host: DocHost::Window(id),
+                req,
+                result: Ok(rendered(numbered_doc(10, 100))),
+            },
+        );
+        let _ = update(
+            &mut state,
+            AppEvent::DocWindowResized {
+                id,
+                cols: 60,
+                rows: 20,
+            },
+        );
+        assert_eq!(state.windows.size_hint, (60, 20));
+        assert!(state.needs_short_tick());
+        clock.advance(Duration::from_millis(100));
+        let effects = update(&mut state, AppEvent::Tick);
+        let (_, _, width) = window_effect(&effects);
+        assert_eq!(width, 60);
+        assert!(matches!(
+            &effects[0],
+            Effect::RenderDoc {
+                snapshot: Some(_),
+                ..
+            }
+        ));
+    }
+
+    #[test]
+    fn main_window_document_commands_act_on_the_last_focused_window() {
+        let mut state = desktop_state();
+        let _ = dispatch_action(&mut state, Action::ToggleToc);
+        assert_eq!(error_text(&state), Some(NO_DOC_WINDOW));
+        let (a, _, _) = window_effect(&open_window_at(&mut state, 0));
+        let (b, _, _) = window_effect(&open_window_at(&mut state, 1));
+        let _ = update(&mut state, AppEvent::DocWindowFocused(a));
+        let _ = dispatch_action(&mut state, Action::ToggleToc);
+        assert!(state.windows.get(a).is_some_and(|w| w.view.toc_visible));
+        assert!(state.windows.get(b).is_some_and(|w| !w.view.toc_visible));
+    }
+
+    #[test]
+    fn show_in_explorer_loads_the_parent_and_selects_the_file() {
+        let mut state = desktop_state();
+        state.windows_supported = true;
+        let source = VPath::local("/srv/docs/guide.md");
+        let _ = state
+            .windows
+            .open(source, PathBuf::from("/srv/docs/guide.md"), ViewMode::Formatted);
+        let id = state.windows.last_focused().expect("window");
+        let effects = update(&mut state, AppEvent::DocWindowReveal(id));
         assert!(matches!(
             effects.as_slice(),
-            [Effect::OpenDocWindow {
-                mode: ViewMode::Source,
-                ..
-            }]
+            [Effect::LoadDir { path, .. }] if path.path == Path::new("/srv/docs")
         ));
-        assert_eq!(state.tabs.len(), 1);
+        assert_eq!(state.explorer.pending_select.as_deref(), Some("guide.md"));
     }
 
     #[test]
@@ -3844,9 +4017,9 @@ mod tests {
         let _ = update(
             &mut state,
             AppEvent::DocRendered {
-                tab_id,
+                host: DocHost::Tab(tab_id),
                 req,
-                result: Ok(numbered_doc(5, 100)),
+                result: Ok(rendered(numbered_doc(5, 100))),
             },
         );
         let TabKind::Document(doc) = &state.tabs.active_tab().kind else {
@@ -3871,16 +4044,16 @@ mod tests {
         let stale = update(
             &mut state,
             AppEvent::DocRendered {
-                tab_id,
+                host: DocHost::Tab(tab_id),
                 req: ReqSlot::new().next(),
-                result: Ok(numbered_doc(3, 80)),
+                result: Ok(rendered(numbered_doc(3, 80))),
             },
         );
         assert!(stale.is_empty());
         let _ = update(
             &mut state,
             AppEvent::DocRendered {
-                tab_id,
+                host: DocHost::Tab(tab_id),
                 req,
                 result: Err("a.txt: denied".to_owned()),
             },
@@ -3897,9 +4070,9 @@ mod tests {
         let _ = update(
             &mut state,
             AppEvent::DocRendered {
-                tab_id: TabId::default(),
+                host: DocHost::Tab(TabId::default()),
                 req,
-                result: Ok(numbered_doc(1, 80)),
+                result: Ok(rendered(numbered_doc(1, 80))),
             },
         );
     }
@@ -3926,9 +4099,9 @@ mod tests {
         let _ = update(
             &mut state,
             AppEvent::DocRendered {
-                tab_id,
+                host: DocHost::Tab(tab_id),
                 req,
-                result: Ok(text::render(&long, 100)),
+                result: Ok(rendered(text::render(&long, 100))),
             },
         );
         for _ in 0..3 {
@@ -3956,9 +4129,9 @@ mod tests {
         let _ = update(
             &mut state,
             AppEvent::DocRendered {
-                tab_id,
+                host: DocHost::Tab(tab_id),
                 req,
-                result: Ok(text::render(&long, 30)),
+                result: Ok(rendered(text::render(&long, 30))),
             },
         );
         assert_eq!(anchor_of(&state).as_deref(), Some("anchor"));
@@ -3981,9 +4154,9 @@ mod tests {
         let _ = update(
             &mut state,
             AppEvent::DocRendered {
-                tab_id,
+                host: DocHost::Tab(tab_id),
                 req,
-                result: Ok(numbered_doc(100, 100)),
+                result: Ok(rendered(numbered_doc(100, 100))),
             },
         );
         let scroll = |state: &AppState| match &state.tabs.active_tab().kind {

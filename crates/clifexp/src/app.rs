@@ -20,8 +20,6 @@ use crate::timers;
 use crate::ui::{self, DrawCtx, UiState};
 use crate::view;
 
-pub const WINDOWS_PENDING: &str = "document windows are not available yet";
-
 pub struct CliFExpApp {
     state: AppState,
     rx: Receiver<AppEvent>,
@@ -107,12 +105,8 @@ impl CliFExpApp {
     }
 
     fn dispatch(&mut self, effects: Vec<Effect>) {
-        for effect in effects {
-            if let Effect::OpenDocWindow { path, .. } = &effect {
-                self.state
-                    .set_info(format!("{}: {WINDOWS_PENDING}", path.path.display()));
-                self.state.dirty = true;
-            } else if let Some(runtime) = self.runtime.as_mut() {
+        if let Some(runtime) = self.runtime.as_mut() {
+            for effect in effects {
                 runtime.dispatch(effect);
             }
         }
@@ -195,6 +189,12 @@ impl eframe::App for CliFExpApp {
             ui::shell_shortcut(shortcut, &mut draw, width);
         }
         ui::draw(ui, &mut draw, &mut cells);
+        ui::doc_window::show_all(
+            ui.ctx(),
+            &self.state,
+            &mut self.ui_state.doc_windows,
+            &mut intents,
+        );
         if let Some(size) = cells
             && size != self.state.viewport_size
         {

@@ -25,6 +25,7 @@ use crate::preview::PreviewContent;
 use crate::state::cli::CliState;
 use crate::state::clock::{Clock, SystemClock};
 use crate::state::doc_view::{DocView, ViewMode};
+use crate::state::doc_windows::DocWindows;
 use crate::state::filter::{filter_entries, new_matcher};
 use crate::state::history::NavHistory;
 use crate::state::keymap::PendingKey;
@@ -1304,6 +1305,8 @@ pub struct AppState {
     pub image_thumbnails: bool,
     /// Whether the frontend opens documents in their own windows instead of document tabs.
     pub windows_supported: bool,
+    /// Open desktop document windows.
+    pub windows: DocWindows,
     /// Bottom CLI line state.
     pub cli: CliState,
     /// Status line state.
@@ -1350,6 +1353,7 @@ impl AppState {
             image_target: DEFAULT_IMAGE_TARGET,
             image_thumbnails: false,
             windows_supported: false,
+            windows: DocWindows::new(),
             cli: CliState::default(),
             status: StatusLine::default(),
             config: Config::default(),
@@ -1408,7 +1412,7 @@ impl AppState {
         self.explorer.preview.deadline.is_some() || self.next_doc_resize().is_some()
     }
 
-    /// Earliest debounce deadline of a document tab waiting to re-render at a new width.
+    /// Earliest debounce deadline of a document tab or window waiting to re-render at a new width.
     #[must_use]
     pub fn next_doc_resize(&self) -> Option<Instant> {
         self.tabs
@@ -1418,6 +1422,7 @@ impl AppState {
                 TabKind::Document(doc) => doc.view.resize.map(|pending| pending.deadline),
                 _ => None,
             })
+            .chain(self.windows.next_resize())
             .min()
     }
 

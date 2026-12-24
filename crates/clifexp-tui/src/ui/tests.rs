@@ -1294,21 +1294,19 @@ fn doc_tab_state() -> AppState {
             canonical: None,
         },
     );
-    let [
-        clifexp_core::event::Effect::RenderDoc {
-            tab_id, req, width, ..
-        },
-    ] = effects.as_slice()
-    else {
+    let [clifexp_core::event::Effect::RenderDoc { host, req, width, .. }] = effects.as_slice() else {
         panic!("expected RenderDoc: {effects:?}");
     };
     assert_eq!(*width, 100);
     let _ = update(
         &mut state,
         AppEvent::DocRendered {
-            tab_id: *tab_id,
+            host: *host,
             req: *req,
-            result: Ok(synthetic_doc()),
+            result: Ok(clifexp_core::doc::RenderedDoc {
+                doc: synthetic_doc(),
+                source: Arc::from(Vec::new()),
+            }),
         },
     );
     state
@@ -1407,13 +1405,13 @@ fn document_tab_shows_rendering_then_error_before_a_document_arrives() {
             .collect::<String>()
     };
     assert!(row(&buffer).starts_with(crate::ui::doc::LOADING_TEXT));
-    let [clifexp_core::event::Effect::RenderDoc { tab_id, req, .. }] = effects.as_slice() else {
+    let [clifexp_core::event::Effect::RenderDoc { host, req, .. }] = effects.as_slice() else {
         panic!("expected RenderDoc");
     };
     let _ = update(
         &mut state,
         AppEvent::DocRendered {
-            tab_id: *tab_id,
+            host: *host,
             req: *req,
             result: Err("missing.md: not found".to_owned()),
         },

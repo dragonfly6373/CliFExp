@@ -314,7 +314,7 @@ fn by_context(
     let action = match active_key_context(state) {
         KeyContext::Explorer | KeyContext::Global => explorer,
         KeyContext::ImageModal => modal,
-        KeyContext::DocumentTab => doc,
+        KeyContext::DocumentTab | KeyContext::DocumentWindow => doc,
     };
     action.map_or_else(Vec::new, |action| dispatch_action(state, action))
 }
@@ -346,7 +346,7 @@ fn run(state: &mut AppState, verb: &str, arg: Option<String>) -> Vec<Effect> {
         Kind::Close => match active_key_context(state) {
             KeyContext::Explorer | KeyContext::Global => request_quit(state),
             KeyContext::ImageModal => dispatch_action(state, Action::CloseOverlay),
-            KeyContext::DocumentTab => dispatch_action(state, Action::CloseTab),
+            KeyContext::DocumentTab | KeyContext::DocumentWindow => dispatch_action(state, Action::CloseTab),
         },
         Kind::Quit => request_quit(state),
         Kind::Tab => match arg {
@@ -617,6 +617,7 @@ mod tests {
 
     use super::*;
     use crate::state::doc_view::ViewMode;
+    use crate::state::doc_windows::DocHost;
     use crate::state::keymap::{
         DOCUMENT_TAB_BINDINGS, DOCUMENT_TAB_CHORDS, EXPLORER_BINDINGS, EXPLORER_CHORDS, GLOBAL_BINDINGS,
         GLOBAL_CHORDS, IMAGE_MODAL_BINDINGS,
@@ -950,7 +951,7 @@ mod tests {
             assert!(
                 matches!(
                     effects.as_slice(),
-                    [Effect::OpenDocWindow { path, mode: ViewMode::Source }] if path.path.ends_with("notes.md")
+                    [Effect::RenderDoc { host: DocHost::Window(_), path, mode: ViewMode::Source, .. }] if path.path.ends_with("notes.md")
                 ),
                 "{line}: {effects:?}"
             );

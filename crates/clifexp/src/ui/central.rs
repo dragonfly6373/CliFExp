@@ -21,7 +21,7 @@ pub fn show(ui: &mut Ui, ctx: &mut DrawCtx<'_>) -> (u16, u16) {
                     .resizable(true)
                     .default_size((rect.width() * PREVIEW_DEFAULT_FRACTION).max(PREVIEW_MIN_WIDTH))
                     .size_range(PREVIEW_MIN_WIDTH..=max)
-                    .show(ui, |ui| preview::show(ui, state, ctx.ui_state));
+                    .show(ui, |ui| preview::show(ui, state, ctx.ui_state, ctx.intents));
             }
             let _ = CentralPanel::default()
                 .frame(Frame::new())
