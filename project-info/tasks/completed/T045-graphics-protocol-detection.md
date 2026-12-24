@@ -7,7 +7,7 @@
 - **Canonical KB Docs:** EvolusKB: none applicable (no Rust/TUI coverage, searched 2026-12-18). Upstream: docs.rs/ratatui-image (Picker)
 - **Local Specs & ADRs:** project-info/specs/previews-and-renderers.md, project-info/specs/architecture.md; project-info/adr/0008-image-rendering-ratatui-image.md, project-info/adr/0019-static-link-spike-results.md
 - **Depends on:** T010, T016
-- **Status:** Done, awaiting user review
+- **Status:** Done
 - **Touches:** `crates/clifexp-tui/**`, `Cargo.toml`, `Cargo.lock`
 - **Builder:** auto
 - **Reviewer:** auto
@@ -19,7 +19,7 @@ Run `Picker::from_query_stdio()` once after entering the alt screen and before t
 ## Acceptance Criteria
 - [x] Detection never delays startup by more than 200 ms (timed in a manual run under a terminal that doesn't answer the query)
 - [x] Override precedence test: env > config > tmux rule > ASCII auto rule (T049) > picker detection
-- [ ] A manual check on Kitty, iTerm2, WezTerm, Windows Terminal and a plain xterm reports the expected protocol (recorded in notes; full matrix in T062)
+- [ ] A manual check on Kitty, iTerm2, WezTerm, Windows Terminal and a plain xterm reports the expected protocol (recorded in notes; full matrix in T062). Not recorded: carried to T062 at sign-off
 - [x] `ratatui-image = 12` with `default-features = false, features = ["crossterm"]` (no `chafa-dyn`, no `image/default`) per adr/0019 §1
 
 ## Implementation Steps
@@ -58,3 +58,4 @@ Run `Picker::from_query_stdio()` once after entering the alt screen and before t
   - Under tmux, `Picker::halfblocks()` runs `tmux set -p allow-passthrough on` (ratatui-image behavior).
   - A reply that arrives after the 200 ms cap stays in stdin and is read as keys. This is recorded in the spec as a known limit for T062.
 - **Next:** the user runs the terminal check and signs off. Then the task moves to `completed/`, T045 is checked in the plan, and the work goes on to T046.
+- **2026-12-24 sign-off:** the user approved completion. No results from the five-terminal check were recorded, so the check is carried to the T062 smoke matrix.
