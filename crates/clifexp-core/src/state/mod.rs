@@ -7,6 +7,7 @@ mod cli;
 mod clock;
 mod command_flow;
 mod completion;
+mod doc_view;
 mod filter;
 mod history;
 mod keymap;
@@ -20,6 +21,7 @@ pub use crate::event::{AppEvent, Effect};
 pub use cli::{CliErrorCaret, CliState, CompletionItem, CompletionView, HistoryMatch, relative_age};
 pub use clifexp_engine::complete::CandidateKind;
 pub use clock::{Clock, FakeClock, SystemClock};
+pub use doc_view::{DOC_RESIZE_DEBOUNCE, DocView, PendingResize, ViewMode};
 pub use filter::{filter_entries, match_indices_with, new_matcher, parse_pattern};
 pub use history::{NAV_HISTORY_LIMIT, NavHistory, NavMove};
 pub use keymap::{
@@ -34,8 +36,9 @@ pub use shortcuts::{
 };
 pub use types::{
     AppState, CachedRow, CliMode, CommandState, Config, ConfirmAction, ConfirmState, DEFAULT_VISIBLE_ROWS,
-    DocTabState, EXPLORER_CHROME_ROWS, ExplorerState, Focus, INFO_MESSAGE_TTL, ImageModalState, MessageLevel,
-    OutputTabState, Overlay, PREVIEW_DEBOUNCE, PreviewPin, PreviewState, RowCacheKey, RowFormatCache,
-    RunningCommand, StatusLine, StatusMessage, Tab, TabId, TabKind, TabSet,
+    DOC_CHROME_ROWS, DocTabState, EXPLORER_CHROME_ROWS, ExplorerState, Focus, HELP_PLACEHOLDER,
+    INFO_MESSAGE_TTL, ImageModalState, MessageLevel, OutputTabState, Overlay, PREVIEW_DEBOUNCE, PreviewPin,
+    PreviewState, RowCacheKey, RowFormatCache, RunningCommand, StatusLine, StatusMessage, Tab, TabId,
+    TabKind, TabSet,
 };
 pub use update::{INVALID_FOLDER_NAME, update, validate_folder_name};

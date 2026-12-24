@@ -1,0 +1,179 @@
+---
+source: crates/clifexp-tui/src/ui/tests.rs
+expression: "render_snapshot(&state, 100, 30)"
+---
+┌────────────────────────────────────────────────────────────────────────────────────────────────────┐
+│1: Explorer ~/projects/clifexp [2: guide.md]                                                        │
+│Section 0                                                                                           │
+│Body line 1 of section 0, calls fn_1() and returns                                                  │
+│Body line 2 of section 0, calls fn_2() and returns                                                  │
+│Body line 3 of section 0, calls fn_3() and returns                                                  │
+│Body line 4 of section 0, calls fn_4() and returns                                                  │
+│Body line 5 of section 0, calls fn_5() and returns                                                  │
+│Body line 6 of section 0, calls fn_6() and returns                                                  │
+│Body line 7 of section 0, calls fn_7() and returns                                                  │
+│Body line 8 of section 0, calls fn_8() and returns                                                  │
+│Body line 9 of section 0, calls fn_9() and returns                                                  │
+│Body line 10 of section 0, calls fn_10() and returns                                                │
+│Body line 11 of section 0, calls fn_11() and returns                                                │
+│Body line 12 of section 0, calls fn_12() and returns                                                │
+│Body line 13 of section 0, calls fn_13() and returns                                                │
+│Body line 14 of section 0, calls fn_14() and returns                                                │
+│Body line 15 of section 0, calls fn_15() and returns                                                │
+│Body line 16 of section 0, calls fn_16() and returns                                                │
+│Body line 17 of section 0, calls fn_17() and returns                                                │
+│Body line 18 of section 0, calls fn_18() and returns                                                │
+│Body line 19 of section 0, calls fn_19() and returns                                                │
+│Section 1                                                                                           │
+│Body line 21 of section 1, calls fn_1() and returns                                                 │
+│Body line 22 of section 1, calls fn_2() and returns                                                 │
+│Body line 23 of section 1, calls fn_3() and returns                                                 │
+│Body line 24 of section 1, calls fn_4() and returns                                                 │
+│Body line 25 of section 1, calls fn_5() and returns                                                 │
+│Body line 26 of section 1, calls fn_6() and returns                                                 │
+│TAB 2/2 │ Markdown │ Line 1/120 (22%) │ Ctrl+Tab: Next Tab  :q Close Tab                            │
+│Press : for commands, / to filter                                                                   │
+└────────────────────────────────────────────────────────────────────────────────────────────────────┘
+styles:
+  row 0 [0..30]: fg=Gray bg=DarkGray
+  row 0 [30..31]: fg=White bg=DarkGray
+  row 0 [31..44]: fg=Cyan bg=DarkGray mod=BOLD|REVERSED
+  row 0 [44..100]: fg=White bg=DarkGray
+  row 1 [0..9]: fg=Indexed(4) mod=BOLD
+  row 1 [9..100]: default
+  row 2 [0..32]: default
+  row 2 [32..38]: fg=Rgb(200, 80, 40)
+  row 2 [38..43]: default
+  row 2 [43..50]: mod=ITALIC
+  row 2 [50..100]: default
+  row 3 [0..32]: default
+  row 3 [32..38]: fg=Rgb(200, 80, 40)
+  row 3 [38..43]: default
+  row 3 [43..50]: mod=ITALIC
+  row 3 [50..100]: default
+  row 4 [0..32]: default
+  row 4 [32..38]: fg=Rgb(200, 80, 40)
+  row 4 [38..43]: default
+  row 4 [43..50]: mod=ITALIC
+  row 4 [50..100]: default
+  row 5 [0..32]: default
+  row 5 [32..38]: fg=Rgb(200, 80, 40)
+  row 5 [38..43]: default
+  row 5 [43..50]: mod=ITALIC
+  row 5 [50..100]: default
+  row 6 [0..32]: default
+  row 6 [32..38]: fg=Rgb(200, 80, 40)
+  row 6 [38..43]: default
+  row 6 [43..50]: mod=ITALIC
+  row 6 [50..100]: default
+  row 7 [0..32]: default
+  row 7 [32..38]: fg=Rgb(200, 80, 40)
+  row 7 [38..43]: default
+  row 7 [43..50]: mod=ITALIC
+  row 7 [50..100]: default
+  row 8 [0..32]: default
+  row 8 [32..38]: fg=Rgb(200, 80, 40)
+  row 8 [38..43]: default
+  row 8 [43..50]: mod=ITALIC
+  row 8 [50..100]: default
+  row 9 [0..32]: default
+  row 9 [32..38]: fg=Rgb(200, 80, 40)
+  row 9 [38..43]: default
+  row 9 [43..50]: mod=ITALIC
+  row 9 [50..100]: default
+  row 10 [0..32]: default
+  row 10 [32..38]: fg=Rgb(200, 80, 40)
+  row 10 [38..43]: default
+  row 10 [43..50]: mod=ITALIC
+  row 10 [50..100]: default
+  row 11 [0..33]: default
+  row 11 [33..40]: fg=Rgb(200, 80, 40)
+  row 11 [40..45]: default
+  row 11 [45..52]: mod=ITALIC
+  row 11 [52..100]: default
+  row 12 [0..33]: default
+  row 12 [33..40]: fg=Rgb(200, 80, 40)
+  row 12 [40..45]: default
+  row 12 [45..52]: mod=ITALIC
+  row 12 [52..100]: default
+  row 13 [0..33]: default
+  row 13 [33..40]: fg=Rgb(200, 80, 40)
+  row 13 [40..45]: default
+  row 13 [45..52]: mod=ITALIC
+  row 13 [52..100]: default
+  row 14 [0..33]: default
+  row 14 [33..40]: fg=Rgb(200, 80, 40)
+  row 14 [40..45]: default
+  row 14 [45..52]: mod=ITALIC
+  row 14 [52..100]: default
+  row 15 [0..33]: default
+  row 15 [33..40]: fg=Rgb(200, 80, 40)
+  row 15 [40..45]: default
+  row 15 [45..52]: mod=ITALIC
+  row 15 [52..100]: default
+  row 16 [0..33]: default
+  row 16 [33..40]: fg=Rgb(200, 80, 40)
+  row 16 [40..45]: default
+  row 16 [45..52]: mod=ITALIC
+  row 16 [52..100]: default
+  row 17 [0..33]: default
+  row 17 [33..40]: fg=Rgb(200, 80, 40)
+  row 17 [40..45]: default
+  row 17 [45..52]: mod=ITALIC
+  row 17 [52..100]: default
+  row 18 [0..33]: default
+  row 18 [33..40]: fg=Rgb(200, 80, 40)
+  row 18 [40..45]: default
+  row 18 [45..52]: mod=ITALIC
+  row 18 [52..100]: default
+  row 19 [0..33]: default
+  row 19 [33..40]: fg=Rgb(200, 80, 40)
+  row 19 [40..45]: default
+  row 19 [45..52]: mod=ITALIC
+  row 19 [52..100]: default
+  row 20 [0..33]: default
+  row 20 [33..40]: fg=Rgb(200, 80, 40)
+  row 20 [40..45]: default
+  row 20 [45..52]: mod=ITALIC
+  row 20 [52..100]: default
+  row 21 [0..9]: fg=Indexed(4) mod=BOLD
+  row 21 [9..100]: default
+  row 22 [0..33]: default
+  row 22 [33..39]: fg=Rgb(200, 80, 40)
+  row 22 [39..44]: default
+  row 22 [44..51]: mod=ITALIC
+  row 22 [51..100]: default
+  row 23 [0..33]: default
+  row 23 [33..39]: fg=Rgb(200, 80, 40)
+  row 23 [39..44]: default
+  row 23 [44..51]: mod=ITALIC
+  row 23 [51..100]: default
+  row 24 [0..33]: default
+  row 24 [33..39]: fg=Rgb(200, 80, 40)
+  row 24 [39..44]: default
+  row 24 [44..51]: mod=ITALIC
+  row 24 [51..100]: default
+  row 25 [0..33]: default
+  row 25 [33..39]: fg=Rgb(200, 80, 40)
+  row 25 [39..44]: default
+  row 25 [44..51]: mod=ITALIC
+  row 25 [51..100]: default
+  row 26 [0..33]: default
+  row 26 [33..39]: fg=Rgb(200, 80, 40)
+  row 26 [39..44]: default
+  row 26 [44..51]: mod=ITALIC
+  row 26 [51..100]: default
+  row 27 [0..33]: default
+  row 27 [33..39]: fg=Rgb(200, 80, 40)
+  row 27 [39..44]: default
+  row 27 [44..51]: mod=ITALIC
+  row 27 [51..100]: default
+  row 28 [0..7]: fg=White bg=DarkGray
+  row 28 [7..10]: fg=Gray bg=DarkGray
+  row 28 [10..18]: fg=White bg=DarkGray
+  row 28 [18..21]: fg=Gray bg=DarkGray
+  row 28 [21..37]: fg=White bg=DarkGray
+  row 28 [37..40]: fg=Gray bg=DarkGray
+  row 28 [40..100]: fg=White bg=DarkGray
+  row 29 [0..33]: fg=DarkGray
+  row 29 [33..100]: default

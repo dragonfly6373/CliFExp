@@ -137,7 +137,7 @@ pub fn tab_labels(state: &AppState) -> Vec<TabLabel> {
         .map(|(idx, tab)| {
             let (icon, title, loading) = match &tab.kind {
                 TabKind::Explorer => (TabIcon::Folder, tilde_path(&state.explorer.cwd.path, home), false),
-                TabKind::Document(doc) => (TabIcon::Document, tab.title.clone(), doc.loading),
+                TabKind::Document(doc) => (TabIcon::Document, tab.title.clone(), doc.view.loading),
                 TabKind::Output(out) => (TabIcon::Output, tab.title.clone(), out.loading),
             };
             TabLabel {
@@ -185,7 +185,7 @@ pub fn status_view(state: &AppState) -> StatusView {
             TabKind::Document(doc) => (
                 vec![
                     state.tabs.active_tab().title.clone(),
-                    format!("Line {}", doc.scroll + 1),
+                    doc_position(doc.view.position(state.doc_rows())),
                 ],
                 vec![("Ctrl+Tab", "next tab"), (":q", "close tab")],
                 vec![tab_seg],
@@ -328,6 +328,14 @@ pub fn cli_view(state: &AppState) -> CliView {
                 after: after.to_owned(),
             }
         }
+    }
+}
+
+fn doc_position((line, total, pct): (usize, usize, usize)) -> String {
+    if total == 0 {
+        "Line 1".to_owned()
+    } else {
+        format!("Line {line} / {total} · {pct}%")
     }
 }
 

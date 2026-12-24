@@ -1,7 +1,7 @@
 use clifexp_core::state::{EXPLORER_CHROME_ROWS, TabKind};
 use egui::{CentralPanel, Frame, Layout, Panel, RichText, Ui};
 
-use super::{DrawCtx, explorer, preview};
+use super::{DrawCtx, doc_viewer, explorer, preview};
 use crate::theme::{LIST_HEADER_HEIGHT, PREVIEW_DEFAULT_FRACTION, PREVIEW_MIN_WIDTH, ROW_HEIGHT};
 
 const CELL_WIDTH: f32 = 8.0;
@@ -27,12 +27,8 @@ pub fn show(ui: &mut Ui, ctx: &mut DrawCtx<'_>) -> (u16, u16) {
                 .frame(Frame::new())
                 .show(ui, |ui| explorer::show(ui, ctx));
         }
-        TabKind::Document(doc) => placeholder(
-            ui,
-            &doc.path.to_string_lossy(),
-            "Document rendering arrives with the desktop DocViewer (T051).",
-        ),
-        TabKind::Output(out) => output(ui, &out.lines, out.scroll),
+        TabKind::Document(doc) => doc_viewer::show_view(ui, "document", &doc.view),
+        TabKind::Output(out) => doc_viewer::show(ui, "output", &out.doc, out.scroll),
     }
     cells
 }
@@ -40,16 +36,6 @@ pub fn show(ui: &mut Ui, ctx: &mut DrawCtx<'_>) -> (u16, u16) {
 #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
 fn cells(len: f32, cell: f32) -> u16 {
     (len / cell).floor().clamp(0.0, f32::from(u16::MAX)) as u16
-}
-
-fn output(ui: &mut Ui, lines: &[String], scroll: usize) {
-    egui::ScrollArea::both()
-        .auto_shrink([false, false])
-        .show(ui, |ui| {
-            for line in lines.iter().skip(scroll) {
-                ui.label(RichText::new(line).monospace());
-            }
-        });
 }
 
 pub fn placeholder(ui: &mut Ui, title: &str, detail: &str) {

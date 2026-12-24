@@ -2,6 +2,7 @@ mod central;
 mod cli;
 mod completion;
 mod dialogs;
+mod doc_viewer;
 mod explorer;
 mod header;
 mod image_modal;

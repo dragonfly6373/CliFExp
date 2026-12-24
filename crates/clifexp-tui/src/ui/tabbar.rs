@@ -37,7 +37,7 @@ pub fn render(state: &AppState, frame: &mut Frame<'_>, area: Rect, theme: &Theme
                     format!("{num}: Explorer {cwd}")
                 }
                 TabKind::Document(doc) => {
-                    if doc.loading {
+                    if doc.view.loading {
                         format!("{num}: {} *", tab.title)
                     } else {
                         format!("{num}: {}", tab.title)

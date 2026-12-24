@@ -616,6 +616,7 @@ mod tests {
     use clifexp_render::classify::ArchiveKind;
 
     use super::*;
+    use crate::state::doc_view::ViewMode;
     use crate::state::keymap::{
         DOCUMENT_TAB_BINDINGS, DOCUMENT_TAB_CHORDS, EXPLORER_BINDINGS, EXPLORER_CHORDS, GLOBAL_BINDINGS,
         GLOBAL_CHORDS, IMAGE_MODAL_BINDINGS,
@@ -935,6 +936,35 @@ mod tests {
             },
         );
         assert_eq!(error(&state), Some("no such file or directory: missing.txt"));
+    }
+
+    #[test]
+    fn document_opens_become_window_intents_when_windows_are_supported() {
+        for line in [":open notes.md", ":tab notes.md", ":tabnew notes.md"] {
+            let mut state = in_context(Ctx::Explorer);
+            state.windows_supported = true;
+            state.explorer.preview.doc.mode = ViewMode::Source;
+            let tabs = state.tabs.len();
+            let effects = ui(&mut state, line);
+            let effects = resolve(&mut state, &effects, file(OpenTarget::Markdown));
+            assert!(
+                matches!(
+                    effects.as_slice(),
+                    [Effect::OpenDocWindow { path, mode: ViewMode::Source }] if path.path.ends_with("notes.md")
+                ),
+                "{line}: {effects:?}"
+            );
+            assert_eq!(state.tabs.len(), tabs, "{line}");
+
+            let mut state = in_context(Ctx::Explorer);
+            let effects = ui(&mut state, line);
+            let effects = resolve(&mut state, &effects, file(OpenTarget::Markdown));
+            assert!(
+                matches!(effects.as_slice(), [Effect::RenderDoc { .. }]),
+                "{line}: {effects:?}"
+            );
+            assert_eq!(state.tabs.len(), tabs + 1, "{line}");
+        }
     }
 
     #[test]

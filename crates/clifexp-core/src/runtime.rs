@@ -1,3 +1,4 @@
+use std::collections::HashMap;
 use std::io;
 use std::sync::Arc;
 
@@ -6,12 +7,14 @@ use clifexp_platform::vfs::VfsRegistry;
 use crossbeam_channel::Sender;
 
 use crate::command::RunCommandHandler;
+use crate::doc::RenderDocHandler;
 use crate::event::{
     self, AppEvent, CancelToken, ClassifyOpenHandler, CountChildrenHandler, Effect, EffectRegistry,
     ListCompletionsHandler, LoadDirHandler, LoadGitStatusHandler, WorkerPool,
 };
 use crate::image::DecodeImageHandler;
 use crate::preview::LoadPreviewHandler;
+use crate::state::TabId;
 
 /// Worker pool with the default effect handlers and the per-kind cancellation shared by every frontend.
 pub struct EffectRuntime {
@@ -26,6 +29,7 @@ pub struct EffectRuntime {
     prefetch_cancel: Option<CancelToken>,
     thumbnail_cancel: Option<CancelToken>,
     command_cancels: Vec<CancelToken>,
+    render_cancels: HashMap<TabId, CancelToken>,
 }
 
 impl EffectRuntime {
@@ -56,6 +60,7 @@ impl EffectRuntime {
         registry.register(ListCompletionsHandler::new(Arc::clone(vfs)));
         registry.register(CountChildrenHandler::new(Arc::clone(vfs)));
         registry.register(RunCommandHandler::new(Arc::clone(vfs)));
+        registry.register(RenderDocHandler::new(Arc::clone(vfs)));
         registry.register(images);
         let pool = WorkerPool::new(event::default_worker_count(), registry, event_tx, |message| {
             AppEvent::WorkerError { message }
@@ -72,13 +77,21 @@ impl EffectRuntime {
             prefetch_cancel: None,
             thumbnail_cancel: None,
             command_cancels: Vec::new(),
+            render_cancels: HashMap::new(),
         })
     }
 
     /// Submits `effect`, cancelling the previous request of the same kind for previews, git status and open.
     pub fn dispatch(&mut self, effect: Effect) {
         match effect {
-            Effect::RenderDoc { .. } | Effect::Quit => {}
+            Effect::OpenDocWindow { .. } | Effect::Quit => {}
+            Effect::RenderDoc { tab_id, .. } => {
+                let token = self.pool.submit(effect);
+                if let Some(prev) = self.render_cancels.insert(tab_id, token) {
+                    prev.cancel();
+                }
+                self.render_cancels.retain(|_, token| token.in_use());
+            }
             Effect::DecodeImage { .. } => {
                 replace_token(&mut self.image_cancel, self.pool.submit(effect));
             }
@@ -214,9 +227,9 @@ mod tests {
         let (tx, rx) = crossbeam_channel::unbounded();
         let mut runtime = EffectRuntime::new(&Arc::new(VfsRegistry::with_local()), &tx).expect("runtime");
         runtime.dispatch(Effect::Quit);
-        runtime.dispatch(Effect::RenderDoc {
-            tab_id: crate::state::TabSet::new().active_id(),
-            path: Path::new("x.md").to_path_buf(),
+        runtime.dispatch(Effect::OpenDocWindow {
+            path: VPath::local("x.md"),
+            mode: crate::state::ViewMode::Formatted,
         });
         let req = ReqSlot::new().next();
         runtime.dispatch(Effect::LoadDir {
@@ -226,6 +239,52 @@ mod tests {
         });
         let event = rx.recv_timeout(Duration::from_secs(5)).expect("dir event");
         assert!(matches!(event, AppEvent::DirLoaded { req: r, .. } if r == req));
+        runtime.shutdown();
+    }
+
+    #[test]
+    fn render_doc_reports_the_rendered_document_for_its_tab() {
+        use std::io::Write as _;
+
+        use clifexp_platform::vfs::{MemFs, VirtualFs as _, WriteOpts};
+
+        let mem = MemFs::new();
+        let backend = mem.id();
+        let mut writer = mem
+            .create_write(Path::new("/doc.md"), WriteOpts::default())
+            .expect("create");
+        writer.write_all(b"# Title\nbody").expect("write");
+        drop(writer);
+        let mut registry = VfsRegistry::with_local();
+        registry.register(Arc::new(mem));
+        let (tx, rx) = crossbeam_channel::unbounded();
+        let mut runtime = EffectRuntime::new(&Arc::new(registry), &tx).expect("runtime");
+        let tab_id = crate::state::TabSet::new().active_id();
+        let req = ReqSlot::new().next();
+        runtime.dispatch(Effect::RenderDoc {
+            tab_id,
+            req,
+            path: VPath {
+                backend,
+                path: Path::new("/doc.md").to_path_buf(),
+            },
+            width: 4,
+            mode: crate::state::ViewMode::Formatted,
+        });
+        let event = rx.recv_timeout(Duration::from_secs(5)).expect("render event");
+        let AppEvent::DocRendered {
+            tab_id: id,
+            req: r,
+            result,
+        } = event
+        else {
+            panic!("expected DocRendered, got {event:?}");
+        };
+        assert_eq!((id, r), (tab_id, req));
+        assert_eq!(
+            result.map(|doc| doc.plain_text()),
+            Ok("# Ti\ntle\nbody".to_owned())
+        );
         runtime.shutdown();
     }
 

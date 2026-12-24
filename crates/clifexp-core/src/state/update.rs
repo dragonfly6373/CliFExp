@@ -18,13 +18,14 @@ use clifexp_engine::syntax::quote;
 
 use crate::state::command_flow;
 use crate::state::completion;
+use crate::state::doc_view::DocView;
 use crate::state::history::NavMove;
 use crate::state::keymap::{
     Action, KeyContext, PENDING_KEY_TIMEOUT, PendingKey, is_chord_prefix, lookup_chord, lookup_key,
 };
 use crate::state::types::{
     AppState, CliMode, ConfirmAction, ConfirmState, ExplorerState, Focus, ImageModalState, MessageLevel,
-    Overlay, PREVIEW_DEBOUNCE, PreviewPin, TabKind,
+    Overlay, PREVIEW_DEBOUNCE, PreviewPin, TabId, TabKind,
 };
 use crate::state::ui_commands;
 
@@ -40,6 +41,7 @@ fn update_event(state: &mut AppState, event: AppEvent) -> Vec<Effect> {
         AppEvent::Key(key) => handle_key(state, key),
         AppEvent::Resize(width, height) => {
             state.viewport_size = (width, height);
+            request_doc_resizes(state);
             let rows = ExplorerState::visible_rows(state.viewport_size);
             state.explorer.ensure_cursor_visible(rows);
             schedule_preview(state, false);
@@ -248,16 +250,22 @@ fn update_event(state: &mut AppState, event: AppEvent) -> Vec<Effect> {
             let canonical_path = canonical.unwrap_or_else(|| {
                 normalize_user_path(&path.to_string_lossy(), &state.explorer.cwd.path, home)
             });
-            let (tab_id, created) = state.tabs.open_doc_canonical(path.clone(), &canonical_path);
-            state.dirty = true;
-            if created {
-                vec![Effect::RenderDoc { tab_id, path }]
-            } else {
-                Vec::new()
-            }
+            open_doc_tab(state, VPath::local(path), &canonical_path).1
         }
-        AppEvent::DocLoaded { tab_id } => {
-            if state.tabs.set_loading(tab_id, false) {
+        AppEvent::DocRendered { tab_id, req, result } => {
+            let rows = state.doc_rows();
+            let error = result.as_ref().err().cloned();
+            let Some(tab) = state.tabs.get_mut(tab_id) else {
+                return Vec::new();
+            };
+            let TabKind::Document(doc) = &mut tab.kind else {
+                return Vec::new();
+            };
+            if doc.view.finish_render(req, result) {
+                let _ = doc.view.scroll_to(doc.view.scroll, rows);
+                if let Some(message) = error {
+                    state.status.set_error(message);
+                }
                 state.dirty = true;
             }
             Vec::new()
@@ -345,7 +353,7 @@ fn update_event(state: &mut AppState, event: AppEvent) -> Vec<Effect> {
 }
 
 fn handle_tick(state: &mut AppState) -> Vec<Effect> {
-    let mut effects = Vec::new();
+    let mut effects = render_due_resizes(state);
     if state.status.active_jobs > 0 {
         state.status.spinner_tick = state.status.spinner_tick.wrapping_add(1);
         state.dirty = true;
@@ -380,6 +388,81 @@ fn handle_tick(state: &mut AppState) -> Vec<Effect> {
         }
     }
     effects
+}
+
+fn open_doc_tab(state: &mut AppState, source: VPath, canonical: &Path) -> (TabId, Vec<Effect>) {
+    let (tab_id, created) = state.tabs.open_doc_canonical(source, canonical);
+    state.dirty = true;
+    let effects = if created {
+        render_doc_tab(state, tab_id)
+    } else {
+        Vec::new()
+    };
+    (tab_id, effects)
+}
+
+fn render_doc_tab(state: &mut AppState, tab_id: TabId) -> Vec<Effect> {
+    let width = state.doc_width();
+    let Some(tab) = state.tabs.get_mut(tab_id) else {
+        return Vec::new();
+    };
+    let TabKind::Document(doc) = &mut tab.kind else {
+        return Vec::new();
+    };
+    let Some(path) = doc.source.clone() else {
+        return Vec::new();
+    };
+    let req = doc.view.begin_render(width);
+    vec![Effect::RenderDoc {
+        tab_id,
+        req,
+        path,
+        width,
+        mode: doc.view.mode,
+    }]
+}
+
+fn request_doc_resizes(state: &mut AppState) {
+    let now = state.clock.now();
+    let width = state.doc_width();
+    for tab in &mut state.tabs.tabs {
+        if let TabKind::Document(doc) = &mut tab.kind
+            && doc.source.is_some()
+        {
+            let _ = doc.view.request_resize(width, now);
+        }
+    }
+}
+
+fn render_due_resizes(state: &mut AppState) -> Vec<Effect> {
+    let now = state.clock.now();
+    let due: Vec<TabId> = state
+        .tabs
+        .tabs
+        .iter()
+        .filter(|tab| matches!(&tab.kind, TabKind::Document(doc) if doc.view.due_resize(now).is_some()))
+        .map(|tab| tab.id)
+        .collect();
+    due.into_iter()
+        .flat_map(|tab_id| render_doc_tab(state, tab_id))
+        .collect()
+}
+
+fn scroll_active_doc(state: &mut AppState, apply: impl FnOnce(&mut DocView, usize) -> bool) -> bool {
+    let rows = state.doc_rows();
+    let TabKind::Document(doc) = &mut state.tabs.active_tab_mut().kind else {
+        return false;
+    };
+    let changed = apply(&mut doc.view, rows);
+    if changed {
+        state.dirty = true;
+    }
+    changed
+}
+
+fn page_step(rows: usize, half: bool) -> isize {
+    let step = if half { rows / 2 } else { rows };
+    isize::try_from(step.max(1)).unwrap_or(isize::MAX)
 }
 
 /// Error shown when a New Folder name is empty, `.`/`..`, or contains a path separator.
@@ -873,7 +956,12 @@ pub(super) fn dispatch_action(state: &mut AppState, action: Action) -> Vec<Effec
                 if state.explorer.move_cursor_down(step, rows) {
                     schedule_preview(state, false);
                     state.dirty = true;
+                } else {
+                    let _ =
+                        scroll_active_doc(state, |view, rows| view.scroll_by(page_step(rows, true), rows));
                 }
+            } else {
+                let _ = scroll_active_doc(state, |view, rows| view.scroll_by(page_step(rows, true), rows));
             }
             Vec::new()
         }
@@ -884,7 +972,12 @@ pub(super) fn dispatch_action(state: &mut AppState, action: Action) -> Vec<Effec
                 if state.explorer.move_cursor_up(step, rows) {
                     schedule_preview(state, false);
                     state.dirty = true;
+                } else {
+                    let _ =
+                        scroll_active_doc(state, |view, rows| view.scroll_by(-page_step(rows, true), rows));
                 }
+            } else {
+                let _ = scroll_active_doc(state, |view, rows| view.scroll_by(-page_step(rows, true), rows));
             }
             Vec::new()
         }
@@ -894,7 +987,12 @@ pub(super) fn dispatch_action(state: &mut AppState, action: Action) -> Vec<Effec
                 if state.explorer.move_cursor_down(rows, rows) {
                     schedule_preview(state, false);
                     state.dirty = true;
+                } else {
+                    let _ =
+                        scroll_active_doc(state, |view, rows| view.scroll_by(page_step(rows, false), rows));
                 }
+            } else {
+                let _ = scroll_active_doc(state, |view, rows| view.scroll_by(page_step(rows, false), rows));
             }
             Vec::new()
         }
@@ -904,16 +1002,20 @@ pub(super) fn dispatch_action(state: &mut AppState, action: Action) -> Vec<Effec
                 if state.explorer.move_cursor_up(rows, rows) {
                     schedule_preview(state, false);
                     state.dirty = true;
+                } else {
+                    let _ =
+                        scroll_active_doc(state, |view, rows| view.scroll_by(-page_step(rows, false), rows));
                 }
+            } else {
+                let _ = scroll_active_doc(state, |view, rows| view.scroll_by(-page_step(rows, false), rows));
             }
             Vec::new()
         }
         Action::ScrollDown => {
+            if scroll_active_doc(state, |view, rows| view.scroll_by(1, rows)) {
+                return Vec::new();
+            }
             match &mut state.tabs.active_tab_mut().kind {
-                TabKind::Document(doc) => {
-                    doc.scroll = doc.scroll.saturating_add(1);
-                    state.dirty = true;
-                }
                 TabKind::Output(out) => {
                     let max_scroll = out.total_lines().saturating_sub(1);
                     if out.scroll < max_scroll {
@@ -921,16 +1023,15 @@ pub(super) fn dispatch_action(state: &mut AppState, action: Action) -> Vec<Effec
                         state.dirty = true;
                     }
                 }
-                TabKind::Explorer => {}
+                TabKind::Explorer | TabKind::Document(_) => {}
             }
             Vec::new()
         }
         Action::ScrollUp => {
+            if scroll_active_doc(state, |view, rows| view.scroll_by(-1, rows)) {
+                return Vec::new();
+            }
             match &mut state.tabs.active_tab_mut().kind {
-                TabKind::Document(doc) if doc.scroll > 0 => {
-                    doc.scroll -= 1;
-                    state.dirty = true;
-                }
                 TabKind::Output(out) if out.scroll > 0 => {
                     out.scroll -= 1;
                     state.dirty = true;
@@ -940,11 +1041,10 @@ pub(super) fn dispatch_action(state: &mut AppState, action: Action) -> Vec<Effec
             Vec::new()
         }
         Action::ScrollTop => {
+            if scroll_active_doc(state, |view, rows| view.scroll_to(0, rows)) {
+                return Vec::new();
+            }
             match &mut state.tabs.active_tab_mut().kind {
-                TabKind::Document(doc) if doc.scroll != 0 => {
-                    doc.scroll = 0;
-                    state.dirty = true;
-                }
                 TabKind::Output(out) if out.scroll != 0 => {
                     out.scroll = 0;
                     state.dirty = true;
@@ -962,7 +1062,7 @@ pub(super) fn dispatch_action(state: &mut AppState, action: Action) -> Vec<Effec
         }
         Action::ToggleToc => {
             if let TabKind::Document(doc) = &mut state.tabs.tabs[state.tabs.active].kind {
-                doc.toc_visible = !doc.toc_visible;
+                doc.view.toc_visible = !doc.view.toc_visible;
                 state.dirty = true;
             }
             Vec::new()
@@ -1016,11 +1116,11 @@ pub(super) fn dispatch_action(state: &mut AppState, action: Action) -> Vec<Effec
             }
             Vec::new()
         }
-        Action::ScrollBottom
-        | Action::SearchNext
-        | Action::SearchPrev
-        | Action::NextPage
-        | Action::PrevPage => Vec::new(),
+        Action::ScrollBottom => {
+            let _ = scroll_active_doc(state, |view, rows| view.scroll_to(usize::MAX, rows));
+            Vec::new()
+        }
+        Action::SearchNext | Action::SearchPrev | Action::NextPage | Action::PrevPage => Vec::new(),
     }
 }
 
@@ -1140,22 +1240,24 @@ pub(super) fn dispatch_open_target(
             let home = state.config.home_dir.as_deref().unwrap_or_else(|| Path::new(""));
             let canonical_path =
                 normalize_user_path(&vpath.path.to_string_lossy(), &state.explorer.cwd.path, home);
-            let (tab_id, created) = state.tabs.open_doc_canonical(vpath.path.clone(), &canonical_path);
-            if target.is_text_like() && size.is_some_and(is_text_truncated) {
+            let truncated = target.is_text_like() && size.is_some_and(is_text_truncated);
+            if truncated {
+                state.set_warn(TEXT_TRUNCATED_BANNER);
+            }
+            if state.windows_supported {
+                state.dirty = true;
+                return vec![Effect::OpenDocWindow {
+                    path: vpath.clone(),
+                    mode: state.explorer.preview.doc.mode,
+                }];
+            }
+            let (tab_id, effects) = open_doc_tab(state, vpath.clone(), &canonical_path);
+            if truncated {
                 state
                     .tabs
                     .set_doc_truncated_banner(tab_id, Some(TEXT_TRUNCATED_BANNER.to_owned()));
-                state.set_warn(TEXT_TRUNCATED_BANNER);
             }
-            state.dirty = true;
-            if created {
-                vec![Effect::RenderDoc {
-                    tab_id,
-                    path: vpath.path.clone(),
-                }]
-            } else {
-                Vec::new()
-            }
+            effects
         }
         OpenTarget::Archive(_) => {
             state.set_info(ARCHIVE_V1_MESSAGE);
@@ -1503,10 +1605,12 @@ mod tests {
 
     use crate::input::{KeyCode, KeyInput, KeyKind, KeyModifiers};
     use clifexp_platform::meta::{Entry, EntryKind};
+    use clifexp_render::text;
 
     use super::*;
     use crate::image::DecodedImage;
     use crate::state::clock::{Clock, FakeClock};
+    use crate::state::doc_view::ViewMode;
     use crate::state::req::{ReqId, ReqSlot};
     use crate::state::types::ImageModalState;
 
@@ -2913,25 +3017,40 @@ mod tests {
         assert_eq!(state.tabs.len(), 2);
         assert_eq!(state.tabs.active, 1);
         let tab_id = state.tabs.active_id();
+        let [Effect::RenderDoc { req, .. }] = effects.as_slice() else {
+            panic!("expected one render: {effects:?}");
+        };
+        let req = *req;
         assert_eq!(
             effects,
             vec![Effect::RenderDoc {
                 tab_id,
-                path: path.clone(),
+                req,
+                path: VPath::local(&path),
+                width: state.doc_width(),
+                mode: ViewMode::Formatted,
             }]
         );
         assert!(matches!(
             &state.tabs.active_tab().kind,
-            TabKind::Document(doc) if doc.loading
+            TabKind::Document(doc) if doc.view.loading
         ));
 
-        let loaded_effects = update(&mut state, AppEvent::DocLoaded { tab_id });
+        let body = (0..100).map(|n| n.to_string()).collect::<Vec<_>>().join("\n");
+        let loaded_effects = update(
+            &mut state,
+            AppEvent::DocRendered {
+                tab_id,
+                req,
+                result: Ok(text::render(&body, 80)),
+            },
+        );
         assert!(loaded_effects.is_empty());
         if let TabKind::Document(doc) = &mut state.tabs.active_tab_mut().kind {
-            assert!(!doc.loading);
-            doc.scroll = 15;
-            doc.search = "rust".to_owned();
-            doc.toc_visible = true;
+            assert!(!doc.view.loading);
+            doc.view.scroll = 15;
+            doc.view.search = "rust".to_owned();
+            doc.view.toc_visible = true;
         }
 
         let _ = update(
@@ -2957,10 +3076,10 @@ mod tests {
         assert_eq!(state.tabs.active_id(), tab_id);
         match &state.tabs.active_tab().kind {
             TabKind::Document(doc) => {
-                assert_eq!(doc.scroll, 15);
-                assert_eq!(doc.search, "rust");
-                assert!(doc.toc_visible);
-                assert!(!doc.loading);
+                assert_eq!(doc.view.scroll, 15);
+                assert_eq!(doc.view.search, "rust");
+                assert!(doc.view.toc_visible);
+                assert!(!doc.view.loading);
             }
             _ => panic!("expected document tab"),
         }
@@ -3071,18 +3190,18 @@ mod tests {
         let mut state = new_state();
         let id1 = state.tabs.open_doc(PathBuf::from("/tmp/one.md"));
         let id2 = state.tabs.open_doc(PathBuf::from("/tmp/two.md"));
-        let _ = update(&mut state, AppEvent::DocLoaded { tab_id: id1 });
-        let _ = update(&mut state, AppEvent::DocLoaded { tab_id: id2 });
+        let _ = state.tabs.set_loading(id1, false);
+        let _ = state.tabs.set_loading(id2, false);
 
         if let Some(tab) = state.tabs.get_mut(id1)
             && let TabKind::Document(doc) = &mut tab.kind
         {
-            doc.scroll = 7;
+            doc.view.scroll = 7;
         }
         if let Some(tab) = state.tabs.get_mut(id2)
             && let TabKind::Document(doc) = &mut tab.kind
         {
-            doc.scroll = 21;
+            doc.view.scroll = 21;
         }
 
         let switch_events = [
@@ -3108,11 +3227,11 @@ mod tests {
 
         assert!(matches!(
             &state.tabs.get(id1).expect("tab1").kind,
-            TabKind::Document(doc) if doc.scroll == 7 && !doc.loading
+            TabKind::Document(doc) if doc.view.scroll == 7 && !doc.view.loading
         ));
         assert!(matches!(
             &state.tabs.get(id2).expect("tab2").kind,
-            TabKind::Document(doc) if doc.scroll == 21 && !doc.loading
+            TabKind::Document(doc) if doc.view.scroll == 21 && !doc.view.loading
         ));
     }
 
@@ -3638,7 +3757,7 @@ mod tests {
         assert_eq!(state.tabs.len(), 2);
         assert!(matches!(
             effects.as_slice(),
-            [Effect::RenderDoc { path, .. }] if path == Path::new("/tmp/notes.txt")
+            [Effect::RenderDoc { path, .. }] if path.path == Path::new("/tmp/notes.txt")
         ));
 
         let _ = update(&mut state, key(KeyCode::Char('q')));
@@ -3655,6 +3774,239 @@ mod tests {
         let msg = state.status.message.as_ref().expect("entry error");
         assert_eq!(msg.level, MessageLevel::Error);
         assert!(msg.text.contains("Permission denied"));
+    }
+
+    fn numbered_doc(count: usize, width: usize) -> clifexp_render::doc::StyledDoc {
+        let body = (0..count)
+            .map(|n| format!("line {n}"))
+            .collect::<Vec<_>>()
+            .join("\n");
+        text::render(&body, width)
+    }
+
+    fn render_effect(effects: &[Effect]) -> (TabId, ReqId, usize) {
+        let [
+            Effect::RenderDoc {
+                tab_id, req, width, ..
+            },
+        ] = effects
+        else {
+            panic!("expected one RenderDoc: {effects:?}");
+        };
+        (*tab_id, *req, *width)
+    }
+
+    #[test]
+    fn enter_on_a_document_opens_a_window_from_the_pane_view_mode_when_supported() {
+        let mut state = new_state();
+        state.windows_supported = true;
+        state.explorer.entries = vec![dummy_entry("guide.md")];
+        let effects = update(&mut state, key(KeyCode::Enter));
+        assert_eq!(
+            effects,
+            vec![Effect::OpenDocWindow {
+                path: VPath::local("/tmp/guide.md"),
+                mode: ViewMode::Formatted,
+            }]
+        );
+        assert_eq!(state.tabs.len(), 1);
+        assert!(state.tabs.is_explorer_active());
+
+        state.explorer.preview.doc.mode = ViewMode::Source;
+        let effects = update(&mut state, key(KeyCode::Enter));
+        assert!(matches!(
+            effects.as_slice(),
+            [Effect::OpenDocWindow {
+                mode: ViewMode::Source,
+                ..
+            }]
+        ));
+        assert_eq!(state.tabs.len(), 1);
+    }
+
+    #[test]
+    fn document_tab_hosts_its_own_view_and_renders_at_the_viewport_width() {
+        let mut state = new_state();
+        state.viewport_size = (100, 30);
+        state.explorer.preview.doc.mode = ViewMode::Source;
+        state.explorer.entries = vec![dummy_entry("guide.md")];
+        let effects = update(&mut state, key(KeyCode::Enter));
+        let (tab_id, req, width) = render_effect(&effects);
+        assert_eq!(width, 100);
+        assert!(matches!(
+            &effects[0],
+            Effect::RenderDoc {
+                mode: ViewMode::Formatted,
+                ..
+            }
+        ));
+
+        let _ = update(
+            &mut state,
+            AppEvent::DocRendered {
+                tab_id,
+                req,
+                result: Ok(numbered_doc(5, 100)),
+            },
+        );
+        let TabKind::Document(doc) = &state.tabs.active_tab().kind else {
+            panic!("document tab");
+        };
+        assert!(!doc.view.loading);
+        assert_eq!(doc.view.total_lines(), 5);
+        assert_eq!(state.explorer.preview.doc.mode, ViewMode::Source);
+    }
+
+    #[test]
+    fn render_errors_and_stale_renders_are_handled() {
+        let mut state = new_state();
+        let effects = update(
+            &mut state,
+            AppEvent::OpenTab {
+                path: PathBuf::from("/tmp/a.txt"),
+                canonical: None,
+            },
+        );
+        let (tab_id, req, _) = render_effect(&effects);
+        let stale = update(
+            &mut state,
+            AppEvent::DocRendered {
+                tab_id,
+                req: ReqSlot::new().next(),
+                result: Ok(numbered_doc(3, 80)),
+            },
+        );
+        assert!(stale.is_empty());
+        let _ = update(
+            &mut state,
+            AppEvent::DocRendered {
+                tab_id,
+                req,
+                result: Err("a.txt: denied".to_owned()),
+            },
+        );
+        let TabKind::Document(doc) = &state.tabs.active_tab().kind else {
+            panic!("document tab");
+        };
+        assert_eq!(doc.view.error.as_deref(), Some("a.txt: denied"));
+        assert!(!doc.view.loading);
+        assert_eq!(
+            state.status.message.as_ref().map(|m| m.level),
+            Some(MessageLevel::Error)
+        );
+        let _ = update(
+            &mut state,
+            AppEvent::DocRendered {
+                tab_id: TabId::default(),
+                req,
+                result: Ok(numbered_doc(1, 80)),
+            },
+        );
+    }
+
+    #[test]
+    fn resize_re_renders_after_the_debounce_and_keeps_the_anchor_line_first() {
+        let start = Instant::now();
+        let clock = Arc::new(FakeClock::new(start));
+        let mut state = AppState::with_clock(PathBuf::from("/tmp"), clock.clone());
+        state.viewport_size = (100, 30);
+        let effects = update(
+            &mut state,
+            AppEvent::OpenTab {
+                path: PathBuf::from("/tmp/a.txt"),
+                canonical: None,
+            },
+        );
+        let (tab_id, req, _) = render_effect(&effects);
+        let long = format!(
+            "{}\nanchor\n{}",
+            "x".repeat(250),
+            numbered_doc(60, 0).plain_text()
+        );
+        let _ = update(
+            &mut state,
+            AppEvent::DocRendered {
+                tab_id,
+                req,
+                result: Ok(text::render(&long, 100)),
+            },
+        );
+        for _ in 0..3 {
+            let _ = update(&mut state, key(KeyCode::Char('j')));
+        }
+        let anchor_of = |state: &AppState| match &state.tabs.active_tab().kind {
+            TabKind::Document(doc) => doc.view.doc.as_ref().map(|d| d.lines[doc.view.scroll].text()),
+            _ => None,
+        };
+        assert_eq!(anchor_of(&state).as_deref(), Some("anchor"));
+
+        assert!(update(&mut state, AppEvent::Resize(40, 30)).is_empty());
+        assert!(state.needs_short_tick());
+        clock.advance(Duration::from_millis(60));
+        assert!(update(&mut state, AppEvent::Resize(30, 30)).is_empty());
+        clock.advance(Duration::from_millis(60));
+        assert!(update(&mut state, AppEvent::Tick).is_empty());
+        clock.advance(Duration::from_millis(40));
+        let effects = update(&mut state, AppEvent::Tick);
+        let (_, req, width) = render_effect(&effects);
+        assert_eq!(width, 30);
+        assert!(!state.needs_short_tick());
+        assert!(update(&mut state, AppEvent::Tick).is_empty());
+
+        let _ = update(
+            &mut state,
+            AppEvent::DocRendered {
+                tab_id,
+                req,
+                result: Ok(text::render(&long, 30)),
+            },
+        );
+        assert_eq!(anchor_of(&state).as_deref(), Some("anchor"));
+        assert!(update(&mut state, AppEvent::Resize(30, 20)).is_empty());
+        assert!(!state.needs_short_tick());
+    }
+
+    #[test]
+    fn document_scroll_keys_clamp_to_the_last_full_page() {
+        let mut state = new_state();
+        state.viewport_size = (100, 33);
+        let effects = update(
+            &mut state,
+            AppEvent::OpenTab {
+                path: PathBuf::from("/tmp/a.txt"),
+                canonical: None,
+            },
+        );
+        let (tab_id, req, _) = render_effect(&effects);
+        let _ = update(
+            &mut state,
+            AppEvent::DocRendered {
+                tab_id,
+                req,
+                result: Ok(numbered_doc(100, 100)),
+            },
+        );
+        let scroll = |state: &AppState| match &state.tabs.active_tab().kind {
+            TabKind::Document(doc) => doc.view.scroll,
+            _ => usize::MAX,
+        };
+        let steps: [(AppEvent, usize); 8] = [
+            (key(KeyCode::Char('k')), 0),
+            (key(KeyCode::Char('j')), 1),
+            (key_mod(KeyCode::Char('d'), KeyModifiers::CONTROL), 16),
+            (key(KeyCode::PageDown), 46),
+            (key(KeyCode::Char('G')), 70),
+            (key(KeyCode::Char(' ')), 70),
+            (key_mod(KeyCode::Char('u'), KeyModifiers::CONTROL), 55),
+            (key(KeyCode::PageUp), 25),
+        ];
+        for (event, expected) in steps {
+            let _ = update(&mut state, event.clone());
+            assert_eq!(scroll(&state), expected, "{event:?}");
+        }
+        let _ = update(&mut state, key(KeyCode::Char('g')));
+        let _ = update(&mut state, key(KeyCode::Char('g')));
+        assert_eq!(scroll(&state), 0);
     }
 
     #[test]
@@ -3677,7 +4029,7 @@ mod tests {
         let effects = update(&mut state, key(KeyCode::Enter));
         assert!(matches!(
             effects.as_slice(),
-            [Effect::RenderDoc { path, .. }] if path == Path::new("/tmp/data.csv")
+            [Effect::RenderDoc { path, .. }] if path.path == Path::new("/tmp/data.csv")
         ));
         let _ = update(&mut state, key(KeyCode::Char('q')));
 
@@ -3792,7 +4144,7 @@ mod tests {
         let effects = update(&mut state, key(KeyCode::Enter));
         assert!(matches!(
             effects.as_slice(),
-            [Effect::RenderDoc { path, .. }] if path == Path::new("/tmp/huge.txt")
+            [Effect::RenderDoc { path, .. }] if path.path == Path::new("/tmp/huge.txt")
         ));
         match &state.tabs.active_tab().kind {
             TabKind::Document(doc) => {

@@ -169,7 +169,7 @@ fn build_segments(state: &AppState, theme: &Theme, image_protocol: &str) -> Vec<
         TabKind::Document(doc) => vec![
             format!("TAB {}/{}", state.tabs.active + 1, state.tabs.tabs.len()),
             doc_kind_label(&doc.path).to_owned(),
-            format!("Line {}", doc.scroll + 1),
+            doc_position(doc.view.position(state.doc_rows())),
             "Ctrl+Tab: Next Tab  :q Close Tab".to_owned(),
         ],
         TabKind::Output(out) => {
@@ -188,6 +188,14 @@ fn build_segments(state: &AppState, theme: &Theme, image_protocol: &str) -> Vec<
                 "Ctrl+Tab: Next Tab  :q Close Tab".to_owned(),
             ]
         }
+    }
+}
+
+fn doc_position((line, total, pct): (usize, usize, usize)) -> String {
+    if total == 0 {
+        "Line 1".to_owned()
+    } else {
+        format!("Line {line}/{total} ({pct}%)")
     }
 }
 

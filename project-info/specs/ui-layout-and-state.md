@@ -160,7 +160,12 @@ drop columns in this order: perms, mtime, size.
   - Directories, archives, binaries and other unsupported types give the error `cannot open <kind> in a tab: <file>`.
 - There is exactly one Explorer tab, which is pinned as tab 1 (FR-1.2a).
 - `:tabclose` / `:q` on a doc tab closes it and focuses the tab to its left.
-- Each document tab keeps its own `scroll`, `search` and `toc_visible` state. Switching tabs never reloads.
+- Each document tab keeps its own `DocView` (rendered document, view mode, scroll, search, TOC visibility); the desktop preview pane
+  and each document window have their own too, and a window opened from the pane starts in the pane's view mode. Switching tabs never
+  reloads. A terminal resize re-renders open documents after 100 ms and keeps the first visible source line on top (T051).
+- On the desktop (`windows_supported`), `Enter`, `:open <file>`, `:tab <file>` and `:tabnew <file>` on a document emit an open-window
+  intent instead of a tab; until T074 builds the windows, the status bar shows `<path>: document windows are not available yet`. The
+  Help and Output pages stay desktop tabs and render through the `DocViewer`.
 - **4.4 (v2.0) `:vsplit [n]` (alias `:split`):** shows the active tab and tab n (default: the previous one) side by side. `Ctrl+W` toggles which pane is focused. `:only` leaves split view.
 
 ## 5. Status Line Segments

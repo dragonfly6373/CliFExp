@@ -90,7 +90,7 @@ pub enum AppEvent {
     GitStatus { root: PathBuf, statuses: GitStatusMap, branch: Option<String> },
     CommandDone { req: ReqId, line: String, outcome: CommandOutcome },
     ConfirmRequest { req: ReqId, request: PromptRequest, reply: ReplyTx },   // T033 prompt round-trip
-    DocRendered { tab_id: TabId, result: Result<StyledDoc, RenderError> },
+    DocRendered { tab_id: TabId, req: ReqId, result: Result<StyledDoc, String> },   // T051
     ImageDecoded { req: ReqId, result: Result<Arc<DecodedImage>, String> },   // T046
     ImageViewport { width: u32, height: u32 },                                 // T046: frontend image pixel box
 }
@@ -100,7 +100,8 @@ pub enum Effect {
     LoadGit { path: PathBuf },
     RunCommand(CommandRequest),                // T033: { req, line, cwd, home, show_hidden, config }
     CancelCommands,
-    RenderDoc { tab_id: TabId, path: PathBuf, kind: DocKind, width: u16 },
+    RenderDoc { tab_id: TabId, req: ReqId, path: VPath, width: usize, mode: ViewMode },   // T051
+    OpenDocWindow { path: VPath, mode: ViewMode },   // T051 intent when windows_supported; windows in T074
     DecodeImage { req: ReqId, path: PathBuf, target: (u32, u32) },   // T046
     PrefetchImages { paths: Vec<PathBuf>, target: (u32, u32) },
     Quit,
@@ -216,13 +217,27 @@ operations and refuse when the target has changed since (mtime/size check).
 
 ```rust
 pub struct StyledDoc { pub lines: Vec<SLine>, pub outline: Vec<OutlineItem>, pub pages: Vec<usize>, pub links: Vec<Link>, pub meta: DocMeta }
-pub struct SLine { pub spans: Vec<SSpan> }
-pub struct SSpan { pub text: String, pub style: SStyle }   // fg/bg (16+rgb), bold, italic, underline, dim, code
+pub struct SLine { pub spans: Vec<SSpan>, pub source_line: usize }   // source_line: 0-based line of the source text
+pub struct SSpan { pub text: String, pub style: SStyle }
+pub struct SStyle { pub fg: Option<SColor>, pub bg: Option<SColor>, pub bold: bool, pub italic: bool, pub underline: bool, pub dim: bool, pub code: bool }
+pub enum SColor { Ansi(u8), Rgb(u8, u8, u8) }                      // Ansi: 0–15 base, 16–255 xterm palette
 pub struct OutlineItem { pub level: u8, pub title: String, pub line: usize }
+pub struct Link { pub line: usize, pub start: usize, pub end: usize, pub target: String }
+pub struct DocMeta { pub kind: DocKind, pub title: Option<String>, pub wrap_width: usize, pub source_lines: usize }
 ```
 
-Renderers produce a `StyledDoc` for a given wrap width. The desktop `DocViewer` maps it to `egui::text::LayoutJob`, and `clifexp-tui` maps it to `ratatui::text::Line`.
-A resize re-renders in a worker, and the scroll position is kept by mapping to the nearest source-anchor line.
+Renderers produce a `StyledDoc` for a given wrap width (0 = no wrap). `StyledDoc::dump()` is the text format for golden tests
+(`meta …`, then one `index @source|text` row per line with `[b i u dim code fg=… bg=…]…[/]` around styled spans, then outline, pages
+and links). The desktop `DocViewer` (`crates/clifexp/src/ui/doc_viewer.rs`) maps it to `egui::text::LayoutJob`, and `clifexp-tui`
+(`src/ui/doc.rs`) maps it to `ratatui::text::Line`. The desktop gives `code` spans without a `bg` a faint background; the TUI keeps
+their colors only, and drops all colors under `NO_COLOR`.
+
+Each host (TUI document tab, desktop preview pane, desktop document window) owns a `DocView` (`clifexp-core` `state::DocView`): the
+rendered `Arc<StyledDoc>`, `ViewMode` (`Formatted` default, `Source`), first visible display line, latest render width and request id,
+search, TOC visibility, loading and error. `RenderDoc` runs on a worker (`clifexp-core` `doc::RenderDocHandler`, one cancel token per
+tab). A width change waits `DOC_RESIZE_DEBOUNCE` (100 ms, on the tick) and then re-renders; the result is applied only for the latest
+request id, and the first visible line maps to its source line and back, so the anchor line stays on top. `AppState.windows_supported`
+(set by the desktop) turns document opens into `OpenDocWindow` with the pane's view mode instead of a tab.
 
 ## 8. Filesystem Access via `VirtualFs` (adr/0015)
 

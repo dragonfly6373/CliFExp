@@ -144,6 +144,12 @@ All renderers run on a worker, take `(bytes, width)` and produce a `StyledDoc` (
 | PDF | `pdf-extract` (see adr/0010) | Text per page. A form-feed or page boundary becomes `pages[]` start lines with a dim `── page n ──` separator. `:page n` jumps there. `:export txt [path]` writes the plain text (default `<name>.txt` next to the source; confirm on overwrite). Encrypted or failed PDFs → an error tab body with the reason. |
 | Code/Text | `syntect` (`default-fancy`, bundled syntaxes + themes, `two-face` for extra syntaxes optional) | Gutter of line numbers (width = digits of max + 1, dim). Highlighting is incremental per visible window plus a cache for large files: highlighting state is checkpointed every 1,000 lines. Lines longer than the width are soft-wrapped with a `↪` gutter. Tabs expand to 4. |
 
+Plain text (T051, `clifexp_render::text`): `render(text, width)` / `render_lines(lines, width)` expand tabs to stops of 4, replace
+other control characters with `U+FFFD`, and hard-wrap at `width` terminal cells (wide characters never split; 0 = no wrap). Every display
+line keeps its `source_line`. The Output tab renders its lines with width 0. Until the format renderers land (T053–T056) the document
+worker renders Markdown, HTML, code, text and data files with it: it reads at most 20 MB, replaces invalid UTF-8, sets the file name as
+`meta.title`, and gives PDF a one-line `PDF documents are not rendered yet.` body.
+
 Search (`/query` in a doc tab): smart-case literal search over the line texts. Matches are highlighted (reverse) and the current match uses the accent style. Status shows `match i/n`.
 
 TOC (`:toc` / `t`): in Desktop GUI document windows (ref: `project-info/ui-design/png/6_document_window.png`), a right-hand `CONTENTS` side panel listing `outline` with indentation by level and active section highlight; the preview pane has no TOC; in `clifexp-tui` document tabs, a left side panel (30% width, max 40 columns). While TOC is open, `j/k` or clicks jump to sections, and `Tab` swaps focus between TOC and content.

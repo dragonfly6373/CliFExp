@@ -1001,6 +1001,7 @@ dependencies = [
  "infer",
  "syntect",
  "tempfile",
+ "unicode-width",
  "zune-jpeg",
 ]
 

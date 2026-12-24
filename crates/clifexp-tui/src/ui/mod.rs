@@ -1,4 +1,5 @@
 pub mod cli;
+pub mod doc;
 pub mod explorer;
 pub mod layout;
 pub mod modal;
@@ -17,10 +18,8 @@ use std::borrow::Cow;
 
 use ratatui::style::{Color, Modifier, Style};
 use ratatui::symbols;
-use ratatui::text::Line;
-use ratatui::widgets::Paragraph;
 
-use clifexp_core::state::{AppState, Config, OutputTabState, Overlay, TabKind};
+use clifexp_core::state::{AppState, Config, Overlay, TabKind};
 
 use crate::image::ImageView;
 
@@ -263,8 +262,16 @@ pub fn draw(state: &AppState, frame: &mut Frame<'_>, images: &mut ImageView) {
                 explorer::render(state, frame, areas.viewport, &theme);
             }
         }
-        TabKind::Output(out) => render_output_viewport(out, frame, areas.viewport),
-        TabKind::Document(_) => {}
+        TabKind::Output(out) => doc::render(
+            frame,
+            areas.viewport,
+            &out.doc,
+            out.scroll,
+            !state.config.no_color,
+        ),
+        TabKind::Document(tab) => {
+            doc::render_view(frame, areas.viewport, &tab.view, &theme, !state.config.no_color);
+        }
     }
     status::render(state, frame, areas.status, &theme, images.protocol_name());
     cli::render(state, frame, areas.cli, &theme);
@@ -282,23 +289,4 @@ pub fn image_view_box(state: &AppState, area: Rect, images: &ImageView) -> Optio
     let areas = layout::split(area);
     let inner = modal::inner_area(modal::outer_area(state, modal_state, area, areas.viewport));
     Some(images.pixel_box(inner))
-}
-
-fn render_output_viewport(out: &OutputTabState, frame: &mut Frame<'_>, area: Rect) {
-    if area.width == 0 || area.height == 0 {
-        return;
-    }
-    let mut all_lines: Vec<Line<'_>> = Vec::with_capacity(out.total_lines());
-    if !out.command.is_empty() {
-        all_lines.push(Line::from(format!("$ {}", out.command)));
-    }
-    for line in &out.lines {
-        all_lines.push(Line::from(line.as_str()));
-    }
-    let visible: Vec<Line<'_>> = all_lines
-        .into_iter()
-        .skip(out.scroll)
-        .take(usize::from(area.height))
-        .collect();
-    frame.render_widget(Paragraph::new(visible), area);
 }

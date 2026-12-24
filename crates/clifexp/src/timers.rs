@@ -8,6 +8,7 @@ pub fn next_wake(state: &AppState, last_tick: Instant) -> Option<Instant> {
         state.status.message.as_ref().and_then(|m| m.expires_at),
         state.pending_key.map(|p| p.expires_at),
         state.explorer.preview.deadline,
+        state.next_doc_resize(),
         (state.status.active_jobs > 0).then(|| last_tick + TICK_INTERVAL),
     ]
     .into_iter()

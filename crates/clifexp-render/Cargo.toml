@@ -15,6 +15,7 @@ clifexp-platform.workspace = true
 image.workspace = true
 infer.workspace = true
 syntect.workspace = true
+unicode-width.workspace = true
 zune-jpeg.workspace = true
 
 [dev-dependencies]

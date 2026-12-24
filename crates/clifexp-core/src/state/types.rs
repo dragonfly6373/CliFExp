@@ -11,6 +11,8 @@ use clifexp_platform::listing::{ListOptions, is_dir_like};
 use clifexp_platform::meta::Entry;
 use clifexp_platform::path::normalize_user_path;
 use clifexp_platform::vfs::VPath;
+use clifexp_render::doc::StyledDoc;
+use clifexp_render::text;
 use nucleo_matcher::Matcher;
 
 use clifexp_engine::journal::Journal;
@@ -22,6 +24,7 @@ use crate::preview::PreviewContent;
 
 use crate::state::cli::CliState;
 use crate::state::clock::{Clock, SystemClock};
+use crate::state::doc_view::{DocView, ViewMode};
 use crate::state::filter::{filter_entries, new_matcher};
 use crate::state::history::NavHistory;
 use crate::state::keymap::PendingKey;
@@ -282,14 +285,10 @@ pub struct DocTabState {
     pub path: PathBuf,
     /// Normalized canonical path used for deduplication.
     pub canonical_path: PathBuf,
-    /// Vertical scroll offset in lines.
-    pub scroll: usize,
-    /// Active in-document search query.
-    pub search: String,
-    /// Whether the table of contents panel is visible.
-    pub toc_visible: bool,
-    /// Whether the document is still rendering.
-    pub loading: bool,
+    /// File the document is rendered from; `None` for built-in pages such as Help.
+    pub source: Option<VPath>,
+    /// Viewer state: rendered document, view mode, scroll, search and TOC.
+    pub view: DocView,
     /// Optional truncation notice when a text document exceeds the 20 MB guard.
     pub truncated_banner: Option<String>,
 }
@@ -299,8 +298,10 @@ pub struct DocTabState {
 pub struct OutputTabState {
     /// Command header displayed at the top of the Output tab.
     pub command: String,
-    /// Plain-text output lines until StyledDoc is implemented.
+    /// Output lines, starting with the `$ command` header line.
     pub lines: Vec<String>,
+    /// `lines` rendered by the plain-text renderer.
+    pub doc: Arc<StyledDoc>,
     /// Vertical scroll offset in lines.
     pub scroll: usize,
     /// Active in-document search query.
@@ -312,11 +313,27 @@ pub struct OutputTabState {
 }
 
 impl OutputTabState {
-    /// Returns total display line count including the command header when present.
+    /// Returns the number of display lines.
     #[must_use]
     pub fn total_lines(&self) -> usize {
-        self.lines.len() + usize::from(!self.command.is_empty())
+        self.doc.len()
     }
+
+    /// Creates the Output tab content for `command` and its `lines`.
+    #[must_use]
+    pub fn new(command: String, lines: Vec<String>) -> Self {
+        let doc = Arc::new(output_doc(&lines));
+        Self {
+            command,
+            lines,
+            doc,
+            ..Self::default()
+        }
+    }
+}
+
+fn output_doc(lines: &[String]) -> StyledDoc {
+    text::render_lines(lines.iter().map(String::as_str), 0)
 }
 
 /// Content variant of a tab.
@@ -429,11 +446,12 @@ impl TabSet {
     /// Opens a document tab for `path` or focuses an existing tab with the same normalized path.
     pub fn open_doc(&mut self, path: PathBuf) -> TabId {
         let canonical = normalize_user_path(&path.to_string_lossy(), Path::new(""), Path::new(""));
-        self.open_doc_canonical(path, &canonical).0
+        self.open_doc_canonical(VPath::local(path), &canonical).0
     }
 
-    /// Opens a document tab using `canonical` for deduplication, returning `(id, created)`.
-    pub fn open_doc_canonical(&mut self, path: PathBuf, canonical: &Path) -> (TabId, bool) {
+    /// Opens a document tab for `source` using `canonical` for deduplication, returning `(id, created)`.
+    pub fn open_doc_canonical(&mut self, source: VPath, canonical: &Path) -> (TabId, bool) {
+        let path = source.path.clone();
         let canonical_key = normalize_user_path(&canonical.to_string_lossy(), Path::new(""), Path::new(""));
         for (idx, tab) in self.tabs.iter().enumerate() {
             if let TabKind::Document(doc) = &tab.kind
@@ -455,10 +473,11 @@ impl TabSet {
             kind: TabKind::Document(DocTabState {
                 path,
                 canonical_path: canonical_key,
-                scroll: 0,
-                search: String::new(),
-                toc_visible: false,
-                loading: true,
+                source: Some(source),
+                view: DocView {
+                    loading: true,
+                    ..DocView::default()
+                },
                 truncated_banner: None,
             }),
         });
@@ -480,12 +499,7 @@ impl TabSet {
         let command = command.into();
         for (idx, tab) in self.tabs.iter_mut().enumerate() {
             if let TabKind::Output(out) = &mut tab.kind {
-                out.command = command;
-                out.lines = lines;
-                out.scroll = 0;
-                out.search.clear();
-                out.loading = false;
-                out.links.clear();
+                *out = OutputTabState::new(command, lines);
                 let id = tab.id;
                 self.active = idx;
                 return id;
@@ -496,14 +510,7 @@ impl TabSet {
         self.tabs.push(Tab {
             id,
             title: "Output".to_owned(),
-            kind: TabKind::Output(OutputTabState {
-                command,
-                lines,
-                scroll: 0,
-                search: String::new(),
-                loading: false,
-                links: Vec::new(),
-            }),
+            kind: TabKind::Output(OutputTabState::new(command, lines)),
         });
         self.active = self.tabs.len() - 1;
         id
@@ -526,10 +533,10 @@ impl TabSet {
         match &mut tab.kind {
             TabKind::Explorer => false,
             TabKind::Document(doc) => {
-                if doc.loading == loading {
+                if doc.view.loading == loading {
                     false
                 } else {
-                    doc.loading = loading;
+                    doc.view.loading = loading;
                     true
                 }
             }
@@ -647,10 +654,8 @@ impl TabSet {
             kind: TabKind::Document(DocTabState {
                 path: PathBuf::from("Help"),
                 canonical_path: PathBuf::from("Help"),
-                scroll: 0,
-                search: String::new(),
-                toc_visible: false,
-                loading: false,
+                source: None,
+                view: DocView::with_doc(StyledDoc::message(HELP_PLACEHOLDER)),
                 truncated_banner: None,
             }),
         });
@@ -659,8 +664,15 @@ impl TabSet {
     }
 }
 
+/// Body of the Help tab until the help page is written.
+pub const HELP_PLACEHOLDER: &str =
+    "Help\n\nThe help page is not written yet.\nPress Ctrl+Tab to go back, or :q to close this tab.";
+
 /// Default visible row count when terminal height is not yet known.
 pub const DEFAULT_VISIBLE_ROWS: usize = 20;
+
+/// Rows occupied by tab bar, status line, and CLI line around a document.
+pub const DOC_CHROME_ROWS: u16 = 3;
 
 /// Rows occupied by tab bar, explorer header, status line, and CLI line.
 pub const EXPLORER_CHROME_ROWS: u16 = 4;
@@ -756,6 +768,8 @@ pub struct PreviewState {
     pub req: ReqSlot,
     /// Path shown instead of the selected entry (desktop Properties), until the selection changes.
     pub pinned: Option<PreviewPin>,
+    /// Document viewer state of the pane; a document window opened from the pane starts from its view mode.
+    pub doc: DocView,
 }
 
 /// A preview target chosen explicitly rather than by the Explorer cursor.
@@ -937,6 +951,7 @@ impl ExplorerState {
                 loading: false,
                 req: ReqSlot::new(),
                 pinned: None,
+                doc: DocView::new(ViewMode::Formatted),
             },
             row_cache: RefCell::new(None),
             matcher: RefCell::new(None),
@@ -1287,6 +1302,8 @@ pub struct AppState {
     pub image_target: (u32, u32),
     /// Whether the frontend shows a filmstrip, so thumbnails are decoded for the image modal.
     pub image_thumbnails: bool,
+    /// Whether the frontend opens documents in their own windows instead of document tabs.
+    pub windows_supported: bool,
     /// Bottom CLI line state.
     pub cli: CliState,
     /// Status line state.
@@ -1332,6 +1349,7 @@ impl AppState {
             overlay: Overlay::None,
             image_target: DEFAULT_IMAGE_TARGET,
             image_thumbnails: false,
+            windows_supported: false,
             cli: CliState::default(),
             status: StatusLine::default(),
             config: Config::default(),
@@ -1386,8 +1404,33 @@ impl AppState {
 
     /// Returns `true` when the tick thread should run in short-tick mode for pending timers.
     #[must_use]
-    pub const fn needs_short_tick(&self) -> bool {
-        self.explorer.preview.deadline.is_some()
+    pub fn needs_short_tick(&self) -> bool {
+        self.explorer.preview.deadline.is_some() || self.next_doc_resize().is_some()
+    }
+
+    /// Earliest debounce deadline of a document tab waiting to re-render at a new width.
+    #[must_use]
+    pub fn next_doc_resize(&self) -> Option<Instant> {
+        self.tabs
+            .tabs
+            .iter()
+            .filter_map(|tab| match &tab.kind {
+                TabKind::Document(doc) => doc.view.resize.map(|pending| pending.deadline),
+                _ => None,
+            })
+            .min()
+    }
+
+    /// Rows of the document viewport below the tab bar and above the status and CLI lines.
+    #[must_use]
+    pub fn doc_rows(&self) -> usize {
+        usize::from(self.viewport_size.1.saturating_sub(DOC_CHROME_ROWS)).max(1)
+    }
+
+    /// Wrap width of the document viewport, in cells.
+    #[must_use]
+    pub fn doc_width(&self) -> usize {
+        usize::from(self.viewport_size.0)
     }
 }
 

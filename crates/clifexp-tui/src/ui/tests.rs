@@ -61,10 +61,10 @@ fn five_tab_overflow_state() -> AppState {
             .open_doc(PathBuf::from("/home/user/projects/clifexp").join(name));
     }
     if let TabKind::Document(doc) = &mut state.tabs.tabs[1].kind {
-        doc.loading = false;
+        doc.view.loading = false;
     }
     if let TabKind::Document(doc) = &mut state.tabs.tabs[2].kind {
-        doc.loading = false;
+        doc.view.loading = false;
     }
     state.tabs.select(2);
     state
@@ -237,7 +237,11 @@ fn tabbar_loading_and_output_100x30() {
         .open_doc(PathBuf::from("/home/user/projects/clifexp/README.md"));
     let _ = state.tabs.open_or_replace_output(
         "ls -la",
-        vec!["drwxr-xr-x src".to_owned(), "-rw-r--r-- Cargo.toml".to_owned()],
+        vec![
+            "$ ls -la".to_owned(),
+            "drwxr-xr-x src".to_owned(),
+            "-rw-r--r-- Cargo.toml".to_owned(),
+        ],
     );
     let (buffer, cursor) = render_frame(&state, 100, 30);
     let tab_row: String = (0..100).map(|x| buffer[(x, 0)].symbol()).collect();
@@ -1229,4 +1233,191 @@ fn shortened_paths_use_ascii_in_ascii_mode() {
         .collect();
     assert!(text.contains("..."), "{text}");
     assert!(text.is_ascii(), "{text}");
+}
+
+fn synthetic_doc() -> clifexp_render::doc::StyledDoc {
+    use clifexp_render::doc::{DocKind, DocMeta, SColor, SLine, SStyle, StyledDoc};
+
+    let heading = SStyle {
+        bold: true,
+        fg: Some(SColor::Ansi(4)),
+        ..SStyle::PLAIN
+    };
+    let code = SStyle {
+        code: true,
+        fg: Some(SColor::Rgb(200, 80, 40)),
+        ..SStyle::PLAIN
+    };
+    let mut lines = Vec::new();
+    for section in 0..6 {
+        let source = section * 20;
+        let mut title = SLine::new(source);
+        title.push(format!("Section {section}"), heading);
+        lines.push(title);
+        for row in 1..20 {
+            let mut body = SLine::new(source + row);
+            body.push(
+                format!("Body line {} of section {section}, calls ", source + row),
+                SStyle::PLAIN,
+            );
+            body.push(format!("fn_{row}()"), code);
+            body.push(" and ", SStyle::PLAIN);
+            body.push(
+                "returns",
+                SStyle {
+                    italic: true,
+                    ..SStyle::PLAIN
+                },
+            );
+            lines.push(body);
+        }
+    }
+    StyledDoc {
+        meta: DocMeta {
+            kind: DocKind::Markdown,
+            title: Some("guide.md".to_owned()),
+            wrap_width: 100,
+            source_lines: lines.len(),
+        },
+        lines,
+        ..StyledDoc::default()
+    }
+}
+
+fn doc_tab_state() -> AppState {
+    let mut state = base_state();
+    state.viewport_size = (100, 30);
+    let effects = update(
+        &mut state,
+        AppEvent::OpenTab {
+            path: PathBuf::from("/home/user/projects/clifexp/guide.md"),
+            canonical: None,
+        },
+    );
+    let [
+        clifexp_core::event::Effect::RenderDoc {
+            tab_id, req, width, ..
+        },
+    ] = effects.as_slice()
+    else {
+        panic!("expected RenderDoc: {effects:?}");
+    };
+    assert_eq!(*width, 100);
+    let _ = update(
+        &mut state,
+        AppEvent::DocRendered {
+            tab_id: *tab_id,
+            req: *req,
+            result: Ok(synthetic_doc()),
+        },
+    );
+    state
+}
+
+fn scroll_doc_to(state: &mut AppState, line: usize) {
+    let rows = state.doc_rows();
+    if let TabKind::Document(doc) = &mut state.tabs.active_tab_mut().kind {
+        let _ = doc.view.scroll_to(line, rows);
+    }
+}
+
+#[test]
+fn document_tab_top_100x30() {
+    let state = doc_tab_state();
+    insta::assert_snapshot!(render_snapshot(&state, 100, 30));
+}
+
+#[test]
+fn document_tab_middle_100x30() {
+    let mut state = doc_tab_state();
+    scroll_doc_to(&mut state, 50);
+    insta::assert_snapshot!(render_snapshot(&state, 100, 30));
+}
+
+#[test]
+fn document_tab_bottom_100x30() {
+    let mut state = doc_tab_state();
+    let _ = update(
+        &mut state,
+        AppEvent::Action(clifexp_core::state::Action::ScrollBottom),
+    );
+    insta::assert_snapshot!(render_snapshot(&state, 100, 30));
+}
+
+#[test]
+fn document_tab_status_line_reports_line_total_and_percent() {
+    let mut state = doc_tab_state();
+    let status_row = |state: &AppState| {
+        let (buffer, _) = render_frame(state, 100, 30);
+        (0..100)
+            .map(|x| buffer[(x, 28)].symbol().to_owned())
+            .collect::<String>()
+    };
+    assert!(
+        status_row(&state).contains("Line 1/120 (22%)"),
+        "{}",
+        status_row(&state)
+    );
+    scroll_doc_to(&mut state, 50);
+    assert!(
+        status_row(&state).contains("Line 51/120 (64%)"),
+        "{}",
+        status_row(&state)
+    );
+    scroll_doc_to(&mut state, usize::MAX);
+    assert!(
+        status_row(&state).contains("Line 94/120 (100%)"),
+        "{}",
+        status_row(&state)
+    );
+}
+
+#[test]
+fn document_tab_spans_keep_their_styles_and_drop_colors_with_no_color() {
+    let mut state = doc_tab_state();
+    let (buffer, _) = render_frame(&state, 100, 30);
+    let heading = buffer[(0, 1)].style();
+    assert_eq!(buffer[(0, 1)].symbol(), "S");
+    assert_eq!(heading.fg, Some(Color::Indexed(4)));
+    assert!(heading.add_modifier.contains(Modifier::BOLD));
+    let code_x = u16::try_from("Body line 1 of section 0, calls ".len()).expect("x");
+    assert_eq!(buffer[(code_x, 2)].style().fg, Some(Color::Rgb(200, 80, 40)));
+
+    state.config.no_color = true;
+    let (buffer, _) = render_frame(&state, 100, 30);
+    assert!(buffer[(0, 1)].style().add_modifier.contains(Modifier::BOLD));
+    assert_no_ansi_colors(&buffer);
+}
+
+#[test]
+fn document_tab_shows_rendering_then_error_before_a_document_arrives() {
+    let mut state = base_state();
+    state.viewport_size = (100, 30);
+    let effects = update(
+        &mut state,
+        AppEvent::OpenTab {
+            path: PathBuf::from("/tmp/missing.md"),
+            canonical: None,
+        },
+    );
+    let (buffer, _) = render_frame(&state, 100, 30);
+    let row = |buffer: &Buffer| {
+        (0..40)
+            .map(|x| buffer[(x, 1)].symbol().to_owned())
+            .collect::<String>()
+    };
+    assert!(row(&buffer).starts_with(crate::ui::doc::LOADING_TEXT));
+    let [clifexp_core::event::Effect::RenderDoc { tab_id, req, .. }] = effects.as_slice() else {
+        panic!("expected RenderDoc");
+    };
+    let _ = update(
+        &mut state,
+        AppEvent::DocRendered {
+            tab_id: *tab_id,
+            req: *req,
+            result: Err("missing.md: not found".to_owned()),
+        },
+    );
+    let (buffer, _) = render_frame(&state, 100, 30);
+    assert!(row(&buffer).starts_with("missing.md: not found"));
 }

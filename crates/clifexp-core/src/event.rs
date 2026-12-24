@@ -17,6 +17,7 @@ use clifexp_platform::listing::{self, ListOptions};
 use clifexp_platform::meta::{Entry, EntryKind};
 use clifexp_platform::vfs::{VPath, VfsCaps, VfsRegistry};
 use clifexp_render::classify::{self, OpenTarget};
+use clifexp_render::doc::StyledDoc;
 use crossbeam_channel::{Receiver, RecvTimeoutError, Sender};
 
 use clifexp_engine::exec::{CommandOutcome, PromptRequest};
@@ -25,7 +26,7 @@ use crate::command::{CommandRequest, ReplyTx};
 use crate::image::DecodedImage;
 use crate::input::KeyInput;
 use crate::preview::PreviewContent;
-use crate::state::{Action, ReqId, TabId};
+use crate::state::{Action, ReqId, TabId, ViewMode};
 
 pub const TICK_INTERVAL: Duration = Duration::from_millis(250);
 pub const SHORT_TICK_INTERVAL: Duration = Duration::from_millis(20);
@@ -126,9 +127,10 @@ pub enum AppEvent {
         path: PathBuf,
         canonical: Option<PathBuf>,
     },
-    #[allow(dead_code)]
-    DocLoaded {
+    DocRendered {
         tab_id: TabId,
+        req: ReqId,
+        result: Result<StyledDoc, String>,
     },
     #[allow(dead_code)]
     CloseTab {
@@ -249,10 +251,16 @@ pub enum Effect {
         paths: Vec<PathBuf>,
         size: (u32, u32),
     },
-    #[allow(dead_code)]
     RenderDoc {
         tab_id: TabId,
-        path: PathBuf,
+        req: ReqId,
+        path: VPath,
+        width: usize,
+        mode: ViewMode,
+    },
+    OpenDocWindow {
+        path: VPath,
+        mode: ViewMode,
     },
     RunCommand(CommandRequest),
     CancelCommands,
