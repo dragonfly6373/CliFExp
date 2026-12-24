@@ -30,7 +30,7 @@ pub use req::{ReqId, ReqSlot};
 pub use types::{
     AppState, CachedRow, CliMode, CommandState, Config, ConfirmAction, ConfirmState, DEFAULT_VISIBLE_ROWS,
     DocTabState, EXPLORER_CHROME_ROWS, ExplorerState, Focus, INFO_MESSAGE_TTL, ImageModalState, MessageLevel,
-    OutputTabState, Overlay, PREVIEW_DEBOUNCE, PreviewState, RowCacheKey, RowFormatCache, RunningCommand,
-    StatusLine, StatusMessage, Tab, TabId, TabKind, TabSet,
+    OutputTabState, Overlay, PREVIEW_DEBOUNCE, PreviewPin, PreviewState, RowCacheKey, RowFormatCache,
+    RunningCommand, StatusLine, StatusMessage, Tab, TabId, TabKind, TabSet,
 };
-pub use update::update;
+pub use update::{INVALID_FOLDER_NAME, update, validate_folder_name};

@@ -31,10 +31,10 @@ modal_percent = 80
 icons = false                 # nerd-font icons (off by default)
 theme = "terminal"            # terminal (16-color) | truecolor theme name for syntect
 date_format = "%Y-%m-%d %H:%M"
-# Desktop only, planned (adr/0022 proposed; T066/T067):
-# density = "comfortable"     # comfortable (48 px rows) | compact (28 px rows)
-# tab_bar = "auto"            # auto (hidden while only the Explorer tab is open) | always
-# client_decorations = false  # true: draw window controls in the header bar instead of OS decorations
+# Desktop only (adr/0022):
+tab_bar = "auto"              # auto (hidden while only the Explorer tab is open) | always
+client_decorations = false    # true: draw window controls in the header bar instead of OS decorations (read at startup)
+# density = "comfortable"     # planned (T067): comfortable (48 px rows) | compact (28 px rows)
 
 [cache]                       # v2.5
 remote_max_bytes = 1_073_741_824
@@ -59,6 +59,10 @@ keep_selection_on_cd = false
 ```
 
 Loaded at startup into `Config` (serde + `toml`). `:config reload` re-reads the file (v1.5), and `:config path` prints its location.
+
+Desktop theme: the egui palette follows the OS light/dark setting (`ThemePreference::System`). The environment variable
+`CLIFEXP_THEME=dark|light` forces one theme (screenshots, testing); any other value means `system`. There is no config key for it
+until Preferences (T059).
 
 ## 2. Persisted Data Files (`data_dir`)
 

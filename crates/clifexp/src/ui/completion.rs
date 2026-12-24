@@ -1,7 +1,7 @@
 use clifexp_core::event::AppEvent;
 use clifexp_core::state::{AppState, CandidateKind, CliMode, CompletionView, Focus, relative_age};
 use egui::text::{LayoutJob, TextFormat};
-use egui::{Align2, Color32, FontFamily, FontId, Frame, Id, Order, Pos2, Sense, TextStyle, Ui, pos2, vec2};
+use egui::{Align2, FontFamily, FontId, Frame, Id, Order, Pos2, Sense, TextStyle, Ui, pos2, vec2};
 use egui_material_icons::MaterialIcon;
 use egui_material_icons::icons::{
     ICON_ARROW_DOWNWARD, ICON_ARROW_UPWARD, ICON_DESCRIPTION, ICON_FOLDER, ICON_HISTORY, ICON_TERMINAL,
@@ -54,7 +54,14 @@ fn item_window(view: &CompletionView) -> (usize, usize) {
     (start, (start + VISIBLE_ITEMS).min(len))
 }
 
-pub fn show(ui: &Ui, state: &AppState, anchor: Pos2, max_width: f32, intents: &mut Vec<AppEvent>) {
+pub fn show(
+    ui: &Ui,
+    state: &AppState,
+    anchor: Pos2,
+    pivot: Align2,
+    max_width: f32,
+    intents: &mut Vec<AppEvent>,
+) {
     let Some(view) = visible(state) else {
         return;
     };
@@ -62,7 +69,7 @@ pub fn show(ui: &Ui, state: &AppState, anchor: Pos2, max_width: f32, intents: &m
     egui::Area::new(Id::unique("cli-completion"))
         .order(Order::Foreground)
         .fixed_pos(anchor)
-        .pivot(Align2::LEFT_BOTTOM)
+        .pivot(pivot)
         .show(ui.ctx(), |ui| {
             Frame::popup(ui.style()).show(ui, |ui| {
                 ui.set_width(width);
@@ -160,10 +167,10 @@ impl Row<'_> {
         let (text_color, strong, weak, icon_color) = if self.selected {
             ui.painter().rect_filled(rect, 4.0, theme::ACCENT);
             (
-                Color32::WHITE,
-                Color32::WHITE,
-                Color32::from_white_alpha(200),
-                Color32::WHITE,
+                theme::ON_ACCENT,
+                theme::ON_ACCENT,
+                theme::ON_ACCENT.gamma_multiply(0.8),
+                theme::ON_ACCENT,
             )
         } else {
             if response.hovered() {

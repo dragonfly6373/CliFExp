@@ -30,7 +30,8 @@ fn main() -> ExitCode {
         .with_title("clifexp")
         .with_app_id("clifexp")
         .with_inner_size(DEFAULT_WINDOW)
-        .with_min_inner_size(MIN_WINDOW);
+        .with_min_inner_size(MIN_WINDOW)
+        .with_decorations(!loaded_config.config.ui.client_decorations);
     if let Some(icon) = icon::window_icon() {
         viewport = viewport.with_icon(icon);
     }

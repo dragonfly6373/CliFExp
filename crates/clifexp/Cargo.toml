@@ -12,6 +12,7 @@ readme.workspace = true
 
 [dependencies]
 clifexp-core.workspace = true
+clifexp-engine.workspace = true
 clifexp-platform.workspace = true
 clifexp-render.workspace = true
 

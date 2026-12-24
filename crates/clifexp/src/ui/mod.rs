@@ -1,21 +1,27 @@
 mod central;
 mod cli;
 mod completion;
+mod dialogs;
 mod explorer;
 mod header;
 mod image_modal;
 mod preview;
+mod search;
 mod sidebar;
 mod status;
 mod tabbar;
 
+use std::path::PathBuf;
+
 use clifexp_core::event::AppEvent;
 use clifexp_core::state::{Action, AppState, ConfirmAction, Overlay};
-use egui::{Frame, Id, Margin, Modal, Panel, PointerButton, Ui};
+use egui::{Align2, Frame, Id, Margin, Modal, Panel, PointerButton, Ui};
 use time::UtcOffset;
 
 use crate::explorer::FileKinds;
+use crate::input::ShellShortcut;
 use crate::places::Places;
+use crate::shell::{self, Sidebar};
 use crate::theme;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -23,6 +29,25 @@ pub enum ViewMode {
     #[default]
     List,
     Grid,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct NewFolderPrompt {
+    pub parent: PathBuf,
+    pub name: String,
+    pub error: Option<&'static str>,
+    pub focused: bool,
+}
+
+impl NewFolderPrompt {
+    pub const fn new(parent: PathBuf) -> Self {
+        Self {
+            parent,
+            name: String::new(),
+            error: None,
+            focused: false,
+        }
+    }
 }
 
 #[derive(Debug)]
@@ -33,6 +58,11 @@ pub struct UiState {
     pub list: explorer::ListScroll,
     pub utc_offset: UtcOffset,
     pub textures: image_modal::ImageTextures,
+    pub sidebar: Sidebar,
+    pub location_editing: bool,
+    pub location_fresh: bool,
+    pub new_folder: Option<NewFolderPrompt>,
+    pub about_open: bool,
 }
 
 impl Default for UiState {
@@ -44,6 +74,24 @@ impl Default for UiState {
             list: explorer::ListScroll::default(),
             utc_offset: UtcOffset::UTC,
             textures: image_modal::ImageTextures::default(),
+            sidebar: Sidebar::default(),
+            location_editing: false,
+            location_fresh: false,
+            new_folder: None,
+            about_open: false,
+        }
+    }
+}
+
+impl UiState {
+    pub const fn egui_owns_keys(&self) -> bool {
+        self.new_folder.is_some() || self.about_open
+    }
+
+    pub fn sync_location(&mut self, state: &AppState) {
+        if !shell::location_editing(state, self.location_editing) {
+            self.location_editing = false;
+            self.location_fresh = false;
         }
     }
 }
@@ -54,34 +102,95 @@ pub struct DrawCtx<'a> {
     pub intents: &'a mut Vec<AppEvent>,
 }
 
+impl DrawCtx<'_> {
+    pub fn start_location_edit(&mut self) {
+        if !self.state.tabs.is_explorer_active() || !matches!(self.state.overlay, Overlay::None) {
+            return;
+        }
+        self.intents.push(AppEvent::Action(Action::FocusCliCommand));
+        self.intents.push(AppEvent::Paste(shell::location_prefill(
+            &self.state.explorer.cwd.path,
+        )));
+        self.ui_state.location_editing = true;
+        self.ui_state.location_fresh = true;
+    }
+
+    pub fn open_new_folder(&mut self, parent: PathBuf) {
+        self.ui_state.new_folder = Some(NewFolderPrompt::new(parent));
+    }
+}
+
+pub fn shell_shortcut(shortcut: ShellShortcut, ctx: &mut DrawCtx<'_>, width: f32) {
+    if !matches!(ctx.state.overlay, Overlay::None) {
+        return;
+    }
+    let cwd = ctx.state.explorer.cwd.path.clone();
+    match shortcut {
+        ShellShortcut::EditLocation => ctx.start_location_edit(),
+        ShellShortcut::ToggleSidebar => ctx.ui_state.sidebar.toggle(width),
+        ShellShortcut::NewFolder => {
+            if ctx.state.tabs.is_explorer_active() {
+                ctx.open_new_folder(cwd);
+            }
+        }
+        ShellShortcut::Properties => {
+            if ctx.state.tabs.is_explorer_active() {
+                ctx.intents.push(AppEvent::ShowProperties(cwd));
+            }
+        }
+    }
+}
+
 pub fn draw(ui: &mut Ui, ctx: &mut DrawCtx<'_>, viewport_cells: &mut Option<(u16, u16)>) {
+    let palette = theme::palette(ui.visuals());
+    let width = ui.ctx().content_rect().width();
+    let sidebar_visible = ctx.ui_state.sidebar.visible(width);
+    let decorations = ctx.state.config.file.ui.client_decorations;
     Panel::bottom("status")
         .exact_size(theme::STATUS_HEIGHT)
         .frame(Frame::side_top_panel(ui.style()).inner_margin(Margin::symmetric(8, 2)))
         .show(ui, |ui| status::show(ui, ctx.state));
-    Panel::left("places")
-        .resizable(true)
-        .default_size(theme::SIDEBAR_WIDTH)
-        .min_size(140.0)
-        .max_size(360.0)
-        .frame(Frame::side_top_panel(ui.style()).inner_margin(Margin {
-            left: 8,
-            right: 8,
-            top: 0,
-            bottom: 4,
-        }))
-        .show(ui, |ui| sidebar::show(ui, ctx));
-    let bar = Frame::side_top_panel(ui.style()).inner_margin(Margin::symmetric(8, 4));
-    Panel::top("header")
+    if sidebar_visible {
+        Panel::left("places")
+            .resizable(true)
+            .default_size(theme::SIDEBAR_WIDTH)
+            .min_size(160.0)
+            .max_size(360.0)
+            .frame(
+                Frame::side_top_panel(ui.style())
+                    .fill(palette.sidebar)
+                    .inner_margin(Margin {
+                        left: 8,
+                        right: 8,
+                        top: 0,
+                        bottom: 4,
+                    }),
+            )
+            .show(ui, |ui| sidebar::show(ui, ctx, decorations));
+    }
+    let bar = Frame::side_top_panel(ui.style())
+        .fill(palette.header)
+        .inner_margin(Margin::symmetric(8, 4));
+    let pill = Panel::top("header")
         .exact_size(theme::HEADER_HEIGHT)
         .frame(bar)
-        .show(ui, |ui| header::show(ui, ctx));
-    Panel::top("tabs")
-        .exact_size(theme::TAB_BAR_HEIGHT)
-        .frame(Frame::side_top_panel(ui.style()).inner_margin(Margin::symmetric(8, 0)))
-        .show(ui, |ui| tabbar::show(ui, ctx.state, ctx.intents));
+        .show(ui, |ui| header::show(ui, ctx, sidebar_visible, decorations))
+        .inner;
+    if shell::search_visible(ctx.state) {
+        Panel::top("search")
+            .exact_size(theme::SEARCH_BAR_HEIGHT)
+            .frame(Frame::side_top_panel(ui.style()).fill(palette.window))
+            .show(ui, |ui| search::show(ui, ctx));
+    }
+    if shell::tab_bar_visible(ctx.state.config.file.ui.tab_bar, ctx.state.tabs.len()) {
+        Panel::top("tabs")
+            .exact_size(theme::TAB_BAR_HEIGHT)
+            .frame(Frame::side_top_panel(ui.style()).inner_margin(Margin::symmetric(8, 0)))
+            .show(ui, |ui| tabbar::show(ui, ctx.state, ctx.intents));
+    }
     let free = ui.available_rect_before_wrap();
-    let cli_layout = cli::layout(ui, ctx.state, free.width(), free.height());
+    let idle = shell::cli_bar_hidden(ctx.state, ctx.ui_state.location_editing);
+    let cli_layout = cli::layout(ui, ctx.state, free.width(), free.height(), idle);
     let cli_rect = Panel::bottom("cli")
         .exact_size(cli_layout.height())
         .frame(
@@ -92,15 +201,28 @@ pub fn draw(ui: &mut Ui, ctx: &mut DrawCtx<'_>, viewport_cells: &mut Option<(u16
         .show(ui, |ui| cli::show(ui, &cli_layout, ctx.intents))
         .response
         .rect;
-    let left = f32::from(cli::margin().left);
-    completion::show(
-        ui,
-        ctx.state,
-        egui::pos2(cli_rect.left() + left, cli_rect.top() - 4.0),
-        cli_rect.width() - left * 2.0,
-        ctx.intents,
-    );
+    if shell::location_editing(ctx.state, ctx.ui_state.location_editing) {
+        completion::show(
+            ui,
+            ctx.state,
+            egui::pos2(pill.left(), pill.bottom() + 4.0),
+            Align2::LEFT_TOP,
+            pill.width(),
+            ctx.intents,
+        );
+    } else {
+        let left = f32::from(cli::margin().left);
+        completion::show(
+            ui,
+            ctx.state,
+            egui::pos2(cli_rect.left() + left, cli_rect.top() - 4.0),
+            Align2::LEFT_BOTTOM,
+            cli_rect.width() - left * 2.0,
+            ctx.intents,
+        );
+    }
     let central = egui::CentralPanel::default()
+        .frame(Frame::central_panel(ui.style()).fill(palette.view))
         .show(ui, |ui| {
             *viewport_cells = Some(central::show(ui, ctx));
         })
@@ -109,6 +231,11 @@ pub fn draw(ui: &mut Ui, ctx: &mut DrawCtx<'_>, viewport_cells: &mut Option<(u16
     image_modal::show(ui, ctx, central);
     pointer_history(ui, ctx);
     confirm(ui, ctx.state, ctx.intents);
+    dialogs::new_folder(ui, ctx);
+    dialogs::about(ui, ctx);
+    if decorations {
+        header::resize_edges(ui);
+    }
 }
 
 fn pointer_history(ui: &Ui, ctx: &mut DrawCtx<'_>) {

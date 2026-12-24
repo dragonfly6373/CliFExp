@@ -14,6 +14,7 @@ use crate::event::{AppEvent, Effect};
 use crate::image::{THUMBNAIL_SIZE, zoom_in_step, zoom_out_step};
 use crate::preview::PreviewContent;
 use clifexp_engine::exec::Choice;
+use clifexp_engine::syntax::quote;
 
 use crate::state::command_flow;
 use crate::state::completion;
@@ -23,7 +24,7 @@ use crate::state::keymap::{
 };
 use crate::state::types::{
     AppState, CliMode, ConfirmAction, ConfirmState, ExplorerState, Focus, ImageModalState, MessageLevel,
-    Overlay, PREVIEW_DEBOUNCE, TabKind,
+    Overlay, PREVIEW_DEBOUNCE, PreviewPin, TabKind,
 };
 use crate::state::ui_commands;
 
@@ -312,6 +313,8 @@ fn update_event(state: &mut AppState, event: AppEvent) -> Vec<Effect> {
             }
             Vec::new()
         }
+        AppEvent::NewFolder { parent, name } => new_folder(state, &parent, &name),
+        AppEvent::ShowProperties(path) => show_properties(state, path),
         AppEvent::Action(action) => dispatch_action(state, action),
         AppEvent::Navigate(path) => navigate_to(state, &path),
         AppEvent::SelectTab(id) => {
@@ -379,11 +382,83 @@ fn handle_tick(state: &mut AppState) -> Vec<Effect> {
     effects
 }
 
+/// Error shown when a New Folder name is empty, `.`/`..`, or contains a path separator.
+pub const INVALID_FOLDER_NAME: &str = "invalid folder name";
+
+/// Checks a New Folder name: not empty, not `.`/`..`, and without `/` or `\\`.
+///
+/// # Errors
+/// Returns [`INVALID_FOLDER_NAME`] for a name that can't be created as one folder.
+pub fn validate_folder_name(name: &str) -> Result<&str, &'static str> {
+    let name = name.trim();
+    if name.is_empty() || name == "." || name == ".." || name.contains(['/', '\\']) {
+        return Err(INVALID_FOLDER_NAME);
+    }
+    Ok(name)
+}
+
+fn new_folder(state: &mut AppState, parent: &Path, name: &str) -> Vec<Effect> {
+    let name = match validate_folder_name(name) {
+        Ok(name) => name,
+        Err(message) => {
+            state.status.set_error(message);
+            state.dirty = true;
+            return Vec::new();
+        }
+    };
+    let target = if parent == state.explorer.cwd.path {
+        PathBuf::from(name)
+    } else {
+        parent.join(name)
+    };
+    let line = format!("mkdir {}", quote(&target.to_string_lossy()));
+    command_flow::start_command(state, line)
+}
+
+fn show_properties(state: &mut AppState, path: PathBuf) -> Vec<Effect> {
+    state.config.file.preview.enabled = true;
+    state.dirty = true;
+    if !state.is_preview_visible() {
+        state.set_warn("the window is too narrow for the preview pane");
+        return Vec::new();
+    }
+    let anchor = state.explorer.selected_entry().map(|e| e.path.clone());
+    let _ = state.explorer.preview.req.next();
+    state.explorer.preview.loading = false;
+    state.explorer.preview.pinned = Some(PreviewPin {
+        path: path.clone(),
+        anchor,
+    });
+    state.explorer.preview.pending_path = Some(VPath {
+        backend: state.explorer.cwd.backend.clone(),
+        path,
+    });
+    state.explorer.preview.deadline = Some(state.clock.now());
+    Vec::new()
+}
+
 pub(super) fn schedule_preview(state: &mut AppState, force: bool) {
     if !state.is_preview_visible() {
         state.explorer.preview.pending_path = None;
         state.explorer.preview.deadline = None;
         return;
+    }
+    if let Some(pin) = &state.explorer.preview.pinned {
+        let selected = state.explorer.selected_entry().map(|e| &e.path);
+        if selected == pin.anchor.as_ref() {
+            if force {
+                let path = pin.path.clone();
+                let _ = state.explorer.preview.req.next();
+                state.explorer.preview.loading = false;
+                state.explorer.preview.pending_path = Some(VPath {
+                    backend: state.explorer.cwd.backend.clone(),
+                    path,
+                });
+                state.explorer.preview.deadline = Some(state.clock.now() + PREVIEW_DEBOUNCE);
+            }
+            return;
+        }
+        state.explorer.preview.pinned = None;
     }
     let target = state.explorer.selected_entry().map(|e| VPath {
         backend: state.explorer.cwd.backend.clone(),
@@ -2283,6 +2358,115 @@ mod tests {
                 .iter()
                 .any(|e| matches!(e, Effect::DecodeImage { path, .. } if path == Path::new("/tmp/c.png")))
         );
+    }
+
+    fn run_lines(effects: &[Effect]) -> Vec<String> {
+        effects
+            .iter()
+            .filter_map(|effect| match effect {
+                Effect::RunCommand(request) => Some(request.line.clone()),
+                _ => None,
+            })
+            .collect()
+    }
+
+    #[test]
+    fn new_folder_runs_mkdir_through_the_engine() {
+        let mut state = new_state();
+        let effects = update(
+            &mut state,
+            AppEvent::NewFolder {
+                parent: PathBuf::from("/tmp"),
+                name: "  photos ".to_owned(),
+            },
+        );
+        assert_eq!(run_lines(&effects), ["mkdir photos"]);
+        assert_eq!(state.status.active_jobs, 1);
+
+        let effects = update(
+            &mut state,
+            AppEvent::NewFolder {
+                parent: PathBuf::from("/srv/data"),
+                name: "my folder".to_owned(),
+            },
+        );
+        assert_eq!(run_lines(&effects), ["mkdir '/srv/data/my folder'"]);
+    }
+
+    #[test]
+    fn new_folder_rejects_names_that_are_not_one_folder() {
+        for name in ["", "   ", ".", "..", "a/b", "a\\b"] {
+            let mut state = new_state();
+            let effects = update(
+                &mut state,
+                AppEvent::NewFolder {
+                    parent: PathBuf::from("/tmp"),
+                    name: name.to_owned(),
+                },
+            );
+            assert!(effects.is_empty(), "{name:?}");
+            assert_eq!(
+                state.status.message.as_ref().map(|m| m.text.as_str()),
+                Some(INVALID_FOLDER_NAME),
+                "{name:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn show_properties_previews_the_folder_now() {
+        let mut state = new_state();
+        state.viewport_size = (200, 40);
+        state.config.file.preview.enabled = false;
+        let _ = update(&mut state, AppEvent::ShowProperties(PathBuf::from("/tmp")));
+        assert!(state.config.file.preview.enabled);
+        assert_eq!(
+            state
+                .explorer
+                .preview
+                .pending_path
+                .as_ref()
+                .map(|p| p.path.clone()),
+            Some(PathBuf::from("/tmp"))
+        );
+        let effects = update(&mut state, AppEvent::Tick);
+        assert!(
+            effects
+                .iter()
+                .any(|e| matches!(e, Effect::LoadPreview { path, .. } if path.path == Path::new("/tmp")))
+        );
+
+        let req = effects
+            .iter()
+            .find_map(|e| match e {
+                Effect::LoadPreview { req, .. } => Some(*req),
+                _ => None,
+            })
+            .expect("load preview");
+        let _ = update(
+            &mut state,
+            AppEvent::PreviewLoaded {
+                req,
+                path: VPath::local("/tmp"),
+                result: Ok(PreviewContent::Directory {
+                    entries: Vec::new(),
+                    total: 0,
+                    truncated: false,
+                }),
+            },
+        );
+        assert_eq!(
+            state.explorer.preview.path.as_ref().map(|p| p.path.clone()),
+            Some(PathBuf::from("/tmp"))
+        );
+        let _ = update(&mut state, AppEvent::Action(Action::Reload));
+        assert!(state.explorer.preview.pinned.is_some());
+
+        let mut narrow = new_state();
+        narrow.viewport_size = (40, 20);
+        let _ = update(&mut narrow, AppEvent::ShowProperties(PathBuf::from("/tmp")));
+        assert!(narrow.explorer.preview.pending_path.is_none());
+        assert!(narrow.status.message.is_some());
     }
 
     #[test]

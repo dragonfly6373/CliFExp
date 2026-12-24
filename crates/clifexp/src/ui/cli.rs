@@ -24,10 +24,15 @@ pub struct CliLayout {
     height: f32,
 }
 
-pub fn layout(ui: &Ui, state: &AppState, width: f32, max_height: f32) -> CliLayout {
+pub fn layout(ui: &Ui, state: &AppState, width: f32, max_height: f32, idle: bool) -> CliLayout {
     let font = mono(ui);
     let text_width = (width - MARGIN.sum().x).max(40.0);
-    let (active, text, hints, cursor) = match view::cli_view(state) {
+    let cli_view = if idle {
+        CliView::Idle
+    } else {
+        view::cli_view(state)
+    };
+    let (active, text, hints, cursor) = match cli_view {
         CliView::Idle => {
             let hints = hints_galley(ui, &IDLE_HINTS);
             let wrap = (text_width - hints.size().x - HINT_GAP).max(40.0);

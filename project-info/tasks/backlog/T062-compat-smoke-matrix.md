@@ -28,6 +28,9 @@ and document the known limitations. Windows Command Prompt (conhost) is a **requ
   - T045: Kitty, iTerm2, WezTerm, Windows Terminal and a plain xterm report the expected protocol in `:messages`;
   - T047: per graphics protocol (Kitty, WezTerm/iTerm2, Windows Terminal sixel) open → close leaves no residue, and open → resize re-fits;
   - T049: Windows Command Prompt with code page 437/1252 shows ascii (glyphs and image), with `chcp 65001` and a TrueType font halfblocks.
+- [ ] Manual checks carried from Phase 2.6 (2026-12-24, checked only on Linux X11 with xdotool):
+  - T066: with `ui.client_decorations = true`, dragging the header moves the window and the window edges resize, on GNOME Wayland,
+    KDE, Windows and macOS; the OS light/dark switch flips the palette live.
 
 ## Implementation Steps
 - [ ] Prepare the checklist script and fixtures bundle

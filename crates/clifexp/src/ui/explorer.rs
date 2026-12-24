@@ -327,8 +327,8 @@ fn paint_row_background(ui: &Ui, rect: Rect, row: usize, selected: bool, respons
 fn row_style(ui: &Ui, selected: bool) -> RowStyle {
     if selected {
         RowStyle {
-            text: Color32::WHITE,
-            weak: Color32::WHITE,
+            text: theme::ON_ACCENT,
+            weak: theme::ON_ACCENT,
             selected,
         }
     } else {
@@ -363,7 +363,7 @@ fn name_cell(
     let painter = ui.painter_at(cell);
     let kind = kinds.of_entry(entry);
     let icon_color = if style.selected {
-        Color32::WHITE
+        theme::ON_ACCENT
     } else {
         theme::file_color(kind.icon, style.weak)
     };
@@ -430,7 +430,7 @@ fn badge_pill(painter: &egui::Painter, left_center: Pos2, badge: GitBadge, selec
         painter.rect(
             rect,
             CornerRadius::same(4),
-            Color32::WHITE,
+            theme::ON_ACCENT,
             Stroke::NONE,
             StrokeKind::Inside,
         );
@@ -442,7 +442,7 @@ fn badge_pill(painter: &egui::Painter, left_center: Pos2, badge: GitBadge, selec
         Align2::CENTER_CENTER,
         badge.symbol(),
         FontId::monospace(11.0),
-        if selected { color } else { Color32::WHITE },
+        if selected { color } else { theme::ON_ACCENT },
     );
 }
 

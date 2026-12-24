@@ -1,58 +1,62 @@
 # Spec: UI Layout, Modes & Keymap
 
 - **Status:** Living — Desktop UI visual source: `project-info/ui-design/` (`PencilDesign.epgz`, `png/1_explorer.png`–`4_document_preview.png`, `prototype/index.html`); TUI source: `input/wireframe.md` §1–4
-- **ADRs:** 0004 (state machine), 0006 (output routing), 0020 (Desktop GUI `egui`/`eframe` + `clifexp-tui`), 0008 (TUI images), 0022 (proposed: GNOME Files–style desktop refresh)
+- **ADRs:** 0004 (state machine), 0006 (output routing), 0020 (Desktop GUI `egui`/`eframe` + `clifexp-tui`), 0008 (TUI images), 0022 (GNOME Files–style desktop refresh)
 
 ## 1. Screen Layout
 
 ### Desktop GUI (`clifexp`, `eframe`/`egui` — ref: `project-info/ui-design/png/1_explorer.png`–`4_document_preview.png`)
-Native OS window with docked panels, laid out like VS Code: a full-height sidebar on the left, a
-full-width status bar at the bottom, and the header, tab bar, main viewport and command panel stacked to
-the right of the sidebar.
+Native OS window with docked panels in the GNOME Files style of adr/0022 (T066): a full-height sidebar
+with its own header strip on the left, a full-width status bar at the bottom, and the header bar, search
+entry, tab bar, main viewport and command panel stacked to the right of the sidebar.
 
 ```
-┌────────────┬────────────────────────────────────────────────────┐
-│ >_  <-  -> │ Home > projects > app       [search][list][grid][=]│  header
-│────────────├────────────────────────────────────────────────────┤
-│ Home       │ ~/projects/app | README.md x | ...   Ctrl+Tab      │  tab bar
-│ Recent     ├────────────────────────────────────────────────────┤
-│ ...        │ Name            Size      Type        Modified     │  main viewport
-│ Projects   │ src             12 items  Folder      Today        │  (+ right preview pane)
-│ Trash      │ ...                                                │
-│────────────│                                                    │
-│ Filesystem │                                                    │
-│ disk usage ├────────────────────────────────────────────────────┤
-│            │ : cp README.md ~/projects/...    : focus · ? help  │  command panel (grows upward)
-├────────────┴────────────────────────────────────────────────────┤
-│ NORMAL  14 items · 1 selected   Sort: Name · Tab 1/4 · Item 7/14│  status bar (full width)
-└─────────────────────────────────────────────────────────────────┘
+┌──────────────────┬──────────────────────────────────────────────────────────┐
+│ [🔍] CliFExp [☰] │ [←][→] ( / data / projects / app            [⋮] ) [🔍][▤|▾] │  header bar
+│                  ├──────────────────────────────────────────────────────────┤
+│  Home            │               ( 🔍 Search current folder      × )        │  search entry (only while filtering)
+│  Desktop         ├──────────────────────────────────────────────────────────┤
+│  Documents       │ ~/projects/app | README.md x | ...         Ctrl+Tab      │  tab bar (only with 2+ tabs)
+│  ...             ├──────────────────────────────────────────────────────────┤
+│ ──────────────── │ Name            Size      Type        Modified           │  main viewport
+│  Filesystem      │ src             12 items  Folder      Today              │  (+ right preview pane)
+│                  ├──────────────────────────────────────────────────────────┤
+│                  │ : cp README.md ~/projects/...          : focus · ? help  │  command panel (grows upward)
+├──────────────────┴──────────────────────────────────────────────────────────┤
+│ NORMAL  14 items · 1 selected          Sort: Name asc · Tab 1/4 · Item 7/14 │  status bar (full width)
+└─────────────────────────────────────────────────────────────────────────────┘
 ```
 
-Panel order in `ui::draw` decides which bar spans what: status bar → places sidebar → header → tab bar →
-command panel (height computed before the panel from the wrapped command text) → central panel.
+Panel order in `ui::draw` decides which bar spans what: status bar → sidebar (when visible) → header bar → search entry (when
+visible) → tab bar (when visible) → command panel (height computed before the panel from the wrapped command text) → central
+panel. Overlays (image modal, confirm, New Folder, About) are drawn after the central panel. With `ui.client_decorations` the
+window edges resize through `BeginResize` and are checked last.
 
-The PNG exports in `ui-design/png/` predate this shell layout (2026-12-23). `PencilDesign.epgz` is the
-source of truth until they are re-exported.
+The PNG exports in `ui-design/png/` predate this shell layout. adr/0022 supersedes `1_explorer.png` for the header, sidebar and
+list; `PencilDesign.epgz` is still the source for the image modal and document preview.
 
-> **Planned refresh (adr/0022 proposed, Phase 2.6: T066/T067).** The table below describes the shell as built (T043/T044).
-> T066 moves back/forward into the header next to a single rounded **location pill**: `/` segments, scroll-off fade, middle
-> elision, a `Ctrl+L` editable entry and a `⋮` folder menu. A **view split button** replaces the list/grid/preview buttons, and
-> the ☰ app menu moves to a new **sidebar header strip** (search, title, menu). On desktop the `/` filter is shown in a centred
-> **search entry** under the header instead of the CLI bar; the core state is still `Focus::Cli(Filter)`. The tab bar hides while
-> only the Explorer tab is open. T067 restyles the list: comfortable 48 px rows, rounded inset selection, SI sizes and
-> friendly dates. T068 adds a Keyboard Shortcuts dialog (`Ctrl+?`, ☰ menu) generated from the keymap. Rewrite this section when
-> T066–T068 land.
+Theme tokens live in `crates/clifexp/src/theme.rs` (`Palette::DARK`/`LIGHT`, radii 6/8/12, `viewer::*` for the image modal). The
+palette follows the OS theme; `CLIFEXP_THEME=dark|light` overrides it (configuration.md §1). Pure view models for the shell are
+in `crates/clifexp/src/shell.rs`.
 
 | Region | Panel | Content |
 |---|---|---|
-| Header toolbar | `TopBottomPanel::top` (right of the sidebar) | Interactive path breadcrumbs (`Home | projects | app`) starting at the sidebar's right edge, Search button (`🔍`), List/Grid view toggle, Preview toggle, Menu (`☰`). No centered folder title (the window title still shows `<folder> — clifexp`). |
-| Tab bar | `TopBottomPanel::top` below the header (right of the sidebar) | Pinned Explorer tab (`~/projects/app`) + closable document tabs (`README.md ×`, `architecture.pdf ×`) + reusable `Output` tab; right-side shortcut hint (`Ctrl+Tab next tab · :q close tab`). |
-| Places sidebar | `SidePanel::left`, drawn right after the status bar so it spans the full height above it | Header-height top strip with the app icon (`>_`) and Back/Forward history (`←` `→`) above a divider aligned with the header's bottom edge, then quick places (`Home`, `Recent`, `Starred`, `Documents`, `Downloads`, `Pictures`, `Projects`, `Trash`), divider, Devices/Remotes (`Filesystem`, `USB Drive`, `sftp` in v2.5), and bottom disk-space bar (`182 GB free of 476 GB`). |
+| Header bar | `Panel::top` (right of the sidebar) | A sidebar toggle while the sidebar is hidden, Back/Forward (`←` `→`), the **location pill**, the Search button and the **view split button**. With `ui.client_decorations = true` the whole bar is the window drag area (double-click maximises / restores) and minimise / maximise / close are drawn at its right end; otherwise the OS draws the title bar. The window title stays `<folder> — clifexp`. |
+| Location pill | inside the header bar | `/`-separated segments; Home shows a home icon plus `Home` when under `~`, the current segment is bold. When the pill is too narrow, leading segments scroll off under a left fade, and names longer than 24 characters (40 for the current one) are elided in the middle (`che…tor`). Clicking a segment navigates, a right-click opens the folder menu for that folder. Clicking empty pill space or `Ctrl+L` turns it into the **location entry** (below). `⋮` at the right end opens the folder menu for the cwd. |
+| Location entry | the pill while editing | Renders the core CLI buffer: entering it sends `FocusCliCommand` + `Paste("cd <quoted cwd>/")`, and the pill shows the text after `cd `. The text starts selected: the first printable key, `Backspace`, `Delete` or paste replaces it (the app sends `Ctrl+U` + `Paste("cd ")` first); any other key keeps it. T041 completion opens under the pill. `Enter` runs `cd` through the engine (an invalid path shows the engine error in the status bar), `Esc` restores the pill. The CLI bar stays idle meanwhile. |
+| Folder menu | `Popup::menu` from `⋮` or a segment's context menu | New Folder… (`Shift+Ctrl+N`: a modal name prompt → `AppEvent::NewFolder` → engine `mkdir`), Open in Console (`:`; navigates first for a non-current segment), Reload (`r` / `F5`, current folder only), Add to Bookmarks / Paste / Select All (disabled, `v1.5`), Copy Location (copies the path), Properties (`Alt+Return`: `AppEvent::ShowProperties`, previews the folder in the preview pane now). There is no Open With…. |
+| View split button | header bar, right | The left half toggles List / Grid. `▾` opens List/Grid, Show Hidden Files, Sort by Name / Size / Type / Modified + Reversed (`AppEvent::SetSort`) and Preview Pane (with the needed width when the window is too narrow). |
+| Search entry | `Panel::top` under the header, only while `Focus::Cli(Filter)` or a filter is applied | Centred rounded entry, at most 480 px wide, that renders the core filter state: `/`, the header search button and the sidebar search button focus it. Typing filters live, `Enter` keeps the filter and focuses the list with the entry still showing, `Esc` or `×` clears and hides it. The CLI bar never shows the `/` prompt on desktop. |
+| Tab bar | `Panel::top` below the header and search entry | Shown only while 2 or more tabs are open, or always with `ui.tab_bar = "always"`. Pinned Explorer tab + closable document tabs + reusable `Output` tab; right-side shortcut hint (`Ctrl+Tab next tab · :q close tab`). |
+| Sidebar | `Panel::left`, drawn right after the status bar so it spans the full height above it | Header-height strip with a Search button, the `CliFExp` title (also a drag area with client decorations) and the ☰ **app menu**: zoom row (− 100% +), Undo / Redo (disabled, v1.5), Preferences (disabled until T059), Keyboard Shortcuts `Ctrl+?` (disabled until T068), Help `?`, About CliFExp (version, license, repository), Quit `q`. Below it the places as rounded pill rows, then a separator and the devices; there are no section titles. `F9` or the header toggle hides / shows it. It hides by itself below 640 logical px (zoom counts); a manual toggle holds until the width crosses 640 again. |
 | Main viewport | `CentralPanel` | Explorer file table (`Name` with file-type icons & Git badges, `Size`/item count, `Type`, `Modified`) or active document/output tab (`DocViewer` + right-hand `CONTENTS` TOC panel). |
-| Status bar | `TopBottomPanel::bottom`, drawn first: the bottom row of the window at full width, under the sidebar too (VS Code status bar) | Mode pill badge (`NORMAL` blue, `VIEWER` green, `COMMAND` orange, `PREVIEW` purple), context summary + inline key hints, and right-aligned `Sort · Hidden · Tab i/n · Item k/m`. Mode mapping (T043): CLI focus in either `:` or `/` mode is `COMMAND`. The image modal and document/output tabs are `VIEWER`. `PREVIEW` is reserved for the floating preview overlays (T044/Phase 5). Otherwise the mode is `NORMAL`. Sort direction is shown as `asc`/`desc`, because egui's default fonts have no arrow glyphs. |
-| Integrated CLI bar | `TopBottomPanel::bottom` above the status bar, right of the sidebar (same width as the header/breadcrumbs), styled like the VS Code terminal panel | Flat terminal-style panel (`extreme_bg_color` fill, no input box or icon): monospace `: ` / `/ ` prompt line, idle placeholder `: Type a command — …` with `: focus · ? help` right-aligned, accent top border when focused. The command text wraps at the panel width and the panel grows upward (at least 40 px, at most 40% of the space right of the sidebar). Inline ghost-text completion is drawn weak after the cursor on the same wrapped line. The floating Autocomplete Popup (`DIRECTORIES` + `HISTORY` sections, ref: `3_command_autocomplete.png`) is anchored to the panel's top edge, left-aligned with the prompt text, and never covers the sidebar (T041). |
+| Status bar | `Panel::bottom`, drawn first: the bottom row of the window at full width, under the sidebar too | Mode pill badge (`NORMAL` blue, `VIEWER` green, `COMMAND` orange, `PREVIEW` purple), context summary + inline key hints, and right-aligned `Sort · Hidden · Tab i/n · Item k/m`. Mode mapping (T043): CLI focus in either `:` or `/` mode is `COMMAND`. The image modal and document/output tabs are `VIEWER`. `PREVIEW` is reserved for the floating preview overlays (T044/Phase 5). Otherwise the mode is `NORMAL`. Sort direction is shown as `asc`/`desc`, because egui's default fonts have no arrow glyphs. |
+| Integrated CLI bar | `Panel::bottom` above the status bar, right of the sidebar, styled like the VS Code terminal panel | Flat terminal-style panel (`extreme_bg_color` fill, no input box or icon): monospace `: ` prompt line, idle placeholder `: Type a command — …` with `: focus · ? help` right-aligned, accent top border when focused. Idle while the search entry or the location entry has focus. The command text wraps at the panel width and the panel grows upward (at least 40 px, at most 40% of the space right of the sidebar). Inline ghost-text completion is drawn weak after the cursor on the same wrapped line. The floating Autocomplete Popup (`DIRECTORIES` + `HISTORY` sections, ref: `3_command_autocomplete.png`) is anchored to the panel's top edge, left-aligned with the prompt text, and never covers the sidebar (T041). |
 
-- Places sidebar as built (T043): only places with a real directory are listed (Home, Desktop, Documents, Downloads, Pictures, Music, Videos from the OS user dirs, plus Projects when `~/projects`, `~/Projects`, `~/src`, `~/code` or `~/dev` exists), followed by `Devices` → `Filesystem` (`/` or the drive root). `Recent`, `Starred` and `Trash` appear once their features exist (Trash: T077). The disk-space bar is pending: it needs a free/total-space query that `clifexp-platform` does not have yet.
+> T067 (planned) restyles the list: comfortable 48 px rows, rounded inset selection, SI sizes and friendly dates. T068 (planned)
+> adds the Keyboard Shortcuts dialog (`Ctrl+?`, ☰ menu) generated from the keymap.
+
+- Places sidebar as built (T043): only places with a real directory are listed (Home, Desktop, Documents, Downloads, Pictures, Music, Videos from the OS user dirs, plus Projects when `~/projects`, `~/Projects`, `~/src`, `~/code` or `~/dev` exists), followed by a separator and `Filesystem` (`/` or the drive root; the `Devices` title was dropped in T066). `Recent`, `Starred` and `Trash` appear once their features exist (Trash: T077). The disk-space bar is pending: it needs a free/total-space query that `clifexp-platform` does not have yet.
 - Full mouse support (click to select, double-click to open/enter dir, scroll wheel, click breadcrumbs/sidebar/tabs/TOC/links) alongside all keyboard shortcuts in §6.
 - Floating overlays dim the Explorer viewport while keeping sidebar, header, tab bar, status bar, and CLI bar visible:
   - **Image preview modal** (`2_image_preview.png`): centered image with `<`/`>` arrows, floating zoom/fit/rotate/fullscreen pill toolbar, and bottom thumbnail filmstrip dock.
@@ -154,10 +158,12 @@ drop columns in this order: perms, mtime, size.
 
 ## 6. Keymap (v1.0 defaults; remapping is out of scope until a config ADR adds it)
 
-> **Planned (adr/0022 §9–10, proposed):** the bindings below stay as they are; the GNOME Files defaults are not adopted. Phase 2.6
-> adds only new chords for new desktop actions: `Ctrl+L` edit location, `F9` sidebar, `Shift+Ctrl+N` new folder, `Alt+Return`
-> properties and `Ctrl+?` Keyboard Shortcuts dialog. The dialog (T068) and the Help tab (T057) are generated from the same
-> `clifexp-core` shortcut catalogue, built from these tables.
+> **adr/0022 §9–10:** the bindings below stay as they are; the GNOME Files defaults are not adopted. Phase 2.6 adds only new
+> chords for new desktop actions (desktop shell layer, `crates/clifexp/src/input.rs` `SHELL_SHORTCUTS`; a test checks they
+> collide with no binding in any `KeyContext`): `Ctrl+L` edit location, `F9` sidebar, `Shift+Ctrl+N` new folder, `Alt+Return`
+> properties (T066), and `Ctrl+?` Keyboard Shortcuts dialog (T068, planned). The dialog (T068) and the Help tab (T057) are
+> generated from the same `clifexp-core` shortcut catalogue, built from these tables. While a desktop menu, popover or text
+> dialog is open, keys go to egui instead (`Esc` closes it).
 
 ### Global (any viewport mode)
 | Key | Action |

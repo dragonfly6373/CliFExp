@@ -1,8 +1,8 @@
 # ADR 0022: Desktop visual language follows a GNOME Files–style header bar and adaptive list
 
-- **Status:** Proposed (user request 2026-12-23; becomes Accepted when T066 starts)
+- **Status:** Accepted (2026-12-24, T066 started; `ui.client_decorations` ships with the proposed default `false`, which the PO still has to confirm)
 - **Date:** 2026-12-23
-- **Amends (once accepted):** adr/0020 (desktop shell layout). `ui-layout-and-state.md` §1 and §3 (desktop) are updated with T066/T067.
+- **Amends:** adr/0020 (desktop shell layout). `ui-layout-and-state.md` §1 and §3 (desktop) are updated with T066/T067.
 - **Supersedes as the visual reference:** `ui-design/png/1_explorer.png` for the header, sidebar and Explorer list. The bottom CLI bar
   and status bar keep their current design. The image modal and document preview designs (`2_`–`4_*.png`) are unchanged.
 
@@ -32,7 +32,7 @@ The reference shows:
 - **List:** about 52 px rows, about 32 px coloured file icons, no stripes or column dividers, and a rounded inset hover/selection
   fill. Only the sorted column shows a caret. SI sizes (`11.9 kB`) and friendly dates (`Today, 4:46 PM`, `Last week`).
 
-## Decision (proposed)
+## Decision
 1. **Header bar (T066):** back/forward move from the sidebar strip into the header, left of the location pill. The pill replaces
    the breadcrumb chips. Clicking empty space in the pill, or pressing `Ctrl+L`, turns it into an editable path entry that reuses
    the T041 path completion. `Enter` navigates through the existing `Navigate` intent, and `Esc` cancels.

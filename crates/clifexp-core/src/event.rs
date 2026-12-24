@@ -149,6 +149,11 @@ pub enum AppEvent {
         reverse: bool,
     },
     SetPreviewEnabled(bool),
+    NewFolder {
+        parent: PathBuf,
+        name: String,
+    },
+    ShowProperties(PathBuf),
     #[allow(dead_code)]
     ShowOutput {
         command: String,

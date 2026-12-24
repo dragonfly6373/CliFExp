@@ -2,13 +2,44 @@ use clifexp_core::event::AppEvent;
 use clifexp_core::input::{KeyCode, KeyInput, KeyModifiers};
 use egui::{Event, Key, Modifiers};
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ShellShortcut {
+    EditLocation,
+    ToggleSidebar,
+    NewFolder,
+    Properties,
+}
+
+pub const SHELL_SHORTCUTS: [(ShellShortcut, Key, Modifiers); 4] = [
+    (ShellShortcut::EditLocation, Key::L, Modifiers::COMMAND),
+    (ShellShortcut::ToggleSidebar, Key::F9, Modifiers::NONE),
+    (
+        ShellShortcut::NewFolder,
+        Key::N,
+        Modifiers::COMMAND.plus(Modifiers::SHIFT),
+    ),
+    (ShellShortcut::Properties, Key::Enter, Modifiers::ALT),
+];
+
+pub fn shell_shortcut(key: Key, modifiers: Modifiers) -> Option<ShellShortcut> {
+    SHELL_SHORTCUTS
+        .iter()
+        .find(|(_, k, m)| *k == key && modifiers.matches_exact(*m))
+        .map(|(shortcut, ..)| *shortcut)
+}
+
 #[derive(Debug, Default)]
 pub struct KeyTranslator {
     last_modifiers: Modifiers,
+    pub passthrough: bool,
+    pub shell: Vec<ShellShortcut>,
 }
 
 impl KeyTranslator {
     pub fn translate(&mut self, event: &Event, out: &mut Vec<AppEvent>) -> bool {
+        if self.passthrough {
+            return false;
+        }
         match event {
             Event::Key {
                 key,
@@ -19,6 +50,12 @@ impl KeyTranslator {
                 self.last_modifiers = *modifiers;
                 if is_zoom_shortcut(*key, *modifiers) {
                     return false;
+                }
+                if let Some(shortcut) = shell_shortcut(*key, *modifiers) {
+                    if *pressed {
+                        self.shell.push(shortcut);
+                    }
+                    return true;
                 }
                 if *pressed && let Some(input) = key_input(*key, *modifiers) {
                     out.push(AppEvent::Key(input));
@@ -49,6 +86,10 @@ impl KeyTranslator {
             _ => false,
         }
     }
+}
+
+pub const fn is_zoom_event(event: &Event) -> bool {
+    matches!(event, Event::Key { key, pressed: true, modifiers, .. } if is_zoom_shortcut(*key, *modifiers))
 }
 
 pub const fn is_zoom_shortcut(key: Key, modifiers: Modifiers) -> bool {
@@ -132,6 +173,68 @@ fn key_char(key: Key, shift: bool) -> Option<char> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use clifexp_core::state::{KeyContext, lookup_key};
+
+    #[test]
+    fn shell_shortcuts_collide_with_no_existing_binding() {
+        for (shortcut, key, pattern) in SHELL_SHORTCUTS {
+            let modifiers = Modifiers {
+                ctrl: pattern.ctrl || pattern.command,
+                ..pattern
+            };
+            let input = key_input(key, modifiers).expect("chord maps to a key");
+            for ctx in [
+                KeyContext::Global,
+                KeyContext::Explorer,
+                KeyContext::ImageModal,
+                KeyContext::DocumentTab,
+            ] {
+                assert_eq!(lookup_key(ctx, input), None, "{shortcut:?} in {ctx:?}");
+            }
+            assert_eq!(shell_shortcut(key, modifiers), Some(shortcut));
+        }
+    }
+
+    #[test]
+    fn plain_characters_still_reach_the_cli() {
+        for key in [Key::L, Key::N, Key::Enter, Key::F5, Key::A, Key::Slash] {
+            for modifiers in [Modifiers::NONE, Modifiers::SHIFT] {
+                if key == Key::F9 {
+                    continue;
+                }
+                assert_eq!(shell_shortcut(key, modifiers), None, "{key:?} {modifiers:?}");
+            }
+        }
+        assert_eq!(
+            shell_shortcut(Key::L, Modifiers::COMMAND.plus(Modifiers::SHIFT)),
+            None
+        );
+        let events = run(&[press(Key::L, Modifiers::NONE), Event::Text("l".to_owned())]);
+        assert_eq!(
+            events,
+            vec![AppEvent::Key(KeyInput::new(
+                KeyCode::Char('l'),
+                KeyModifiers::NONE
+            ))]
+        );
+    }
+
+    #[test]
+    fn shell_shortcuts_are_collected_and_passthrough_leaves_everything_to_egui() {
+        let mut translator = KeyTranslator::default();
+        let mut out = Vec::new();
+        assert!(translator.translate(&press(Key::L, Modifiers::COMMAND | Modifiers::CTRL), &mut out));
+        assert!(translator.translate(&press(Key::F9, Modifiers::NONE), &mut out));
+        assert!(out.is_empty());
+        assert_eq!(
+            translator.shell,
+            [ShellShortcut::EditLocation, ShellShortcut::ToggleSidebar]
+        );
+        translator.passthrough = true;
+        assert!(!translator.translate(&press(Key::Q, Modifiers::NONE), &mut out));
+        assert!(!translator.translate(&Event::Text("q".to_owned()), &mut out));
+        assert!(out.is_empty());
+    }
 
     fn press(key: Key, modifiers: Modifiers) -> Event {
         Event::Key {

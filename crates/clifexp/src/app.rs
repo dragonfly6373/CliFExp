@@ -13,8 +13,9 @@ use egui::{Context, ViewportCommand};
 use time::UtcOffset;
 
 use crate::bridge::RepaintBridge;
-use crate::input::KeyTranslator;
+use crate::input::{self, KeyTranslator};
 use crate::places::{self, KnownDirs};
+use crate::shell::{self, FreshEdit};
 use crate::timers;
 use crate::ui::{self, DrawCtx, UiState};
 use crate::view;
@@ -81,6 +82,27 @@ impl CliFExpApp {
         self.dispatch(effects);
     }
 
+    fn apply_key(&mut self, event: AppEvent) {
+        if !self.ui_state.location_fresh {
+            self.apply(event);
+            return;
+        }
+        match shell::fresh_edit(&event) {
+            FreshEdit::Replace => {
+                self.ui_state.location_fresh = false;
+                for event in shell::replace_location(event) {
+                    self.apply(event);
+                }
+            }
+            FreshEdit::Keep => {
+                self.ui_state.location_fresh = false;
+                self.apply(event);
+            }
+            FreshEdit::Ignore => self.apply(event),
+        }
+        self.ui_state.sync_location(&self.state);
+    }
+
     fn dispatch(&mut self, effects: Vec<Effect>) {
         if let Some(runtime) = self.runtime.as_mut() {
             for effect in effects {
@@ -91,7 +113,7 @@ impl CliFExpApp {
 
     fn drain(&mut self) {
         for event in std::mem::take(&mut self.key_events) {
-            self.apply(event);
+            self.apply_key(event);
         }
         while let Ok(event) = self.rx.try_recv() {
             self.apply(event);
@@ -136,10 +158,14 @@ impl CliFExpApp {
 }
 
 impl eframe::App for CliFExpApp {
-    fn raw_input_hook(&mut self, _ctx: &Context, raw_input: &mut egui::RawInput) {
+    fn raw_input_hook(&mut self, ctx: &Context, raw_input: &mut egui::RawInput) {
         let keys = &mut self.keys;
+        keys.passthrough = self.ui_state.egui_owns_keys() || egui::Popup::is_any_open(ctx);
         let out = &mut self.key_events;
         raw_input.events.retain(|event| !keys.translate(event, out));
+        if raw_input.events.iter().any(input::is_zoom_event) {
+            ctx.request_repaint();
+        }
     }
 
     fn logic(&mut self, ctx: &Context, _frame: &mut eframe::Frame) {
@@ -151,11 +177,16 @@ impl eframe::App for CliFExpApp {
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
         let mut intents = Vec::new();
         let mut cells = None;
+        self.ui_state.sync_location(&self.state);
+        let width = ui.ctx().content_rect().width();
         let mut draw = DrawCtx {
             state: &self.state,
             ui_state: &mut self.ui_state,
             intents: &mut intents,
         };
+        for shortcut in std::mem::take(&mut self.keys.shell) {
+            ui::shell_shortcut(shortcut, &mut draw, width);
+        }
         ui::draw(ui, &mut draw, &mut cells);
         if let Some(size) = cells
             && size != self.state.viewport_size

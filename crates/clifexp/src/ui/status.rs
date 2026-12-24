@@ -1,5 +1,5 @@
 use clifexp_core::state::AppState;
-use egui::{Align, Color32, CornerRadius, Frame, Layout, Margin, RichText, Ui};
+use egui::{Align, CornerRadius, Frame, Layout, Margin, RichText, Ui};
 
 use crate::theme;
 use crate::view;
@@ -12,7 +12,11 @@ pub fn show(ui: &mut Ui, state: &AppState) {
             .corner_radius(CornerRadius::same(3))
             .inner_margin(Margin::symmetric(8, 1))
             .show(ui, |ui| {
-                ui.label(RichText::new(status.mode.label()).strong().color(Color32::WHITE));
+                ui.label(
+                    RichText::new(status.mode.label())
+                        .strong()
+                        .color(theme::ON_ACCENT),
+                );
             });
         ui.add_space(6.0);
         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {

@@ -17,11 +17,11 @@ use egui_material_icons::icons::{
 };
 
 use super::DrawCtx;
-use crate::theme::ACCENT;
+use crate::theme::{ACCENT, viewer};
 
-const BACKDROP: Color32 = Color32::from_black_alpha(150);
-const CHROME: Color32 = Color32::from_rgba_premultiplied(12, 18, 34, 235);
-const DOCK_FILL: Color32 = Color32::from_rgba_premultiplied(24, 26, 30, 240);
+const BACKDROP: Color32 = viewer::BACKDROP;
+const CHROME: Color32 = viewer::CHROME;
+const DOCK_FILL: Color32 = viewer::DOCK;
 const CANVAS_MARGIN: f32 = 24.0;
 const THUMB: Vec2 = vec2(96.0, 72.0);
 const THUMB_GAP: f32 = 10.0;
@@ -133,19 +133,13 @@ fn body(
 ) {
     if let Some(err) = &modal.error {
         textures.current = None;
-        centered_message(
-            ui,
-            canvas,
-            ICON_BROKEN_IMAGE,
-            err,
-            Color32::from_rgb(0xff, 0x7b, 0x72),
-        );
+        centered_message(ui, canvas, ICON_BROKEN_IMAGE, err, viewer::ERROR);
         return;
     }
     let Some(image) = &modal.decoded else {
         let _ = ui.put(
             Rect::from_center_size(canvas.center(), Vec2::splat(32.0)),
-            egui::Spinner::new().size(32.0).color(Color32::WHITE),
+            egui::Spinner::new().size(32.0).color(viewer::TEXT),
         );
         return;
     };
@@ -202,7 +196,7 @@ fn centered_message(ui: &Ui, canvas: Rect, glyph: MaterialIcon, text: &str, colo
 fn chrome_button(ui: &mut Ui, rect: Rect, glyph: MaterialIcon, hint: &str) -> bool {
     ui.put(
         rect,
-        Button::new(glyph.rich_text().size(24.0).color(Color32::WHITE))
+        Button::new(glyph.rich_text().size(24.0).color(viewer::TEXT))
             .fill(CHROME)
             .corner_radius(CornerRadius::same(6)),
     )
@@ -264,7 +258,7 @@ fn toolbar(
                 Align2::CENTER_CENTER,
                 &percent,
                 FontId::proportional(15.0),
-                Color32::WHITE,
+                viewer::TEXT,
             );
             x += label_width;
         }
@@ -272,7 +266,7 @@ fn toolbar(
             let sep_x = x + 4.0;
             ui.painter().line_segment(
                 [pos2(sep_x, pill.top() + 10.0), pos2(sep_x, pill.bottom() - 10.0)],
-                Stroke::new(1.0, Color32::from_gray(90)),
+                Stroke::new(1.0, viewer::DIVIDER),
             );
             x += 8.0;
         }
@@ -280,7 +274,7 @@ fn toolbar(
         let clicked = ui
             .put(
                 rect,
-                Button::new(glyph.rich_text().size(22.0).color(Color32::WHITE)).frame(false),
+                Button::new(glyph.rich_text().size(22.0).color(viewer::TEXT)).frame(false),
             )
             .on_hover_text(hint)
             .clicked();
@@ -332,7 +326,7 @@ fn dock(
         pos2(dock.left() + 16.0, dock.bottom() - HINTS_HEIGHT),
         pos2(dock.right() - 16.0, dock.bottom()),
     );
-    let weak = Color32::from_gray(190);
+    let weak = viewer::WEAK;
     let _ = ui.painter().text(
         hints.left_center(),
         Align2::LEFT_CENTER,
@@ -357,7 +351,7 @@ fn thumbnail(
     textures: &mut ImageTextures,
 ) {
     let painter = ui.painter_at(rect);
-    painter.rect_filled(rect, CornerRadius::same(3), Color32::from_gray(60));
+    painter.rect_filled(rect, CornerRadius::same(3), viewer::PLACEHOLDER);
     let Some(Some(image)) = thumb else {
         let glyph = if matches!(thumb, Some(None)) {
             ICON_BROKEN_IMAGE
@@ -369,7 +363,7 @@ fn thumbnail(
             Align2::CENTER_CENTER,
             glyph.rich_text().text(),
             FontId::proportional(28.0),
-            Color32::from_gray(150),
+            viewer::FAINT,
         );
         return;
     };

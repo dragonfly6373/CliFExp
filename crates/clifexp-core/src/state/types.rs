@@ -754,6 +754,17 @@ pub struct PreviewState {
     pub loading: bool,
     /// Request tracker for dropping stale preview responses.
     pub req: ReqSlot,
+    /// Path shown instead of the selected entry (desktop Properties), until the selection changes.
+    pub pinned: Option<PreviewPin>,
+}
+
+/// A preview target chosen explicitly rather than by the Explorer cursor.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PreviewPin {
+    /// Path being previewed.
+    pub path: PathBuf,
+    /// Selected entry when the pin was made; a different selection drops the pin.
+    pub anchor: Option<PathBuf>,
 }
 
 impl PreviewState {
@@ -764,6 +775,7 @@ impl PreviewState {
         self.pending_path = None;
         self.deadline = None;
         self.loading = false;
+        self.pinned = None;
         let _ = self.req.next();
     }
 }
@@ -924,6 +936,7 @@ impl ExplorerState {
                 deadline: None,
                 loading: false,
                 req: ReqSlot::new(),
+                pinned: None,
             },
             row_cache: RefCell::new(None),
             matcher: RefCell::new(None),

@@ -1,21 +1,37 @@
 use clifexp_core::preview::PreviewContent;
 use clifexp_core::state::{AppState, MessageLevel};
+use clifexp_platform::meta::EntryKind;
 use egui::{Align, Grid, Layout, RichText, ScrollArea, Spinner, Ui};
 
 use super::UiState;
 use super::header::icon;
 use crate::explorer::{self, FileIcon};
 use crate::theme;
+use crate::view;
 
 const LARGE_ICON: f32 = 64.0;
 
 pub fn show(ui: &mut Ui, state: &AppState, ui_state: &mut UiState) {
     let explorer = &state.explorer;
-    let Some(entry) = explorer.selected_entry() else {
-        empty(ui, "Nothing selected");
-        return;
+    let preview = &explorer.preview;
+    let (target, kind, detail) = if let Some(pin) = &preview.pinned {
+        let kind = ui_state.kinds.of("", EntryKind::Dir);
+        let loaded = preview.path.as_ref().is_some_and(|p| p.path == pin.path);
+        let detail = match preview.content.as_ref().filter(|_| loaded) {
+            Some(PreviewContent::Directory { total, .. }) => explorer::items_label(*total),
+            _ => "Properties".to_owned(),
+        };
+        (pin.path.as_path(), kind, detail)
+    } else {
+        let Some(entry) = explorer.selected_entry() else {
+            empty(ui, "Nothing selected");
+            return;
+        };
+        let kind = ui_state.kinds.of_entry(entry);
+        let detail = explorer::size_cell(entry, &explorer.child_counts);
+        (entry.path.as_path(), kind, detail)
     };
-    let kind = ui_state.kinds.of_entry(entry);
+    let name = view::folder_title(target);
     let weak = ui.visuals().weak_text_color();
     ui.add_space(8.0);
     ui.horizontal(|ui| {
@@ -25,21 +41,16 @@ pub fn show(ui: &mut Ui, state: &AppState, ui_state: &mut UiState) {
                 .color(theme::file_color(kind.icon, weak)),
         );
         ui.vertical(|ui| {
-            ui.add(egui::Label::new(RichText::new(&entry.name).strong().size(15.0)).truncate());
-            ui.label(
-                RichText::new(format!(
-                    "{} · {}",
-                    kind.label,
-                    explorer::size_cell(entry, &explorer.child_counts)
-                ))
-                .weak(),
-            );
+            ui.add(egui::Label::new(RichText::new(name).strong().size(15.0)).truncate());
+            ui.label(RichText::new(format!("{} · {detail}", kind.label)).weak());
         });
     });
+    if preview.pinned.is_some() {
+        ui.label(RichText::new(target.to_string_lossy()).weak().small());
+    }
     ui.separator();
 
-    let preview = &explorer.preview;
-    let current = preview.path.as_ref().is_some_and(|p| p.path == entry.path);
+    let current = preview.path.as_ref().is_some_and(|p| p.path == target);
     match preview.content.as_ref().filter(|_| current) {
         Some(content) => body(ui, content, ui_state, kind.icon),
         None => {

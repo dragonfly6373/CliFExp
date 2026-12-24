@@ -29,6 +29,8 @@ modal_percent = 80
 icons = false                 # nerd-font icons (off by default)
 theme = "terminal"            # terminal (16-color) | truecolor theme name for syntect
 date_format = "%Y-%m-%d %H:%M"
+tab_bar = "auto"              # desktop: auto (hidden while only the Explorer is open) | always
+client_decorations = false    # desktop: draw the window controls in the header bar
 
 [cache]
 remote_max_bytes = 1_073_741_824
@@ -152,6 +154,16 @@ pub struct UiConfig {
     pub icons: bool,
     pub theme: String,
     pub date_format: String,
+    pub tab_bar: TabBarMode,
+    pub client_decorations: bool,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum TabBarMode {
+    #[default]
+    Auto,
+    Always,
 }
 
 impl Default for UiConfig {
@@ -160,6 +172,8 @@ impl Default for UiConfig {
             icons: false,
             theme: "terminal".to_owned(),
             date_format: "%Y-%m-%d %H:%M".to_owned(),
+            tab_bar: TabBarMode::Auto,
+            client_decorations: false,
         }
     }
 }
