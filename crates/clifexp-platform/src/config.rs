@@ -31,6 +31,7 @@ theme = "terminal"            # terminal (16-color) | truecolor theme name for s
 date_format = "%Y-%m-%d %H:%M"
 tab_bar = "auto"              # desktop: auto (hidden while only the Explorer is open) | always
 client_decorations = false    # desktop: draw the window controls in the header bar
+density = "comfortable"       # desktop: comfortable (48 px rows) | compact (28 px rows)
 
 [cache]
 remote_max_bytes = 1_073_741_824
@@ -156,6 +157,15 @@ pub struct UiConfig {
     pub date_format: String,
     pub tab_bar: TabBarMode,
     pub client_decorations: bool,
+    pub density: Density,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Density {
+    #[default]
+    Comfortable,
+    Compact,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
@@ -174,6 +184,7 @@ impl Default for UiConfig {
             date_format: "%Y-%m-%d %H:%M".to_owned(),
             tab_bar: TabBarMode::Auto,
             client_decorations: false,
+            density: Density::Comfortable,
         }
     }
 }
@@ -344,6 +355,22 @@ bogus_flag = "yes"
         assert_eq!(outcome.warnings.len(), 2);
         assert!(outcome.warnings.iter().any(|w| w.contains("extra_top")));
         assert!(outcome.warnings.iter().any(|w| w.contains("general.bogus_flag")));
+    }
+
+    #[test]
+    fn density_parses_both_modes_and_rejects_unknown_values() {
+        assert_eq!(Config::default().ui.density, Density::Comfortable);
+        for (raw, expected) in [
+            ("comfortable", Density::Comfortable),
+            ("compact", Density::Compact),
+        ] {
+            let input = format!("[ui]\ndensity = \"{raw}\"\n");
+            let (cfg, warnings) = parse_str(&input).expect("valid density");
+            assert_eq!(cfg.ui.density, expected);
+            assert!(warnings.is_empty());
+        }
+        let err = parse_str("[ui]\ndensity = \"cozy\"\n").unwrap_err();
+        assert!(err.to_string().contains("unknown variant"));
     }
 
     #[test]

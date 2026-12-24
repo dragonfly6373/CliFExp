@@ -3,17 +3,44 @@ use std::path::Path;
 use std::time::SystemTime;
 
 use clifexp_core::preview::PreviewContent;
-use clifexp_platform::config::SortBy;
-use clifexp_platform::meta::{Entry, EntryKind, Perms, format_perms};
+use clifexp_platform::config::{Density, SortBy};
+use clifexp_platform::meta::{Entry, EntryKind, Perms, format_perms, format_size_si};
 use clifexp_render::classify::{ArchiveKind, DataKind, OpenTarget, classify_by_extension};
-use time::{Month, OffsetDateTime, UtcOffset};
-
-use crate::view;
+use time::{Month, OffsetDateTime, UtcOffset, Weekday};
 
 pub const SIZE_WIDTH: f32 = 96.0;
 pub const TYPE_WIDTH: f32 = 150.0;
 pub const MODIFIED_WIDTH: f32 = 150.0;
 pub const NAME_MIN_WIDTH: f32 = 180.0;
+pub const HIDDEN_ALPHA: f32 = 0.55;
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Metrics {
+    pub row_height: f32,
+    pub icon_size: f32,
+    pub name_x: f32,
+    pub tile: f32,
+    pub tile_icon: f32,
+}
+
+pub const fn metrics(density: Density) -> Metrics {
+    match density {
+        Density::Comfortable => Metrics {
+            row_height: 48.0,
+            icon_size: 30.0,
+            name_x: 60.0,
+            tile: 128.0,
+            tile_icon: 56.0,
+        },
+        Density::Compact => Metrics {
+            row_height: 28.0,
+            icon_size: 18.0,
+            name_x: 44.0,
+            tile: 112.0,
+            tile_icon: 40.0,
+        },
+    }
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum FileIcon {
@@ -169,9 +196,7 @@ pub fn size_cell(entry: &Entry, child_counts: &BTreeMap<String, usize>) -> Strin
         } => child_counts
             .get(&entry.name)
             .map_or_else(|| "—".to_owned(), |&n| items_label(n)),
-        EntryKind::File | EntryKind::Link { .. } => {
-            entry.size.map_or_else(|| "—".to_owned(), view::size_label)
-        }
+        EntryKind::File | EntryKind::Link { .. } => entry.size.map_or_else(|| "—".to_owned(), format_size_si),
         _ => "—".to_owned(),
     }
 }
@@ -195,12 +220,24 @@ pub fn modified_cell(mtime: Option<SystemTime>, now: SystemTime, offset: UtcOffs
     let when = OffsetDateTime::from(mtime).to_offset(offset);
     let today = OffsetDateTime::from(now).to_offset(offset).date();
     let clock = format!("{:02}:{:02}", when.hour(), when.minute());
-    if when.date() == today {
-        format!("Today, {clock}")
-    } else if today.previous_day() == Some(when.date()) {
-        format!("Yesterday, {clock}")
-    } else {
-        short_date(when)
+    match (today - when.date()).whole_days() {
+        0 => format!("Today, {clock}"),
+        1 => format!("Yesterday, {clock}"),
+        2..=6 => weekday_name(when.weekday()).to_owned(),
+        7..=13 => "Last week".to_owned(),
+        _ => short_date(when),
+    }
+}
+
+const fn weekday_name(day: Weekday) -> &'static str {
+    match day {
+        Weekday::Monday => "Monday",
+        Weekday::Tuesday => "Tuesday",
+        Weekday::Wednesday => "Wednesday",
+        Weekday::Thursday => "Thursday",
+        Weekday::Friday => "Friday",
+        Weekday::Saturday => "Saturday",
+        Weekday::Sunday => "Sunday",
     }
 }
 
@@ -337,7 +374,7 @@ pub fn meta_rows(content: &PreviewContent, offset: UtcOffset) -> Vec<(&'static s
             let mut rows = vec![
                 ("Format", format.label().to_owned()),
                 ("Dimensions", format!("{width} x {height}")),
-                ("Size", view::size_label(*size)),
+                ("Size", format_size_si(*size)),
                 ("Modified", full_timestamp(*mtime, offset)),
             ];
             push_perms(&mut rows, EntryKind::File, perms.as_ref());
@@ -346,7 +383,7 @@ pub fn meta_rows(content: &PreviewContent, offset: UtcOffset) -> Vec<(&'static s
         PreviewContent::Metadata(meta) => {
             let mut rows = vec![("Type", meta.type_label.clone())];
             if let Some(size) = meta.size {
-                rows.push(("Size", view::size_label(size)));
+                rows.push(("Size", format_size_si(size)));
             }
             rows.push(("Modified", full_timestamp(meta.mtime, offset)));
             push_perms(&mut rows, meta.kind, meta.perms.as_ref());
@@ -465,11 +502,11 @@ mod tests {
         assert_eq!(size_cell(&entry("new", EntryKind::Dir, None), &counts), "—");
         assert_eq!(
             size_cell(&entry("a", EntryKind::File, Some(255)), &counts),
-            "255 B"
+            "255 bytes"
         );
         assert_eq!(
             size_cell(&entry("b", EntryKind::File, Some(1536)), &counts),
-            "1.5K"
+            "1.5 kB"
         );
         assert_eq!(size_cell(&entry("c", EntryKind::Fifo, None), &counts), "—");
     }
@@ -482,7 +519,14 @@ mod tests {
         assert_eq!(modified_cell(at(0), now, offset), "Today, 10:20");
         assert_eq!(modified_cell(at(10 * 3600), now, offset), "Today, 00:20");
         assert_eq!(modified_cell(at(11 * 3600), now, offset), "Yesterday, 23:20");
-        assert_eq!(modified_cell(at(5 * 86_400), now, offset), "18 Dec 2026");
+        assert_eq!(modified_cell(at(2 * 86_400), now, offset), "Monday");
+        assert_eq!(modified_cell(at(5 * 86_400), now, offset), "Friday");
+        assert_eq!(modified_cell(at(6 * 86_400), now, offset), "Thursday");
+        assert_eq!(modified_cell(at(7 * 86_400), now, offset), "Last week");
+        assert_eq!(modified_cell(at(13 * 86_400), now, offset), "Last week");
+        assert_eq!(modified_cell(at(14 * 86_400), now, offset), "9 Dec 2026");
+        let ahead = Some(now + Duration::from_secs(2 * 86_400));
+        assert_eq!(modified_cell(ahead, now, offset), "25 Dec 2026");
         assert_eq!(modified_cell(None, now, offset), "—");
         assert_eq!(
             modified_cell(at(10 * 3600), now, UtcOffset::UTC),
@@ -490,6 +534,23 @@ mod tests {
         );
         assert_eq!(full_timestamp(at(0), offset), "23 Dec 2026, 10:20");
         assert_eq!(local_offset(i32::MAX), UtcOffset::UTC);
+    }
+
+    #[test]
+    fn density_sets_row_and_icon_metrics() {
+        let comfortable = metrics(Density::Comfortable);
+        assert_eq!((comfortable.row_height, comfortable.icon_size), (48.0, 30.0));
+        let compact = metrics(Density::Compact);
+        assert_eq!((compact.row_height, compact.icon_size), (28.0, 18.0));
+        for m in [comfortable, compact] {
+            assert!(m.name_x > m.icon_size);
+            assert!(m.tile > m.tile_icon);
+        }
+        assert_eq!(
+            reveal_offset(20, 0.0, 480.0, 48.0, false),
+            Some(21.0 * 48.0 - 480.0)
+        );
+        assert_eq!(reveal_offset(5, 0.0, 480.0, 48.0, false), None);
     }
 
     #[test]
@@ -560,7 +621,7 @@ mod tests {
         let rows = meta_rows(&image, offset);
         assert_eq!(rows[0], ("Format", "PNG".to_owned()));
         assert_eq!(rows[1], ("Dimensions", "640 x 480".to_owned()));
-        assert_eq!(rows[2], ("Size", "2.0K".to_owned()));
+        assert_eq!(rows[2], ("Size", "2.0 kB".to_owned()));
         assert_eq!(rows[4].0, "Permissions");
 
         let meta = PreviewContent::Metadata(PreviewMeta {

@@ -297,6 +297,27 @@ pub fn format_size(size: Option<u64>) -> String {
 }
 
 #[must_use]
+pub fn format_size_si(bytes: u64) -> String {
+    const UNITS: [&str; 6] = ["kB", "MB", "GB", "TB", "PB", "EB"];
+    match bytes {
+        0 => return "0 bytes".to_owned(),
+        1 => return "1 byte".to_owned(),
+        2..1000 => return format!("{bytes} bytes"),
+        _ => {}
+    }
+    let mut unit = 0;
+    let mut divisor: u128 = 1000;
+    let value = u128::from(bytes);
+    let tenths = |divisor: u128| (value * 10 + divisor / 2) / divisor;
+    while unit + 1 < UNITS.len() && tenths(divisor) >= 10_000 {
+        divisor *= 1000;
+        unit += 1;
+    }
+    let tenths = tenths(divisor);
+    format!("{}.{} {}", tenths / 10, tenths % 10, UNITS[unit])
+}
+
+#[must_use]
 pub fn format_mtime(mtime: Option<SystemTime>, fmt: &str) -> String {
     format_mtime_with_offset(mtime, 0, fmt)
 }
@@ -379,6 +400,26 @@ fn apply_date_format(
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn format_size_si_uses_decimal_units() {
+        for (bytes, expected) in [
+            (0, "0 bytes"),
+            (1, "1 byte"),
+            (255, "255 bytes"),
+            (999, "999 bytes"),
+            (1000, "1.0 kB"),
+            (1500, "1.5 kB"),
+            (11_900, "11.9 kB"),
+            (999_949, "999.9 kB"),
+            (999_950, "1.0 MB"),
+            (3_100_000, "3.1 MB"),
+            (1_000_000_000, "1.0 GB"),
+            (u64::MAX, "18.4 EB"),
+        ] {
+            assert_eq!(format_size_si(bytes), expected, "{bytes}");
+        }
+    }
+
     use std::time::Duration;
 
     use super::*;

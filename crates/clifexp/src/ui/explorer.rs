@@ -3,7 +3,9 @@ use std::path::PathBuf;
 use std::time::SystemTime;
 
 use clifexp_core::event::AppEvent;
-use clifexp_core::state::{ExplorerState, match_indices_with, new_matcher, parse_pattern};
+use clifexp_core::state::{
+    AppState, ExplorerState, Focus, Overlay, match_indices_with, new_matcher, parse_pattern,
+};
 use clifexp_platform::git::GitBadge;
 use clifexp_platform::meta::{Entry, EntryKind};
 use egui::text::{LayoutJob, TextFormat};
@@ -15,15 +17,15 @@ use egui_material_icons::icons::{ICON_ARROW_DOWNWARD, ICON_ARROW_UPWARD};
 use time::UtcOffset;
 
 use super::{DrawCtx, ViewMode};
-use crate::explorer::{self, Column, FileKinds};
-use crate::theme::{self, ICON_SIZE, LIST_HEADER_HEIGHT, ROW_HEIGHT};
+use crate::explorer::{self, Column, FileKinds, HIDDEN_ALPHA, Metrics};
+use crate::theme::{self, LIST_HEADER_HEIGHT, RADIUS_ROW};
 
 const CELL_PAD: f32 = 10.0;
-const NAME_TEXT_X: f32 = 40.0;
 const BADGE_SIZE: f32 = 16.0;
-const GRID_TILE: f32 = 112.0;
-const GRID_ICON: f32 = 40.0;
 const TEXT_SIZE: f32 = 14.0;
+const ROW_INSET: f32 = 8.0;
+const ROW_GAP: f32 = 1.0;
+const ICON_X: f32 = 18.0;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 struct RevealKey {
@@ -60,7 +62,8 @@ pub fn show(ui: &mut Ui, ctx: &mut DrawCtx<'_>) {
     if ctx.state.explorer.visible_len() == 0 {
         if ctx.ui_state.view_mode == ViewMode::List {
             let width = ui.available_width();
-            let _ = header(ui, ctx, &explorer::columns_for_width(width), width);
+            let metrics = explorer::metrics(ctx.state.config.file.ui.density);
+            let _ = header(ui, ctx, &explorer::columns_for_width(width), width, &metrics);
         }
         let text = if ctx.state.explorer.is_filtered() {
             "No matches"
@@ -143,12 +146,17 @@ fn layout_columns(columns: &[Column], left: f32, width: f32) -> Vec<(Column, f32
         .collect()
 }
 
-fn header(ui: &mut Ui, ctx: &mut DrawCtx<'_>, columns: &[Column], width: f32) -> Vec<(Column, f32, f32)> {
+fn header(
+    ui: &mut Ui,
+    ctx: &mut DrawCtx<'_>,
+    columns: &[Column],
+    width: f32,
+    metrics: &Metrics,
+) -> Vec<(Column, f32, f32)> {
     let (rect, _) = ui.allocate_exact_size(vec2(width, LIST_HEADER_HEIGHT), Sense::hover());
     let cells = layout_columns(columns, rect.left(), rect.width());
     let explorer = &ctx.state.explorer;
-    let weak = ui.visuals().weak_text_color();
-    let strong = ui.visuals().strong_text_color();
+    let palette = theme::palette(ui.visuals());
     let painter = ui.painter_at(rect);
     for &(column, x, w) in &cells {
         let cell = Rect::from_min_size(pos2(x, rect.top()), vec2(w, rect.height()));
@@ -161,14 +169,22 @@ fn header(ui: &mut Ui, ctx: &mut DrawCtx<'_>, columns: &[Column], width: f32) ->
             .on_hover_text(format!("Sort by {}", column.title().to_lowercase()));
         let sorted = explorer.sort == column.sort();
         if response.hovered() {
-            painter.rect_filled(cell, 0.0, ui.visuals().widgets.hovered.weak_bg_fill);
+            painter.rect_filled(
+                cell.shrink2(vec2(2.0, 2.0)),
+                CornerRadius::same(theme::RADIUS_BUTTON),
+                palette.hover,
+            );
         }
         let text_x = if column == Column::Name {
-            cell.left() + NAME_TEXT_X
+            cell.left() + metrics.name_x
         } else {
             cell.left() + CELL_PAD
         };
-        let color = if sorted { strong } else { weak };
+        let color = if response.hovered() {
+            palette.text
+        } else {
+            palette.weak
+        };
         let title = painter.text(
             pos2(text_x, cell.center().y),
             Align2::LEFT_CENTER,
@@ -190,41 +206,32 @@ fn header(ui: &mut Ui, ctx: &mut DrawCtx<'_>, columns: &[Column], width: f32) ->
                 color,
             );
         }
-        if x > rect.left() {
-            painter.vline(
-                x,
-                rect.y_range().shrink(6.0),
-                Stroke::new(1.0, ui.visuals().widgets.noninteractive.bg_stroke.color),
-            );
-        }
         if response.clicked() {
             let (sort, reverse) =
                 explorer::sort_after_click(explorer.sort, explorer.sort_reverse, column.sort());
             ctx.intents.push(AppEvent::SetSort { sort, reverse });
         }
     }
-    painter.hline(
-        rect.x_range(),
-        rect.bottom() - 0.5,
-        ui.visuals().widgets.noninteractive.bg_stroke,
-    );
     cells
 }
 
 struct RowStyle {
     text: Color32,
     weak: Color32,
-    selected: bool,
+    dim: f32,
 }
 
 fn list(ui: &mut Ui, ctx: &mut DrawCtx<'_>) {
     let width = ui.available_width();
     let columns = explorer::columns_for_width(width);
-    let cells = header(ui, ctx, &columns, width);
+    let metrics = explorer::metrics(ctx.state.config.file.ui.density);
+    let row_height = metrics.row_height;
+    let cells = header(ui, ctx, &columns, width, &metrics);
     let state = ctx.state;
     let explorer = &state.explorer;
+    let focused = list_focused(state);
     let key = reveal_key(explorer, ViewMode::List, 1);
-    let reveal = ctx.ui_state.list.take_reveal(key, explorer.cursor, ROW_HEIGHT);
+    let reveal = ctx.ui_state.list.take_reveal(key, explorer.cursor, row_height);
     let ui_state = &mut *ctx.ui_state;
     let intents = &mut *ctx.intents;
     let kinds = &mut ui_state.kinds;
@@ -239,7 +246,7 @@ fn list(ui: &mut Ui, ctx: &mut DrawCtx<'_>) {
         &mut ui_state.list,
         "explorer-list",
         reveal,
-        ROW_HEIGHT,
+        row_height,
         explorer.visible_len(),
         |ui, range, origin| {
             for row in range {
@@ -247,25 +254,25 @@ fn list(ui: &mut Ui, ctx: &mut DrawCtx<'_>) {
                     continue;
                 };
                 #[allow(clippy::cast_precision_loss)]
-                let top = origin.y + row as f32 * ROW_HEIGHT;
-                let row_rect = Rect::from_min_size(pos2(origin.x, top), vec2(width, ROW_HEIGHT));
+                let top = origin.y + row as f32 * row_height;
+                let row_rect = Rect::from_min_size(pos2(origin.x, top), vec2(width, row_height));
                 let response = ui.interact(
                     row_rect,
                     ui.make_persistent_id(("explorer-row", row)),
                     Sense::click(),
                 );
                 let selected = row == explorer.cursor;
-                paint_row_background(ui, row_rect, row, selected, &response);
-                let style = row_style(ui, selected);
+                paint_row_background(ui, row_rect, selected, selected && focused, response.hovered());
+                let style = row_style(ui, entry.is_hidden);
                 let matches = pattern.as_ref().map_or_else(Vec::new, |pattern| {
                     let matcher = matcher_slot.get_or_insert_with(new_matcher);
                     match_indices_with(&entry.name, pattern, matcher, &mut char_buf)
                 });
                 let badge = explorer.git.as_ref().and_then(|g| g.badge_for(&entry.path));
                 for &(column, x, w) in &cells {
-                    let cell = Rect::from_min_size(pos2(x - left + origin.x, top), vec2(w, ROW_HEIGHT));
+                    let cell = Rect::from_min_size(pos2(x - left + origin.x, top), vec2(w, row_height));
                     match column {
-                        Column::Name => name_cell(ui, cell, entry, &matches, badge, kinds, &style),
+                        Column::Name => name_cell(ui, cell, entry, &matches, badge, kinds, &style, &metrics),
                         Column::Size => text_cell(
                             ui,
                             cell,
@@ -313,30 +320,35 @@ fn row_hover(response: Response, entry: &Entry, offset: UtcOffset) {
     }
 }
 
-fn paint_row_background(ui: &Ui, rect: Rect, row: usize, selected: bool, response: &Response) {
+fn list_focused(state: &AppState) -> bool {
+    state.focus == Focus::Viewport && matches!(state.overlay, Overlay::None)
+}
+
+fn paint_row_background(ui: &Ui, rect: Rect, selected: bool, ring: bool, hovered: bool) {
+    let palette = theme::palette(ui.visuals());
+    let fill_rect = rect.shrink2(vec2(ROW_INSET, ROW_GAP));
+    paint_selection(ui, fill_rect, selected, ring, hovered, palette);
+}
+
+fn paint_selection(ui: &Ui, rect: Rect, selected: bool, ring: bool, hovered: bool, palette: &theme::Palette) {
     let painter = ui.painter();
+    let radius = CornerRadius::same(RADIUS_ROW);
     if selected {
-        painter.rect_filled(rect, 0.0, theme::ACCENT);
-    } else if response.hovered() {
-        painter.rect_filled(rect, 0.0, ui.visuals().widgets.hovered.weak_bg_fill);
-    } else if row % 2 == 1 {
-        painter.rect_filled(rect, 0.0, ui.visuals().faint_bg_color);
+        painter.rect_filled(rect, radius, palette.selected);
+    } else if hovered {
+        painter.rect_filled(rect, radius, palette.hover);
+    }
+    if ring {
+        painter.rect_stroke(rect, radius, Stroke::new(2.0, palette.focus), StrokeKind::Inside);
     }
 }
 
-fn row_style(ui: &Ui, selected: bool) -> RowStyle {
-    if selected {
-        RowStyle {
-            text: theme::ON_ACCENT,
-            weak: theme::ON_ACCENT,
-            selected,
-        }
-    } else {
-        RowStyle {
-            text: ui.visuals().text_color(),
-            weak: ui.visuals().weak_text_color(),
-            selected,
-        }
+fn row_style(ui: &Ui, hidden: bool) -> RowStyle {
+    let dim = if hidden { HIDDEN_ALPHA } else { 1.0 };
+    RowStyle {
+        text: ui.visuals().text_color().gamma_multiply(dim),
+        weak: ui.visuals().weak_text_color().gamma_multiply(dim),
+        dim,
     }
 }
 
@@ -351,6 +363,7 @@ fn text_cell(ui: &Ui, cell: Rect, text: String, color: Color32) {
     painter.galley(pos, galley, color);
 }
 
+#[allow(clippy::too_many_arguments)]
 fn name_cell(
     ui: &Ui,
     cell: Rect,
@@ -359,39 +372,36 @@ fn name_cell(
     badge: Option<GitBadge>,
     kinds: &mut FileKinds,
     style: &RowStyle,
+    metrics: &Metrics,
 ) {
     let painter = ui.painter_at(cell);
     let kind = kinds.of_entry(entry);
-    let icon_color = if style.selected {
-        theme::ON_ACCENT
-    } else {
-        theme::file_color(kind.icon, style.weak)
-    };
+    let icon_color = theme::file_color(kind.icon, ui.visuals().weak_text_color()).gamma_multiply(style.dim);
     let mid = cell.center().y;
     let _ = painter.text(
-        pos2(cell.left() + 12.0, mid),
+        pos2(cell.left() + ICON_X, mid),
         Align2::LEFT_CENTER,
         theme::file_glyph(kind.icon).codepoint,
-        icon_font(ICON_SIZE + 2.0),
+        icon_font(metrics.icon_size),
         icon_color,
     );
     let badge_room = if badge.is_some() { BADGE_SIZE + 8.0 } else { 0.0 };
-    let max_width = (cell.width() - NAME_TEXT_X - CELL_PAD - badge_room).max(20.0);
+    let max_width = (cell.width() - metrics.name_x - CELL_PAD - badge_room).max(20.0);
     let job = name_job(entry, matches, style, max_width);
     let galley = ui.fonts_mut(|fonts| fonts.layout_job(job));
-    let text_pos = pos2(cell.left() + NAME_TEXT_X, mid - galley.size().y / 2.0);
+    let text_pos = pos2(cell.left() + metrics.name_x, mid - galley.size().y / 2.0);
     let text_right = text_pos.x + galley.size().x;
     painter.galley(text_pos, galley, style.text);
     if let Some(badge) = badge {
-        badge_pill(&painter, pos2(text_right + 8.0, mid), badge, style.selected);
+        badge_pill(&painter, pos2(text_right + 8.0, mid), badge, style.dim);
     }
 }
 
 fn name_job(entry: &Entry, matches: &[u32], style: &RowStyle, max_width: f32) -> LayoutJob {
     let font = FontId::proportional(TEXT_SIZE);
     let broken = matches!(entry.kind, EntryKind::Link { broken: true, .. }) || entry.error.is_some();
-    let base = if broken && !style.selected {
-        theme::message_color(clifexp_core::state::MessageLevel::Error)
+    let base = if broken {
+        theme::message_color(clifexp_core::state::MessageLevel::Error).gamma_multiply(style.dim)
     } else {
         style.text
     };
@@ -399,11 +409,8 @@ fn name_job(entry: &Entry, matches: &[u32], style: &RowStyle, max_width: f32) ->
     for (text, hit) in explorer::highlight_segments(&entry.name, matches) {
         let mut format = TextFormat::simple(font.clone(), base);
         if hit {
-            format.underline = Stroke::new(1.5, base);
-            if !style.selected {
-                format.color = theme::ACCENT;
-                format.underline = Stroke::new(1.5, theme::ACCENT);
-            }
+            format.color = theme::ACCENT;
+            format.underline = Stroke::new(1.5, theme::ACCENT);
         }
         job.append(&text, 0.0, format);
     }
@@ -420,43 +427,38 @@ fn name_job(entry: &Entry, matches: &[u32], style: &RowStyle, max_width: f32) ->
     job
 }
 
-fn badge_pill(painter: &egui::Painter, left_center: Pos2, badge: GitBadge, selected: bool) {
+fn badge_pill(painter: &egui::Painter, left_center: Pos2, badge: GitBadge, dim: f32) {
     let rect = Rect::from_min_size(
         pos2(left_center.x, left_center.y - BADGE_SIZE / 2.0),
         vec2(BADGE_SIZE, BADGE_SIZE),
     );
-    let color = theme::badge_color(badge);
-    if selected {
-        painter.rect(
-            rect,
-            CornerRadius::same(4),
-            theme::ON_ACCENT,
-            Stroke::NONE,
-            StrokeKind::Inside,
-        );
-    } else {
-        painter.rect_filled(rect, CornerRadius::same(4), color);
-    }
+    painter.rect_filled(
+        rect,
+        CornerRadius::same(4),
+        theme::badge_color(badge).gamma_multiply(dim),
+    );
     let _ = painter.text(
         rect.center(),
         Align2::CENTER_CENTER,
         badge.symbol(),
         FontId::monospace(11.0),
-        if selected { color } else { theme::ON_ACCENT },
+        theme::ON_ACCENT,
     );
 }
 
 #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
-fn tiles_per_row(width: f32) -> usize {
-    ((width / GRID_TILE).floor() as usize).max(1)
+fn tiles_per_row(width: f32, tile: f32) -> usize {
+    ((width / tile).floor() as usize).max(1)
 }
 
 fn grid(ui: &mut Ui, ctx: &mut DrawCtx<'_>) {
     let state = ctx.state;
     let explorer = &state.explorer;
     let width = ui.available_width();
-    let per_row = tiles_per_row(width);
-    let tile_height = GRID_TILE * 0.9;
+    let metrics = explorer::metrics(state.config.file.ui.density);
+    let focused = list_focused(state);
+    let per_row = tiles_per_row(width, metrics.tile);
+    let tile_height = metrics.tile * 0.9;
     let total = explorer.visible_len();
     let rows = total.div_ceil(per_row);
     let key = reveal_key(explorer, ViewMode::Grid, per_row);
@@ -484,10 +486,10 @@ fn grid(ui: &mut Ui, ctx: &mut DrawCtx<'_>) {
                     #[allow(clippy::cast_precision_loss)]
                     let rect = Rect::from_min_size(
                         pos2(
-                            origin.x + col as f32 * GRID_TILE,
+                            origin.x + col as f32 * metrics.tile,
                             origin.y + grid_row as f32 * tile_height,
                         ),
-                        vec2(GRID_TILE, tile_height),
+                        vec2(metrics.tile, tile_height),
                     )
                     .shrink(4.0);
                     let response = ui.interact(
@@ -497,7 +499,12 @@ fn grid(ui: &mut Ui, ctx: &mut DrawCtx<'_>) {
                     );
                     let selected = idx == explorer.cursor;
                     let badge = explorer.git.as_ref().and_then(|g| g.badge_for(&entry.path));
-                    tile(ui, rect, entry, badge, kinds, selected, response.hovered());
+                    let look = TileLook {
+                        selected,
+                        ring: selected && focused,
+                        hovered: response.hovered(),
+                    };
+                    tile(ui, rect, entry, badge, kinds, look, &metrics);
                     if response.double_clicked() {
                         intents.push(AppEvent::OpenRow(idx));
                     } else if response.clicked() {
@@ -510,57 +517,48 @@ fn grid(ui: &mut Ui, ctx: &mut DrawCtx<'_>) {
     );
 }
 
+#[derive(Debug, Clone, Copy)]
+struct TileLook {
+    selected: bool,
+    ring: bool,
+    hovered: bool,
+}
+
 fn tile(
     ui: &Ui,
     rect: Rect,
     entry: &Entry,
     badge: Option<GitBadge>,
     kinds: &mut FileKinds,
-    selected: bool,
-    hovered: bool,
+    look: TileLook,
+    metrics: &Metrics,
 ) {
+    let palette = theme::palette(ui.visuals());
+    paint_selection(ui, rect, look.selected, look.ring, look.hovered, palette);
     let painter = ui.painter_at(rect);
-    if selected {
-        painter.rect_filled(rect, CornerRadius::same(6), theme::ACCENT.gamma_multiply(0.25));
-        painter.rect_stroke(
-            rect,
-            CornerRadius::same(6),
-            Stroke::new(1.0, theme::ACCENT),
-            StrokeKind::Inside,
-        );
-    } else if hovered {
-        painter.rect_filled(
-            rect,
-            CornerRadius::same(6),
-            ui.visuals().widgets.hovered.weak_bg_fill,
-        );
-    }
+    let style = row_style(ui, entry.is_hidden);
     let kind = kinds.of_entry(entry);
-    let weak = ui.visuals().weak_text_color();
-    let icon_center = pos2(rect.center().x, rect.top() + 8.0 + GRID_ICON / 2.0);
+    let icon = metrics.tile_icon;
+    let icon_center = pos2(rect.center().x, rect.top() + 8.0 + icon / 2.0);
     let _ = painter.text(
         icon_center,
         Align2::CENTER_CENTER,
         theme::file_glyph(kind.icon).codepoint,
-        icon_font(GRID_ICON),
-        theme::file_color(kind.icon, weak),
+        icon_font(icon),
+        theme::file_color(kind.icon, ui.visuals().weak_text_color()).gamma_multiply(style.dim),
     );
     if let Some(badge) = badge {
         badge_pill(
             &painter,
-            pos2(
-                icon_center.x + GRID_ICON / 2.0 - 4.0,
-                icon_center.y + GRID_ICON / 2.0 - 8.0,
-            ),
+            pos2(icon_center.x + icon / 2.0 - 4.0, icon_center.y + icon / 2.0 - 8.0),
             badge,
-            false,
+            style.dim,
         );
     }
-    let style = row_style(ui, false);
     let mut job = name_job(entry, &[], &style, rect.width() - 8.0);
     job.halign = egui::Align::Center;
     let galley = ui.fonts_mut(|fonts| fonts.layout_job(job));
-    let pos = pos2(rect.center().x, rect.top() + GRID_ICON + 20.0);
+    let pos = pos2(rect.center().x, rect.top() + icon + 20.0);
     painter.galley(pos, galley, style.text);
 }
 
@@ -611,7 +609,8 @@ mod tests {
 
     #[test]
     fn tiles_per_row_is_at_least_one() {
-        assert_eq!(tiles_per_row(50.0), 1);
-        assert_eq!(tiles_per_row(560.0), 5);
+        assert_eq!(tiles_per_row(50.0, 112.0), 1);
+        assert_eq!(tiles_per_row(560.0, 112.0), 5);
+        assert_eq!(tiles_per_row(560.0, 128.0), 4);
     }
 }

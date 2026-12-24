@@ -34,7 +34,7 @@ date_format = "%Y-%m-%d %H:%M"
 # Desktop only (adr/0022):
 tab_bar = "auto"              # auto (hidden while only the Explorer tab is open) | always
 client_decorations = false    # true: draw window controls in the header bar instead of OS decorations (read at startup)
-# density = "comfortable"     # planned (T067): comfortable (48 px rows) | compact (28 px rows)
+density = "comfortable"       # comfortable (48 px rows, 30 px icons) | compact (28 px rows, 18 px icons)
 
 [cache]                       # v2.5
 remote_max_bytes = 1_073_741_824
