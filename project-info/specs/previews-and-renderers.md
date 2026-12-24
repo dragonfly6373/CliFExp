@@ -96,6 +96,15 @@ Size guards: text > 20 MB → only the first 20 MB is loaded, and a banner says 
 - `images_in_dir`: image-typed entries of the Explorer cwd in **current sort order, honoring the active filter and hidden toggle**.
 - `n`/`p` wrap around. Neighbor images are prefetched (decode i±1) on a worker.
 - `Esc` closes the modal and moves the Explorer cursor to the last viewed image.
+- Verified behavior (T048, `crates/clifexp-core/src/state/update.rs`):
+  - The gallery is the image-typed visible rows of the Explorer (filter, hidden toggle and sort applied) when the image is in the Explorer cwd;
+    an image opened from elsewhere (`:open /other/x.png`) is a gallery of one. `n`/`p` (and `→`/`←`, `l`/`h`, `:next`/`:prev`) do nothing in a gallery of one.
+  - `ImageModalState::listing` records the Explorer `(filter_gen, entries_gen)`. After every `update()` a change rebuilds the gallery: `/query` typed in the
+    modal narrows it live, a reload (`:reload`, sort, hidden, a file operation) adds or drops images. The current image keeps its place when it is still
+    listed; otherwise the index is clamped and that image is requested. With no match left the current image stays as a gallery of one.
+  - `Esc`, `q` and `:close` move the Explorer cursor to the last viewed image when it is a visible row, and refresh the preview pane.
+  - Holding `n`: every press replaces the decode and the prefetch (`EffectRuntime` cancels the previous token, `ReqSlot` drops late results).
+    A runtime test with 50 presses over 60 images decodes at most `workers + 3` images and ends on image 50.
 
 ### 2.4 Inspector (v1.5) and Diff (v2.0)
 - Footer line 2: `W×H · <ColorType> · <file size>`, plus EXIF summary (camera, date taken, exposure, GPS present?) via `kamadak-exif`.

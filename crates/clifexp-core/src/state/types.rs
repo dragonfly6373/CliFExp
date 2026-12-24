@@ -87,6 +87,8 @@ pub struct ImageModalState {
     pub fullscreen: bool,
     /// Filmstrip thumbnails by path (`None` when decoding failed). Only paths near the filmstrip window are kept.
     pub thumbnails: BTreeMap<PathBuf, Option<Arc<DecodedImage>>>,
+    /// Explorer `(filter_gen, entries_gen)` the gallery was built from; a change rebuilds the gallery.
+    pub listing: (u64, u64),
 }
 
 impl ImageModalState {
@@ -109,6 +111,7 @@ impl ImageModalState {
             quarter_turns: 0,
             fullscreen: false,
             thumbnails: BTreeMap::new(),
+            listing: (0, 0),
         }
     }
 
@@ -188,18 +191,18 @@ impl ImageModalState {
         paths
     }
 
-    /// Advances to the next image, wrapping at the end of the gallery.
+    /// Advances to the next image, wrapping at the end of the gallery; `false` for fewer than two images.
     pub fn next_image(&mut self) -> bool {
-        if self.gallery.is_empty() {
+        if self.gallery.len() < 2 {
             return false;
         }
         self.index = (self.index + 1) % self.gallery.len();
         true
     }
 
-    /// Moves to the previous image, wrapping to the end of the gallery.
+    /// Moves to the previous image, wrapping to the end of the gallery; `false` for fewer than two images.
     pub fn prev_image(&mut self) -> bool {
-        if self.gallery.is_empty() {
+        if self.gallery.len() < 2 {
             return false;
         }
         self.index = if self.index == 0 {

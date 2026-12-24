@@ -29,6 +29,12 @@ use crate::state::ui_commands;
 
 /// Pure state transition function: consumes an `AppEvent`, mutates `AppState`, and returns `Effect`s.
 pub fn update(state: &mut AppState, event: AppEvent) -> Vec<Effect> {
+    let mut effects = update_event(state, event);
+    effects.extend(sync_image_gallery(state));
+    effects
+}
+
+fn update_event(state: &mut AppState, event: AppEvent) -> Vec<Effect> {
     match event {
         AppEvent::Key(key) => handle_key(state, key),
         AppEvent::Resize(width, height) => {
@@ -732,8 +738,18 @@ pub(super) fn dispatch_action(state: &mut AppState, action: Action) -> Vec<Effec
             Vec::new()
         }
         Action::CloseOverlay => {
+            let viewed = match &state.overlay {
+                Overlay::Image(modal) => modal.current_path().map(ToOwned::to_owned),
+                _ => None,
+            };
             state.overlay = Overlay::None;
             state.dirty = true;
+            if let Some(path) = viewed
+                && let Some(row) = visible_row_of(&state.explorer, &path)
+                && select_row(state, row)
+            {
+                schedule_preview(state, false);
+            }
             Vec::new()
         }
         Action::Quit => request_quit(state),
@@ -1031,6 +1047,7 @@ pub(super) fn dispatch_open_target(
             }
             let (gallery, index) = build_image_gallery(&state.explorer, &vpath.path);
             let mut modal = ImageModalState::new(gallery, index);
+            modal.listing = listing_generation(&state.explorer);
             let mut effects = request_image(&mut modal, state.image_target, true);
             effects.extend(request_thumbnails(&mut modal, state.image_thumbnails));
             state.overlay = Overlay::Image(modal);
@@ -1090,18 +1107,84 @@ fn build_image_gallery(explorer: &ExplorerState, current: &Path) -> (Vec<PathBuf
     if current.parent() != Some(explorer.cwd.path.as_path()) {
         return (vec![current.to_path_buf()], 0);
     }
-    let mut gallery = Vec::new();
-    for row in 0..explorer.visible_len() {
-        if let Some(entry) = explorer.visible_entry(row)
-            && (entry.path == current || classify_by_extension(&entry.path).is_some_and(|t| t.is_image()))
-        {
-            gallery.push(entry.path.clone());
-        }
-    }
+    let gallery = explorer_images(explorer, current);
     match gallery.iter().position(|p| p == current) {
         Some(index) => (gallery, index),
         None => (vec![current.to_path_buf()], 0),
     }
+}
+
+fn explorer_images(explorer: &ExplorerState, current: &Path) -> Vec<PathBuf> {
+    (0..explorer.visible_len())
+        .filter_map(|row| explorer.visible_entry(row))
+        .filter(|entry| {
+            entry.path == current || classify_by_extension(&entry.path).is_some_and(|t| t.is_image())
+        })
+        .map(|entry| entry.path.clone())
+        .collect()
+}
+
+const fn listing_generation(explorer: &ExplorerState) -> (u64, u64) {
+    (explorer.filter_gen, explorer.entries_gen)
+}
+
+fn visible_row_of(explorer: &ExplorerState, path: &Path) -> Option<usize> {
+    (0..explorer.visible_len()).find(|&row| {
+        explorer
+            .visible_entry(row)
+            .is_some_and(|entry| entry.path == path)
+    })
+}
+
+fn sync_image_gallery(state: &mut AppState) -> Vec<Effect> {
+    let Overlay::Image(modal) = &mut state.overlay else {
+        return Vec::new();
+    };
+    let listing = listing_generation(&state.explorer);
+    if modal.listing == listing {
+        return Vec::new();
+    }
+    modal.listing = listing;
+    let Some(current) = modal.current_path().map(ToOwned::to_owned) else {
+        return Vec::new();
+    };
+    if current.parent() != Some(state.explorer.cwd.path.as_path()) {
+        return Vec::new();
+    }
+    let images = explorer_images(&state.explorer, &current);
+    let (gallery, index) = match images.iter().position(|p| *p == current) {
+        Some(index) => (images, index),
+        None if images.is_empty() => (vec![current.clone()], 0),
+        None => {
+            let index = modal.index.min(images.len() - 1);
+            (images, index)
+        }
+    };
+    if gallery == modal.gallery && index == modal.index {
+        return Vec::new();
+    }
+    modal.gallery = gallery;
+    modal.index = index;
+    state.dirty = true;
+    let moved = modal.current_path() != Some(current.as_path());
+    let mut effects = if moved {
+        request_image(modal, state.image_target, true)
+    } else {
+        prefetch_neighbors(modal, state.image_target)
+    };
+    effects.extend(request_thumbnails(modal, state.image_thumbnails));
+    effects
+}
+
+fn prefetch_neighbors(modal: &ImageModalState, view_box: (u32, u32)) -> Vec<Effect> {
+    let paths = modal.neighbor_paths();
+    if paths.is_empty() {
+        return Vec::new();
+    }
+    vec![Effect::PrefetchImages {
+        paths,
+        target: view_box,
+    }]
 }
 
 fn cycle_image(state: &mut AppState, forward: bool) -> Vec<Effect> {
@@ -1150,12 +1233,8 @@ pub(super) fn request_image(modal: &mut ImageModalState, view_box: (u32, u32), c
     let req = modal.decode_req.next();
     let target = modal.decode_target(view_box);
     let mut effects = vec![Effect::DecodeImage { req, path, target }];
-    let paths = modal.neighbor_paths();
-    if clear && !paths.is_empty() {
-        effects.push(Effect::PrefetchImages {
-            paths,
-            target: view_box,
-        });
+    if clear {
+        effects.extend(prefetch_neighbors(modal, view_box));
     }
     effects
 }
@@ -2048,6 +2127,162 @@ mod tests {
         assert!(state.tabs.is_explorer_active());
         assert!(matches!(state.overlay, Overlay::Image(_)));
         assert!(matches!(effects.first(), Some(Effect::DecodeImage { .. })));
+    }
+
+    fn explorer_gallery(names: &[&str], open: &str) -> AppState {
+        let mut state = new_state();
+        let effect = state.explorer.request_load(VPath::local("/tmp"), None);
+        let Effect::LoadDir { req, .. } = effect else {
+            panic!("expected LoadDir, got {effect:?}");
+        };
+        let _ = update(
+            &mut state,
+            AppEvent::DirLoaded {
+                req,
+                path: VPath::local("/tmp"),
+                result: Ok(names.iter().map(|name| dummy_entry(name)).collect()),
+            },
+        );
+        let _ = dispatch_open_target(
+            &mut state,
+            &VPath::local(Path::new("/tmp").join(open)),
+            OpenTarget::Image,
+            None,
+            None,
+            false,
+        );
+        state
+    }
+
+    fn gallery_names(state: &AppState) -> Vec<String> {
+        image_modal(state)
+            .gallery
+            .iter()
+            .filter_map(|path| path.file_name())
+            .map(|name| name.to_string_lossy().into_owned())
+            .collect()
+    }
+
+    fn type_filter(state: &mut AppState, text: &str) -> Vec<Effect> {
+        let mut effects = update(state, key(KeyCode::Char('/')));
+        for ch in text.chars() {
+            effects.extend(update(state, key(KeyCode::Char(ch))));
+        }
+        effects
+    }
+
+    #[test]
+    fn gallery_is_the_visible_images_in_explorer_order_and_wraps() {
+        let mut state = explorer_gallery(&["a.png", "b.txt", "c.png", "d.jpg"], "c.png");
+        assert_eq!(gallery_names(&state), ["a.png", "c.png", "d.jpg"]);
+        assert_eq!(image_modal(&state).index, 1);
+        let _ = update(&mut state, key(KeyCode::Char('n')));
+        let effects = update(&mut state, key(KeyCode::Char('n')));
+        assert_eq!(image_modal(&state).current_path(), Some(Path::new("/tmp/a.png")));
+        assert!(
+            matches!(effects.first(), Some(Effect::DecodeImage { path, .. }) if path == Path::new("/tmp/a.png"))
+        );
+        let _ = update(&mut state, key(KeyCode::Char('p')));
+        assert_eq!(image_modal(&state).current_path(), Some(Path::new("/tmp/d.jpg")));
+    }
+
+    #[test]
+    fn a_single_image_gallery_ignores_next_and_prev() {
+        let mut state = explorer_gallery(&["only.png", "notes.md"], "only.png");
+        assert_eq!(gallery_names(&state), ["only.png"]);
+        for code in [
+            KeyCode::Char('n'),
+            KeyCode::Char('p'),
+            KeyCode::Right,
+            KeyCode::Left,
+        ] {
+            assert!(update(&mut state, key(code)).is_empty(), "{code:?}");
+        }
+        assert_eq!(image_modal(&state).index, 0);
+    }
+
+    #[test]
+    fn filter_in_the_modal_narrows_the_gallery_and_esc_syncs_the_cursor() {
+        let mut state = explorer_gallery(&["cat.png", "dog.png", "cow.jpg", "notes.md"], "dog.png");
+        assert_eq!(gallery_names(&state), ["cat.png", "dog.png", "cow.jpg"]);
+
+        let effects = type_filter(&mut state, "c");
+        assert_eq!(gallery_names(&state), ["cat.png", "cow.jpg"]);
+        assert_eq!(
+            image_modal(&state).current_path(),
+            Some(Path::new("/tmp/cow.jpg"))
+        );
+        assert!(
+            effects
+                .iter()
+                .any(|e| matches!(e, Effect::DecodeImage { path, .. } if path == Path::new("/tmp/cow.jpg")))
+        );
+
+        let _ = update(&mut state, key(KeyCode::Enter));
+        assert_eq!(state.focus, Focus::Viewport);
+        let _ = update(&mut state, key(KeyCode::Char('n')));
+        assert_eq!(
+            image_modal(&state).current_path(),
+            Some(Path::new("/tmp/cat.png"))
+        );
+
+        let effects = type_filter(&mut state, "zzz");
+        assert_eq!(gallery_names(&state), ["cat.png"]);
+        assert!(effects.iter().all(|e| !matches!(e, Effect::DecodeImage { .. })));
+        let _ = update(&mut state, key(KeyCode::Esc));
+        assert_eq!(gallery_names(&state), ["cat.png", "dog.png", "cow.jpg"]);
+        assert_eq!(
+            image_modal(&state).current_path(),
+            Some(Path::new("/tmp/cat.png"))
+        );
+
+        let _ = update(&mut state, key(KeyCode::Char('n')));
+        let _ = update(&mut state, key(KeyCode::Char('n')));
+        let _ = update(&mut state, key(KeyCode::Esc));
+        assert_eq!(state.overlay, Overlay::None);
+        assert_eq!(state.explorer.selected_name(), Some("cow.jpg"));
+    }
+
+    #[test]
+    fn close_command_also_syncs_the_cursor_to_the_last_viewed_image() {
+        let mut state = explorer_gallery(&["a.png", "b.png", "c.png"], "a.png");
+        let _ = update(&mut state, key(KeyCode::Char('p')));
+        let _ = ui_commands::dispatch(&mut state, ":close");
+        assert_eq!(state.overlay, Overlay::None);
+        assert_eq!(state.explorer.selected_name(), Some("c.png"));
+    }
+
+    #[test]
+    fn a_reload_keeps_the_current_image_and_drops_deleted_ones() {
+        let mut state = explorer_gallery(&["a.png", "b.png", "c.png"], "b.png");
+        let reload = |state: &mut AppState, names: &[&str]| {
+            let effects = reload_explorer(state);
+            let Some(Effect::LoadDir { req, .. }) = effects.first() else {
+                panic!("expected LoadDir, got {effects:?}");
+            };
+            update(
+                state,
+                AppEvent::DirLoaded {
+                    req: *req,
+                    path: VPath::local("/tmp"),
+                    result: Ok(names.iter().map(|name| dummy_entry(name)).collect()),
+                },
+            )
+        };
+
+        let effects = reload(&mut state, &["a.png", "b.png", "c.png", "d.png"]);
+        assert_eq!(gallery_names(&state), ["a.png", "b.png", "c.png", "d.png"]);
+        assert_eq!(image_modal(&state).index, 1);
+        assert!(effects.iter().all(|e| !matches!(e, Effect::DecodeImage { .. })));
+
+        let effects = reload(&mut state, &["a.png", "c.png", "d.png"]);
+        assert_eq!(gallery_names(&state), ["a.png", "c.png", "d.png"]);
+        assert_eq!(image_modal(&state).current_path(), Some(Path::new("/tmp/c.png")));
+        assert!(
+            effects
+                .iter()
+                .any(|e| matches!(e, Effect::DecodeImage { path, .. } if path == Path::new("/tmp/c.png")))
+        );
     }
 
     #[test]

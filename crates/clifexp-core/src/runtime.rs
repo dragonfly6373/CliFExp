@@ -34,6 +34,18 @@ impl EffectRuntime {
     /// # Errors
     /// Returns an error when a worker thread cannot be spawned.
     pub fn new(vfs: &Arc<VfsRegistry>, event_tx: &Sender<AppEvent>) -> io::Result<Self> {
+        Self::with_image_handler(vfs, event_tx, DecodeImageHandler::new())
+    }
+
+    /// Like [`EffectRuntime::new`], with `images` serving the image decode effects.
+    ///
+    /// # Errors
+    /// Returns an error when a worker thread cannot be spawned.
+    pub fn with_image_handler(
+        vfs: &Arc<VfsRegistry>,
+        event_tx: &Sender<AppEvent>,
+        images: DecodeImageHandler,
+    ) -> io::Result<Self> {
         let git_handler = LoadGitStatusHandler::new(Arc::clone(vfs));
         let git_cache = git_handler.cache();
         let mut registry = EffectRegistry::<Effect, AppEvent>::new();
@@ -44,7 +56,7 @@ impl EffectRuntime {
         registry.register(ListCompletionsHandler::new(Arc::clone(vfs)));
         registry.register(CountChildrenHandler::new(Arc::clone(vfs)));
         registry.register(RunCommandHandler::new(Arc::clone(vfs)));
-        registry.register(DecodeImageHandler::new());
+        registry.register(images);
         let pool = WorkerPool::new(event::default_worker_count(), registry, event_tx, |message| {
             AppEvent::WorkerError { message }
         })?;
@@ -129,6 +141,72 @@ mod tests {
 
     use super::*;
     use crate::state::ReqSlot;
+
+    #[test]
+    fn holding_next_across_fifty_images_decodes_only_the_latest_and_its_neighbors() {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+
+        use crate::image::DecodedImage;
+        use crate::input::{KeyCode, KeyInput, KeyModifiers};
+        use crate::state::{AppState, ImageModalState, Overlay, update};
+
+        let calls = Arc::new(AtomicUsize::new(0));
+        let counter = Arc::clone(&calls);
+        let (release_tx, release_rx) = crossbeam_channel::bounded::<()>(0);
+        let decoder = DecodeImageHandler::with_decoder(Arc::new(move |path: &Path, _| {
+            let _ = counter.fetch_add(1, Ordering::SeqCst);
+            let _ = release_rx.recv();
+            let number: u32 = path
+                .file_stem()
+                .and_then(|stem| stem.to_str())
+                .and_then(|stem| stem.parse().ok())
+                .unwrap_or(0);
+            Ok(DecodedImage {
+                width: number + 1,
+                height: 1,
+                source_width: number + 1,
+                source_height: 1,
+                rgba: vec![0; ((number + 1) * 4) as usize],
+            })
+        }));
+        let (tx, rx) = crossbeam_channel::unbounded();
+        let mut runtime =
+            EffectRuntime::with_image_handler(&Arc::new(VfsRegistry::with_local()), &tx, decoder)
+                .expect("runtime");
+
+        let mut state = AppState::new("/pics".into());
+        let gallery = (0..60)
+            .map(|i| Path::new("/pics").join(format!("{i}.png")))
+            .collect();
+        state.overlay = Overlay::Image(ImageModalState::new(gallery, 0));
+        let next = AppEvent::Key(KeyInput::new(KeyCode::Char('n'), KeyModifiers::NONE));
+        for _ in 0..50 {
+            for effect in update(&mut state, next.clone()) {
+                runtime.dispatch(effect);
+            }
+        }
+        std::thread::sleep(Duration::from_millis(200));
+        let workers = event::default_worker_count();
+        assert!(calls.load(Ordering::SeqCst) <= workers);
+        drop(release_tx);
+
+        let mut shown = None;
+        while let Ok(event) = rx.recv_timeout(Duration::from_millis(500)) {
+            let _ = update(&mut state, event);
+            if let Overlay::Image(modal) = &state.overlay
+                && let Some(image) = &modal.decoded
+            {
+                shown = Some(image.width - 1);
+            }
+        }
+        let Overlay::Image(modal) = &state.overlay else {
+            panic!("modal closed");
+        };
+        assert_eq!(modal.index, 50);
+        assert_eq!(shown, Some(50));
+        assert!(calls.load(Ordering::SeqCst) <= workers + 3);
+        runtime.shutdown();
+    }
 
     #[test]
     fn dispatch_runs_load_dir_and_ignores_unhandled_effects() {

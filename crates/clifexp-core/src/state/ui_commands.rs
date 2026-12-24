@@ -678,10 +678,10 @@ mod tests {
         match ctx {
             Ctx::Explorer => {}
             Ctx::Modal => {
-                state.overlay = Overlay::Image(ImageModalState::new(
-                    vec![PathBuf::from("/tmp/a.png"), PathBuf::from("/tmp/b.png")],
-                    0,
-                ));
+                let mut modal =
+                    ImageModalState::new(vec![PathBuf::from("/tmp/a.png"), PathBuf::from("/tmp/b.png")], 0);
+                modal.listing = (state.explorer.filter_gen, state.explorer.entries_gen);
+                state.overlay = Overlay::Image(modal);
             }
             Ctx::Doc => {
                 let _ = state.tabs.select(1);
