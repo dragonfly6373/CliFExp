@@ -4,7 +4,7 @@
 - **Owner:** nguyen.dang@evolus.vn and Claude Code (Opus 5.5)
 - **Objective:** Ship a cross-platform, zero-mouse Rust TUI file explorer with an embedded Linux-style CLI, a floating image modal and tabbed document/data readers, in four releases: v1.0 → v1.5 → v2.0 → v2.5 Remote Extension (BRD v2.1 §6).
 - **Input documents:** `input/BRD-v2.1.md` (canonical) and `input/wireframe.md`. `BRD-v2.0.md` and `BRD.md` (v1.0 Draft) are history only.
-- **Boundaries:** See specs/product-scope.md §4 (non-goals). No shell spawning, no mouse, no editor. No remote FS before v2.5, and only SFTP + S3 then.
+- **Boundaries:** See specs/product-scope.md §4 (non-goals). No shell spawning, no mouse, no editor. No remote FS before v2.5, and only SFTP + S3 then, plus peer share/sync over SSH/SFTP and a read-only browser share over HTTPS (adr/0024).
 - **Knowledge Base References:** EvolusKB has no Rust/TUI coverage (searched 2026-12-18). Authoritative external references are the docs.rs pages for `ratatui`, `crossterm`, `ratatui-image`, `syntect`, `pulldown-cmark`, `html2text`, `pdf-extract`, `git2`, `trash`, `arboard` and `nucleo-matcher`.
 - **Associated Specs:** specs/product-scope.md, architecture.md, ui-layout-and-state.md, command-language.md, filesystem-platform.md, previews-and-renderers.md, git-integration.md, configuration.md, quality-and-nfr.md
 - **Associated ADRs:** adr/0001 – 0018
