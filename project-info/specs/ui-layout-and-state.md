@@ -70,7 +70,7 @@ Vertical `Layout` from top to bottom:
 | CLI line | 1 | Prompt `: ` / `/ `, or an idle hint `Press : for commands, / to filter` |
 
 Overlays (the image modal, confirm dialog, and in v1.5 the palette and archive peek) are drawn after the base layout
-using `Clear` + `Block`. The image modal is centered at **80% × 80%** of the viewport and at least 20×8 cells.
+using `Clear` + `Block`. The image modal is centered at **80% × 80%** of the viewport (`image.modal_percent`) and at least 20×8 cells, or the whole frame in fullscreen (T047).
 Below 40×12 terminal cells the app shows only the message "Terminal too small".
 
 ## 2. Focus & Modes (state machine)
@@ -191,7 +191,9 @@ drop columns in this order: perms, mtime, size.
 | `n`, `→`, `l` | Next image (wraps) |
 | `p`, `←`, `h` | Previous image (wraps) |
 | `Esc`, `q` | Close |
-| `+`/`-`/`0` (v1.5) | Zoom in / out / fit |
+| `+`/`=` / `-` / `0` | Zoom in / out / fit (25 % steps, 10–800 %; T047) |
+| `r` | Rotate 90° clockwise |
+| `f` | Toggle fullscreen (the modal fills the viewport; the desktop hides the filmstrip) |
 | `Ctrl+h/j/k/l`, `Ctrl+←/↓/↑/→` (v1.5) | Pan when zoomed |
 
 > In v1.0 `h`/`l` mean previous/next, per the wireframe's "< Prev (h)  Next (l) >". In v1.5, panning while zoomed

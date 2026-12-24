@@ -46,6 +46,7 @@ impl CliFExpApp {
         state.config.home_dir = home_dir;
         state.config.utc_offset_secs = i64::from(utc_offset.whole_seconds());
         state.explorer.child_counts_enabled = true;
+        state.image_thumbnails = true;
 
         let (app_tx, rx) = crossbeam_channel::unbounded();
         let waker = ctx.clone();

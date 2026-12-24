@@ -17,7 +17,7 @@ use clifexp_engine::journal::Journal;
 
 use crate::command::ReplyTx;
 use crate::event::Effect;
-use crate::image::{DEFAULT_IMAGE_TARGET, DecodedImage};
+use crate::image::{DEFAULT_IMAGE_TARGET, DecodedImage, FILMSTRIP_LEN, MAX_DECODE_SIDE, fit_within};
 use crate::preview::PreviewContent;
 
 use crate::state::cli::CliState;
@@ -79,6 +79,14 @@ pub struct ImageModalState {
     pub decoded: Option<Arc<DecodedImage>>,
     /// Decode error of the active image, shown as the modal body.
     pub error: Option<String>,
+    /// Zoom in percent of the source size; `None` fits the image to the view box.
+    pub zoom: Option<u16>,
+    /// Clockwise quarter turns, 0 to 3.
+    pub quarter_turns: u8,
+    /// Whether the modal fills the whole window or terminal.
+    pub fullscreen: bool,
+    /// Filmstrip thumbnails by path (`None` when decoding failed). Only paths near the filmstrip window are kept.
+    pub thumbnails: BTreeMap<PathBuf, Option<Arc<DecodedImage>>>,
 }
 
 impl ImageModalState {
@@ -97,7 +105,65 @@ impl ImageModalState {
             decode_req: ReqSlot::new(),
             decoded: None,
             error: None,
+            zoom: None,
+            quarter_turns: 0,
+            fullscreen: false,
+            thumbnails: BTreeMap::new(),
         }
+    }
+
+    /// Gallery indices shown in the filmstrip: up to `FILMSTRIP_LEN` images around the active one.
+    #[must_use]
+    pub fn filmstrip_range(&self) -> std::ops::Range<usize> {
+        let len = self.gallery.len();
+        let start = self
+            .index
+            .saturating_sub(FILMSTRIP_LEN / 2)
+            .min(len.saturating_sub(FILMSTRIP_LEN));
+        start..(start + FILMSTRIP_LEN).min(len)
+    }
+
+    /// The view box in source orientation: width and height swap on odd quarter turns.
+    #[must_use]
+    pub const fn oriented_box(&self, view_box: (u32, u32)) -> (u32, u32) {
+        if self.quarter_turns % 2 == 1 {
+            (view_box.1, view_box.0)
+        } else {
+            view_box
+        }
+    }
+
+    /// Zoom that fits the source into `view_box`, in percent of the source size.
+    #[must_use]
+    pub fn fit_percent(&self, view_box: (u32, u32)) -> Option<u16> {
+        let (w, _) = self.decoded_size?;
+        let (fit_w, _) = fit_within(self.decoded_size?, self.oriented_box(view_box));
+        let percent = (u64::from(fit_w) * 100 + u64::from(w) / 2) / u64::from(w.max(1));
+        Some(u16::try_from(percent.max(1)).unwrap_or(u16::MAX))
+    }
+
+    /// Zoom shown to the user: the explicit zoom, or the fit percentage.
+    #[must_use]
+    pub fn display_percent(&self, view_box: (u32, u32)) -> Option<u16> {
+        self.zoom.or_else(|| self.fit_percent(view_box))
+    }
+
+    /// Pixel size the worker decodes to for `view_box`, given the zoom and rotation.
+    #[must_use]
+    pub fn decode_target(&self, view_box: (u32, u32)) -> (u32, u32) {
+        let oriented = self.oriented_box(view_box);
+        let target = match (self.zoom, self.decoded_size) {
+            (Some(percent), Some((w, h))) => {
+                let scale = |dim: u32| {
+                    let scaled = (u64::from(dim) * u64::from(percent)).div_ceil(100);
+                    u32::try_from(scaled.clamp(1, u64::from(dim))).unwrap_or(dim)
+                };
+                (scale(w), scale(h))
+            }
+            (None, Some(source)) => fit_within(source, oriented),
+            (_, None) => oriented,
+        };
+        fit_within(target, (MAX_DECODE_SIDE, MAX_DECODE_SIDE))
     }
 
     /// Returns `true` while the active image has neither pixels nor an error.
@@ -1203,6 +1269,8 @@ pub struct AppState {
     pub overlay: Overlay,
     /// Largest pixel size the frontend can show an image at; decodes are downscaled to fit it.
     pub image_target: (u32, u32),
+    /// Whether the frontend shows a filmstrip, so thumbnails are decoded for the image modal.
+    pub image_thumbnails: bool,
     /// Bottom CLI line state.
     pub cli: CliState,
     /// Status line state.
@@ -1247,6 +1315,7 @@ impl AppState {
             explorer: ExplorerState::new(VPath::local(start_dir)),
             overlay: Overlay::None,
             image_target: DEFAULT_IMAGE_TARGET,
+            image_thumbnails: false,
             cli: CliState::default(),
             status: StatusLine::default(),
             config: Config::default(),

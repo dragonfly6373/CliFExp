@@ -3,6 +3,7 @@ mod cli;
 mod completion;
 mod explorer;
 mod header;
+mod image_modal;
 mod preview;
 mod sidebar;
 mod status;
@@ -31,6 +32,7 @@ pub struct UiState {
     pub kinds: FileKinds,
     pub list: explorer::ListScroll,
     pub utc_offset: UtcOffset,
+    pub textures: image_modal::ImageTextures,
 }
 
 impl Default for UiState {
@@ -41,6 +43,7 @@ impl Default for UiState {
             kinds: FileKinds::default(),
             list: explorer::ListScroll::default(),
             utc_offset: UtcOffset::UTC,
+            textures: image_modal::ImageTextures::default(),
         }
     }
 }
@@ -97,9 +100,13 @@ pub fn draw(ui: &mut Ui, ctx: &mut DrawCtx<'_>, viewport_cells: &mut Option<(u16
         cli_rect.width() - left * 2.0,
         ctx.intents,
     );
-    egui::CentralPanel::default().show(ui, |ui| {
-        *viewport_cells = Some(central::show(ui, ctx));
-    });
+    let central = egui::CentralPanel::default()
+        .show(ui, |ui| {
+            *viewport_cells = Some(central::show(ui, ctx));
+        })
+        .response
+        .rect;
+    image_modal::show(ui, ctx, central);
     pointer_history(ui, ctx);
     confirm(ui, ctx.state, ctx.intents);
 }

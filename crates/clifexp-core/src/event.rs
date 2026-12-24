@@ -115,6 +115,12 @@ pub enum AppEvent {
         width: u32,
         height: u32,
     },
+    ThumbnailDecoded {
+        path: PathBuf,
+        result: Result<Arc<DecodedImage>, String>,
+    },
+    SelectImage(usize),
+    Redraw,
     #[allow(dead_code)]
     OpenTab {
         path: PathBuf,
@@ -233,6 +239,10 @@ pub enum Effect {
     PrefetchImages {
         paths: Vec<PathBuf>,
         target: (u32, u32),
+    },
+    DecodeThumbnails {
+        paths: Vec<PathBuf>,
+        size: (u32, u32),
     },
     #[allow(dead_code)]
     RenderDoc {

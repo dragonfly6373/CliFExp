@@ -26,11 +26,31 @@ Size guards: text > 20 MB → only the first 20 MB is loaded, and a banner says 
 ### 2.1 Layout
 - **Desktop GUI (`clifexp` — ref: `project-info/ui-design/png/2_image_preview.png`):** Dimmed backdrop over the Explorer viewport with a centered floating image canvas, `<` / `>` side navigation arrows, a floating bottom pill toolbar (zoom out, zoom %, zoom in, fit, rotate, fullscreen), and a bottom **thumbnail filmstrip** dock showing sibling images in the folder with key hints (`h / ← previous · l / → next · + zoom in · 0 fit · Esc close preview`) and `i of n` counter. Status bar mode pill switches to `VIEWER` (green).
 - **Companion TUI (`clifexp-tui`):** Centered `Block` with title `<filename>` and footer `< Prev (h/p)   i/n   Next (l/n) >`. The image fits inside the modal keeping its aspect ratio.
+- **Shared modal state and keys (T047, `clifexp-core`):**
+  - `ImageModalState` adds `zoom: Option<u16>` (`None` = fit), `quarter_turns` (0–3, clockwise), `fullscreen` and `thumbnails` (filmstrip pixels by path).
+  - Keys inside the modal: `+`/`=` zoom in, `-` zoom out, `0` fit, `r` rotate 90° clockwise, `f` fullscreen. Commands: `:zoom in|out|fit|<10-800>[%]`, `:rotate`, `:fullscreen`
+    (they do nothing outside the modal). Zoom steps go to the next multiple of 25 % (from fit 71 % the next step is 75 %), clamped to 10–800 %.
+  - The decode target follows the zoom: fit decodes to the oriented view box; a zoom decodes to `source × zoom` (never beyond the source), capped at 8192 px a side.
+    Rotation swaps the view box. Opening, cycling or selecting another image resets zoom and rotation.
+  - Opening an image while a document tab is active switches to the Explorer tab first.
+- **Desktop verified layout (T047, `crates/clifexp/src/ui/image_modal.rs`):**
+  - An `egui::Area` at `Order::Foreground` over the central panel: a dark backdrop, the canvas (24 px margin, 128 px filmstrip dock unless fullscreen),
+    chevron buttons on both sides, the toolbar pill (zoom out, zoom %, zoom in, fit, rotate, fullscreen) over the bottom of the image, and the dock with
+    up to 9 thumbnails (160×120, the current one framed in the accent color; a click selects it), the key hints and `i of n`.
+  - Loading shows a spinner. A decode error shows a broken-image icon with the message and hides the toolbar.
+  - The frontend reports the canvas size in pixels with `AppEvent::ImageViewport`. Thumbnails are requested with `Effect::DecodeThumbnails` only by the
+    desktop (`AppState::image_thumbnails`), outside the decode cache, and are dropped when they leave the filmstrip window.
+- **TUI verified layout (T047, `crates/clifexp-tui/src/ui/modal.rs`):**
+  - The modal covers `image.modal_percent` of the frame (clamped 10–100, at least 20×8 cells), or the whole frame in fullscreen. A rounded border (plain when ASCII glyphs are on).
+  - Body: the image centered in the inner area, `⠋ Loading…` while decoding, the decode error in the error color, `image preview is off (image.protocol = none)`
+    for `none`. Until T049 the `ascii` protocol shows `ascii image rendering is not available yet`.
+  - The inner area in pixels (cells × font size) is sent as `AppEvent::ImageViewport` from the draw loop when it changes.
 
 ### 2.2 Rendering & Protocol Selection
 - **Desktop GUI (`clifexp`, primary — adr/0020):**
   - Images are decoded on a worker thread (`image` crate with features for `png`, `jpeg`, `gif` (first frame), `webp`, and `bmp` only) into RGBA pixel buffers (`egui::ColorImage`), optionally downscaled when larger than the display target, and uploaded as GPU textures (`egui::TextureHandle`) on the UI thread.
-  - Decoded textures are cached per `(path, target_size)` with neighbor prefetch (`i±1`).
+  - Verified (T047): the RGBA buffers come from the shared pipeline below. The UI keeps one texture for the current image (rebuilt when the `Arc` changes)
+    and one per filmstrip thumbnail. Rotation is done at paint time (`egui::Image::rotate`), zoom by the decode target and clipping to the canvas.
 - **Shared decode pipeline (T046, both frontends):**
   - `clifexp_render::image_decode::decode_file(path, target)` reads the file and returns `DecodedImage { width, height, source_width, source_height, rgba }`
     (RGBA8, fitted inside `target` with the aspect ratio kept, never upscaled). The 50 MP guard runs on the header dimensions before any pixel is decoded.
@@ -65,7 +85,12 @@ Size guards: text > 20 MB → only the first 20 MB is loaded, and a banner says 
     - The image-modal status line shows the protocol name after the `W×H` segment (ui-layout-and-state.md).
     - The ASCII auto rule is an input of `resolve` but is passed as `false` until T049 implements its detection.
     - Known limit: a terminal that answers after the 200 ms cap leaves its reply in stdin, and the input thread reads it as keys. Watch for it over slow SSH links in T062.
-  - Overlay cleanup: clear graphics on modal close/change (including Kitty delete-image escape).
+  - Overlay cleanup (T047): `ImageView` (`crates/clifexp-tui/src/image.rs`) remembers what it drew. When a graphics protocol (kitty, sixel, iterm2)
+    image goes away or changes (close, next/previous, resize, zoom, rotate), the draw loop writes `\x1b_Ga=d,d=A,q=2\x1b\\` for Kitty, clears the terminal and redraws.
+    Halfblocks needs no cleanup (cells are overwritten).
+  - Encoding (T047): with a graphics protocol the protocol state is encoded on a `clifexp-image-encode` thread (`ThreadProtocol`), and a finished
+    encode sends `AppEvent::Redraw`. Halfblocks encodes on the UI thread. Rotation and zoom cropping (center of the image) are applied before encoding.
+  - Manual per-terminal checks (Kitty, WezTerm/iTerm2, Windows Terminal sixel) are not done: only GNOME Terminal is available here. They move to T062.
 
 ### 2.3 Gallery
 - `images_in_dir`: image-typed entries of the Explorer cwd in **current sort order, honoring the active filter and hidden toggle**.

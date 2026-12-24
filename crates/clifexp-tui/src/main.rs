@@ -17,6 +17,7 @@ use clifexp_render as _;
 use clifexp_tui::{image, input, terminal, ui};
 use ratatui::Terminal;
 use ratatui::backend::CrosstermBackend;
+use ratatui::layout::Rect;
 
 fn main() -> ExitCode {
     let args = cli::Args::parse();
@@ -73,14 +74,21 @@ fn run_ui(
     if let Ok(size) = term.size() {
         app.viewport_size = (size.width, size.height);
     }
-    term.draw(|frame| ui::draw(&app, frame, image::Protocol::Halfblocks.name()))?;
+    let mut startup_view = image::ImageView::new(image::ImageSupport::default());
+    term.draw(|frame| ui::draw(&app, frame, &mut startup_view))?;
 
-    let images = image::detect(&overrides);
+    let support = image::detect(&overrides);
     if let Some(warning) = env_warning {
         app.messages.push((MessageLevel::Warn, warning));
     }
-    app.messages.extend(images.messages());
-    let protocol_label = images.protocol.name();
+    app.messages.extend(support.messages());
+    let mut images = image::ImageView::new(support);
+    images.spawn_worker({
+        let tx = event_tx.clone();
+        move || {
+            let _ = tx.send(AppEvent::Redraw);
+        }
+    })?;
     panic_if_requested();
 
     input::spawn_input_thread(event_tx.clone())?;
@@ -102,7 +110,29 @@ fn run_ui(
         |effect| runtime.dispatch(effect),
         |s| s.dirty,
         |s| {
-            term.draw(|frame| ui::draw(s, frame, protocol_label))?;
+            let _ = images.poll();
+            if let Ok(size) = term.size()
+                && let Some(view_box) =
+                    ui::image_view_box(s, Rect::new(0, 0, size.width, size.height), &images)
+                && view_box != s.image_target
+            {
+                let _ = event_tx.send(AppEvent::ImageViewport {
+                    width: view_box.0,
+                    height: view_box.1,
+                });
+            }
+            images.begin_frame();
+            term.draw(|frame| ui::draw(s, frame, &mut images))?;
+            if images.end_frame() {
+                if images.support.protocol == image::Protocol::Kitty {
+                    term.backend_mut().write_all(image::KITTY_DELETE_ALL.as_bytes())?;
+                    term.backend_mut().flush()?;
+                }
+                term.clear()?;
+                images.begin_frame();
+                term.draw(|frame| ui::draw(s, frame, &mut images))?;
+                let _ = images.end_frame();
+            }
             s.dirty = false;
             Ok(())
         },

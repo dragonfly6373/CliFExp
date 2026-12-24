@@ -1016,6 +1016,7 @@ dependencies = [
  "crossbeam-channel",
  "crossterm",
  "ctrlc",
+ "image",
  "insta",
  "ratatui",
  "ratatui-image",

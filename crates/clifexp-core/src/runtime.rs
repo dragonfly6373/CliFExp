@@ -24,6 +24,7 @@ pub struct EffectRuntime {
     count_cancel: Option<CancelToken>,
     image_cancel: Option<CancelToken>,
     prefetch_cancel: Option<CancelToken>,
+    thumbnail_cancel: Option<CancelToken>,
     command_cancels: Vec<CancelToken>,
 }
 
@@ -57,6 +58,7 @@ impl EffectRuntime {
             count_cancel: None,
             image_cancel: None,
             prefetch_cancel: None,
+            thumbnail_cancel: None,
             command_cancels: Vec::new(),
         })
     }
@@ -70,6 +72,9 @@ impl EffectRuntime {
             }
             Effect::PrefetchImages { .. } => {
                 replace_token(&mut self.prefetch_cancel, self.pool.submit(effect));
+            }
+            Effect::DecodeThumbnails { .. } => {
+                replace_token(&mut self.thumbnail_cancel, self.pool.submit(effect));
             }
             Effect::LoadPreview { .. } => {
                 replace_token(&mut self.preview_cancel, self.pool.submit(effect));

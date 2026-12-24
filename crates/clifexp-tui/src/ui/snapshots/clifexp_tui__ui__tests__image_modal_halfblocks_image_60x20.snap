@@ -1,0 +1,145 @@
+---
+source: crates/clifexp-tui/src/ui/tests.rs
+expression: "render_snapshot(&state, 60, 20)"
+---
+┌────────────────────────────────────────────────────────────┐
+│[1: Explorer ~/projects/clifexp]                            │
+│  Name                                                  Size│
+│  src/                                                     -│
+│  Carg╭ sunset.jpg ──────────────────────────────────╮   128│
+│  .git│                                              │   128│
+│      │                                              │      │
+│      │                                              │      │
+│      │                                              │      │
+│      │                                              │      │
+│      │                                              │      │
+│      │                                              │      │
+│      │                                              │      │
+│      │                                              │      │
+│      │                                              │      │
+│      │                                              │      │
+│      ╰───── < Prev (h/p)   2/3   Next (l/n) > ──────╯      │
+│                                                            │
+│                                                            │
+│sunset.jpg (2/3) │ 200×160 │ halfblocks │ n/p: Next/Prev  Es│
+│Press : for commands, / to filter                           │
+└────────────────────────────────────────────────────────────┘
+styles:
+  row 0 [0..32]: fg=Cyan bg=DarkGray mod=BOLD|REVERSED
+  row 0 [32..60]: fg=White bg=DarkGray
+  row 1 [0..60]: fg=DarkGray mod=BOLD
+  row 2 [0..60]: fg=Blue mod=BOLD|REVERSED
+  row 3 [0..6]: default
+  row 3 [6..7]: fg=Cyan
+  row 3 [7..19]: fg=Cyan mod=BOLD
+  row 3 [19..54]: fg=Cyan
+  row 3 [54..60]: default
+  row 4 [0..6]: fg=DarkGray
+  row 4 [6..7]: fg=Cyan
+  row 4 [7..53]: default
+  row 4 [53..54]: fg=Cyan
+  row 4 [54..60]: fg=DarkGray
+  row 5 [0..6]: default
+  row 5 [6..7]: fg=Cyan
+  row 5 [7..20]: default
+  row 5 [20..29]: fg=Rgb(255, 0, 0) bg=Rgb(255, 0, 0)
+  row 5 [29..30]: fg=Rgb(223, 0, 32) bg=Rgb(223, 0, 32)
+  row 5 [30..31]: fg=Rgb(32, 0, 223) bg=Rgb(32, 0, 223)
+  row 5 [31..40]: fg=Rgb(0, 0, 255) bg=Rgb(0, 0, 255)
+  row 5 [40..53]: default
+  row 5 [53..54]: fg=Cyan
+  row 5 [54..60]: default
+  row 6 [0..6]: default
+  row 6 [6..7]: fg=Cyan
+  row 6 [7..20]: default
+  row 6 [20..29]: fg=Rgb(255, 0, 0) bg=Rgb(255, 0, 0)
+  row 6 [29..30]: fg=Rgb(223, 0, 32) bg=Rgb(223, 0, 32)
+  row 6 [30..31]: fg=Rgb(32, 0, 223) bg=Rgb(32, 0, 223)
+  row 6 [31..40]: fg=Rgb(0, 0, 255) bg=Rgb(0, 0, 255)
+  row 6 [40..53]: default
+  row 6 [53..54]: fg=Cyan
+  row 6 [54..60]: default
+  row 7 [0..6]: default
+  row 7 [6..7]: fg=Cyan
+  row 7 [7..20]: default
+  row 7 [20..29]: fg=Rgb(255, 0, 0) bg=Rgb(255, 0, 0)
+  row 7 [29..30]: fg=Rgb(223, 0, 32) bg=Rgb(223, 0, 32)
+  row 7 [30..31]: fg=Rgb(32, 0, 223) bg=Rgb(32, 0, 223)
+  row 7 [31..40]: fg=Rgb(0, 0, 255) bg=Rgb(0, 0, 255)
+  row 7 [40..53]: default
+  row 7 [53..54]: fg=Cyan
+  row 7 [54..60]: default
+  row 8 [0..6]: default
+  row 8 [6..7]: fg=Cyan
+  row 8 [7..20]: default
+  row 8 [20..29]: fg=Rgb(255, 0, 0) bg=Rgb(255, 0, 0)
+  row 8 [29..30]: fg=Rgb(223, 0, 32) bg=Rgb(223, 0, 32)
+  row 8 [30..31]: fg=Rgb(32, 0, 223) bg=Rgb(32, 0, 223)
+  row 8 [31..40]: fg=Rgb(0, 0, 255) bg=Rgb(0, 0, 255)
+  row 8 [40..53]: default
+  row 8 [53..54]: fg=Cyan
+  row 8 [54..60]: default
+  row 9 [0..6]: default
+  row 9 [6..7]: fg=Cyan
+  row 9 [7..20]: default
+  row 9 [20..29]: fg=Rgb(255, 0, 0) bg=Rgb(255, 0, 0)
+  row 9 [29..30]: fg=Rgb(223, 0, 32) bg=Rgb(223, 0, 32)
+  row 9 [30..31]: fg=Rgb(32, 0, 223) bg=Rgb(32, 0, 223)
+  row 9 [31..40]: fg=Rgb(0, 0, 255) bg=Rgb(0, 0, 255)
+  row 9 [40..53]: default
+  row 9 [53..54]: fg=Cyan
+  row 9 [54..60]: default
+  row 10 [0..6]: default
+  row 10 [6..7]: fg=Cyan
+  row 10 [7..20]: default
+  row 10 [20..29]: fg=Rgb(255, 0, 0) bg=Rgb(255, 0, 0)
+  row 10 [29..30]: fg=Rgb(223, 0, 32) bg=Rgb(223, 0, 32)
+  row 10 [30..31]: fg=Rgb(32, 0, 223) bg=Rgb(32, 0, 223)
+  row 10 [31..40]: fg=Rgb(0, 0, 255) bg=Rgb(0, 0, 255)
+  row 10 [40..53]: default
+  row 10 [53..54]: fg=Cyan
+  row 10 [54..60]: default
+  row 11 [0..6]: default
+  row 11 [6..7]: fg=Cyan
+  row 11 [7..20]: default
+  row 11 [20..29]: fg=Rgb(255, 0, 0) bg=Rgb(255, 0, 0)
+  row 11 [29..30]: fg=Rgb(223, 0, 32) bg=Rgb(223, 0, 32)
+  row 11 [30..31]: fg=Rgb(32, 0, 223) bg=Rgb(32, 0, 223)
+  row 11 [31..40]: fg=Rgb(0, 0, 255) bg=Rgb(0, 0, 255)
+  row 11 [40..53]: default
+  row 11 [53..54]: fg=Cyan
+  row 11 [54..60]: default
+  row 12 [0..6]: default
+  row 12 [6..7]: fg=Cyan
+  row 12 [7..20]: default
+  row 12 [20..29]: fg=Rgb(255, 0, 0) bg=Rgb(255, 0, 0)
+  row 12 [29..30]: fg=Rgb(223, 0, 32) bg=Rgb(223, 0, 32)
+  row 12 [30..31]: fg=Rgb(32, 0, 223) bg=Rgb(32, 0, 223)
+  row 12 [31..40]: fg=Rgb(0, 0, 255) bg=Rgb(0, 0, 255)
+  row 12 [40..53]: default
+  row 12 [53..54]: fg=Cyan
+  row 12 [54..60]: default
+  row 13 [0..6]: default
+  row 13 [6..7]: fg=Cyan
+  row 13 [7..53]: default
+  row 13 [53..54]: fg=Cyan
+  row 13 [54..60]: default
+  row 14 [0..6]: default
+  row 14 [6..7]: fg=Cyan
+  row 14 [7..53]: default
+  row 14 [53..54]: fg=Cyan
+  row 14 [54..60]: default
+  row 15 [0..6]: default
+  row 15 [6..54]: fg=Cyan
+  row 15 [54..60]: default
+  row 16 [0..60]: default
+  row 17 [0..60]: default
+  row 18 [0..16]: fg=White bg=DarkGray
+  row 18 [16..19]: fg=Gray bg=DarkGray
+  row 18 [19..26]: fg=White bg=DarkGray
+  row 18 [26..29]: fg=Gray bg=DarkGray
+  row 18 [29..39]: fg=White bg=DarkGray
+  row 18 [39..42]: fg=Gray bg=DarkGray
+  row 18 [42..60]: fg=White bg=DarkGray
+  row 19 [0..33]: fg=DarkGray
+  row 19 [33..60]: default

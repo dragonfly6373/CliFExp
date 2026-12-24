@@ -7,16 +7,18 @@ use clifexp_platform::vfs::VPath;
 use clifexp_render::classify::OpenTarget;
 
 use crate::event::{AppEvent, Effect, OpenMode, ResolvedOpen};
+use crate::image::{ZOOM_MAX, ZOOM_MIN};
 use crate::state::command_flow;
 use crate::state::keymap::{Action, KeyContext};
 use crate::state::types::{AppState, MessageLevel, Overlay};
 use crate::state::update::{
     active_key_context, dispatch_action, dispatch_open_target, navigate_to, reload_explorer, request_quit,
-    schedule_preview, update,
+    schedule_preview, set_image_zoom, update,
 };
 
 pub(super) const TABNEW_USAGE: &str = "Usage: :tabnew <file> (multiple Explorer tabs are not supported)";
 pub(super) const TAB_USAGE: &str = "Usage: :tab <num|file>";
+pub(super) const ZOOM_USAGE: &str = "Usage: :zoom <in|out|fit|10-800>";
 pub(super) const EXPLORER_CLOSE_ERROR: &str = "cannot close Explorer";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -46,6 +48,9 @@ enum Kind {
     Cancel,
     SearchNext,
     SearchPrev,
+    Zoom,
+    Rotate,
+    Fullscreen,
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -192,6 +197,27 @@ pub(super) const UI_COMMANDS: &[UiCommand] = &[
         &[],
         ":cancel",
         "cancel running commands or clear the message",
+    ),
+    ui(
+        Kind::Zoom,
+        "zoom",
+        &[],
+        ":zoom <in|out|fit|10-800>",
+        "zoom the image in the image modal",
+    ),
+    ui(
+        Kind::Rotate,
+        "rotate",
+        &[],
+        ":rotate",
+        "rotate the image a quarter turn clockwise",
+    ),
+    ui(
+        Kind::Fullscreen,
+        "fullscreen",
+        &[],
+        ":fullscreen",
+        "toggle the full-screen image view",
     ),
     ui(
         Kind::SearchNext,
@@ -352,7 +378,29 @@ fn run(state: &mut AppState, verb: &str, arg: Option<String>) -> Vec<Effect> {
         Kind::Cancel => dispatch_action(state, Action::CancelOrClearMessage),
         Kind::SearchNext => dispatch_action(state, Action::SearchNext),
         Kind::SearchPrev => dispatch_action(state, Action::SearchPrev),
+        Kind::Zoom => zoom(state, arg.as_deref()),
+        Kind::Rotate => by_context(state, None, Some(Action::ImageRotate), None),
+        Kind::Fullscreen => by_context(state, None, Some(Action::ImageFullscreen), None),
     }
+}
+
+fn zoom(state: &mut AppState, arg: Option<&str>) -> Vec<Effect> {
+    let action = match arg.map(str::trim) {
+        Some("in") => Action::ImageZoomIn,
+        Some("out") => Action::ImageZoomOut,
+        Some("fit") => Action::ImageZoomFit,
+        Some(text) => match text.trim_end_matches('%').parse::<u16>() {
+            Ok(percent) if (ZOOM_MIN..=ZOOM_MAX).contains(&percent) => {
+                if active_key_context(state) != KeyContext::ImageModal {
+                    return Vec::new();
+                }
+                return set_image_zoom(state, Some(percent));
+            }
+            _ => return fail(state, ZOOM_USAGE),
+        },
+        None => return fail(state, ZOOM_USAGE),
+    };
+    by_context(state, None, Some(action), None)
 }
 
 fn resolve_open(state: &mut AppState, display: String, mode: OpenMode) -> Vec<Effect> {
@@ -739,6 +787,36 @@ mod tests {
         assert_eq!(modal_image(&state), Some(PathBuf::from("/tmp/b.png")));
         assert!(matches!(effects.as_slice(), [Effect::DecodeImage { .. }, ..]));
         assert_eq!(state.explorer.cursor, 0);
+    }
+
+    #[test]
+    fn zoom_command_takes_steps_and_percentages() {
+        let mut state = in_context(Ctx::Modal);
+        if let Overlay::Image(modal) = &mut state.overlay {
+            modal.decoded_size = Some((800, 600));
+        }
+        let _ = ui(&mut state, ":zoom 150");
+        assert!(matches!(&state.overlay, Overlay::Image(m) if m.zoom == Some(150)));
+        let _ = ui(&mut state, ":zoom 50%");
+        assert!(matches!(&state.overlay, Overlay::Image(m) if m.zoom == Some(50)));
+        let _ = ui(&mut state, ":zoom fit");
+        assert!(matches!(&state.overlay, Overlay::Image(m) if m.zoom.is_none()));
+        let _ = ui(&mut state, ":zoom 5");
+        assert_eq!(
+            state.status.message.as_ref().map(|m| m.text.as_str()),
+            Some(ZOOM_USAGE)
+        );
+        let _ = ui(&mut state, ":rotate");
+        let _ = ui(&mut state, ":fullscreen");
+        assert!(matches!(&state.overlay, Overlay::Image(m) if m.quarter_turns == 1 && m.fullscreen));
+    }
+
+    #[test]
+    fn zoom_outside_the_modal_does_nothing() {
+        let mut state = in_context(Ctx::Explorer);
+        assert!(ui(&mut state, ":zoom 150").is_empty());
+        assert!(ui(&mut state, ":zoom in").is_empty());
+        assert!(matches!(state.overlay, Overlay::None));
     }
 
     #[test]

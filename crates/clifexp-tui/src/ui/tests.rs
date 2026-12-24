@@ -2,6 +2,8 @@ use std::ffi::OsStr;
 use std::fmt::Write as _;
 use std::path::PathBuf;
 use std::sync::Arc;
+
+use clifexp_core::image::DecodedImage;
 use std::time::{Duration, Instant, UNIX_EPOCH};
 
 use clifexp_platform::config::SortBy;
@@ -12,6 +14,7 @@ use ratatui::buffer::Buffer;
 use ratatui::layout::{Position, Rect};
 use ratatui::style::{Color, Modifier, Style};
 
+use crate::image::{ImageView, Protocol};
 use crate::ui::{draw, is_no_color_env, layout};
 use clifexp_core::event::AppEvent;
 use clifexp_core::state::{
@@ -76,10 +79,23 @@ fn render_frame_with_protocol(
     height: u16,
     image_protocol: &str,
 ) -> (Buffer, Option<Position>) {
+    let mut images = ImageView::halfblocks();
+    if image_protocol == "kitty" {
+        images.support.protocol = Protocol::Kitty;
+    }
+    render_with_view(state, width, height, &mut images)
+}
+
+fn render_with_view(
+    state: &AppState,
+    width: u16,
+    height: u16,
+    images: &mut ImageView,
+) -> (Buffer, Option<Position>) {
     let backend = TestBackend::new(width, height);
     let mut terminal = Terminal::new(backend).expect("create test terminal");
     let _ = terminal
-        .draw(|frame| draw(state, frame, image_protocol))
+        .draw(|frame| draw(state, frame, images))
         .expect("draw frame");
     let cursor = terminal
         .get_cursor_position()
@@ -554,6 +570,132 @@ fn explorer_row_cache_only_formats_visible_rows_and_invalidates_on_key_change() 
         assert_eq!(cache.key.filter_gen, 1);
         assert_eq!(cache.rows.len(), 16);
     }
+}
+
+fn modal_state(index: usize) -> AppState {
+    let mut state = base_state();
+    let dir = PathBuf::from("/home/user/pics");
+    let gallery = ["a.png", "sunset.jpg", "c.png"].map(|n| dir.join(n)).to_vec();
+    state.overlay = Overlay::Image(ImageModalState::new(gallery, index));
+    state
+}
+
+fn two_tone(width: u32, height: u32) -> Arc<DecodedImage> {
+    let mut rgba = Vec::new();
+    for _ in 0..height {
+        for x in 0..width {
+            if x < width / 2 {
+                rgba.extend_from_slice(&[255, 0, 0, 255]);
+            } else {
+                rgba.extend_from_slice(&[0, 0, 255, 255]);
+            }
+        }
+    }
+    Arc::new(DecodedImage {
+        width,
+        height,
+        source_width: width,
+        source_height: height,
+        rgba,
+    })
+}
+
+#[test]
+fn image_modal_loading_60x20() {
+    let state = modal_state(1);
+    insta::assert_snapshot!(render_snapshot(&state, 60, 20));
+}
+
+#[test]
+fn image_modal_error_60x20() {
+    let mut state = modal_state(1);
+    if let Overlay::Image(modal) = &mut state.overlay {
+        modal.error = Some("cannot decode image: corrupt".to_owned());
+    }
+    insta::assert_snapshot!(render_snapshot(&state, 60, 20));
+}
+
+#[test]
+fn image_modal_halfblocks_image_60x20() {
+    let mut state = modal_state(1);
+    if let Overlay::Image(modal) = &mut state.overlay {
+        modal.decoded = Some(two_tone(200, 160));
+        modal.decoded_size = Some((200, 160));
+    }
+    insta::assert_snapshot!(render_snapshot(&state, 60, 20));
+}
+
+#[test]
+fn image_modal_protocol_none_shows_a_message() {
+    let mut state = modal_state(0);
+    if let Overlay::Image(modal) = &mut state.overlay {
+        modal.decoded = Some(two_tone(4, 4));
+    }
+    let mut images = ImageView::halfblocks();
+    images.support.protocol = Protocol::None;
+    images.support.picker = None;
+    let (buffer, _) = render_with_view(&state, 80, 20, &mut images);
+    let text: String = (0..20u16)
+        .flat_map(|y| (0..80u16).map(move |x| (x, y)))
+        .map(|(x, y)| buffer[(x, y)].symbol().to_owned())
+        .collect();
+    assert!(text.contains("image preview is off"), "{text}");
+}
+
+#[test]
+fn fullscreen_modal_covers_the_whole_frame() {
+    let mut state = modal_state(0);
+    if let Overlay::Image(modal) = &mut state.overlay {
+        modal.fullscreen = true;
+    }
+    let (buffer, _) = render_frame(&state, 60, 20);
+    assert_eq!(buffer[(0, 0)].symbol(), "╭");
+    assert_eq!(buffer[(59, 19)].symbol(), "╯");
+}
+
+#[test]
+fn graphics_cleanup_is_requested_when_the_image_goes_away() {
+    let mut state = modal_state(0);
+    if let Overlay::Image(modal) = &mut state.overlay {
+        modal.decoded = Some(two_tone(8, 8));
+    }
+    let mut images = ImageView::halfblocks();
+    images.support.protocol = Protocol::Sixel;
+    let frame = |state: &AppState, images: &mut ImageView| {
+        images.begin_frame();
+        let _ = render_with_view(state, 60, 20, images);
+        images.end_frame()
+    };
+    assert!(!frame(&state, &mut images));
+    assert!(!frame(&state, &mut images));
+    if let Overlay::Image(modal) = &mut state.overlay {
+        modal.quarter_turns = 1;
+    }
+    assert!(frame(&state, &mut images));
+    state.overlay = Overlay::None;
+    assert!(frame(&state, &mut images));
+    assert!(!frame(&state, &mut images));
+
+    let mut halfblocks = ImageView::halfblocks();
+    let mut state = modal_state(0);
+    if let Overlay::Image(modal) = &mut state.overlay {
+        modal.decoded = Some(two_tone(8, 8));
+    }
+    assert!(!frame(&state, &mut halfblocks));
+    state.overlay = Overlay::None;
+    assert!(!frame(&state, &mut halfblocks));
+}
+
+#[test]
+fn image_view_box_is_the_modal_inner_area_in_pixels() {
+    let state = modal_state(0);
+    let images = ImageView::halfblocks();
+    let view_box = crate::ui::image_view_box(&state, Rect::new(0, 0, 100, 30), &images);
+    assert_eq!(view_box, Some((780, 380)));
+    assert_eq!(
+        crate::ui::image_view_box(&base_state(), Rect::new(0, 0, 100, 30), &images),
+        None
+    );
 }
 
 #[test]

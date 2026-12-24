@@ -44,11 +44,12 @@ fn bench_render_explorer(c: &mut Criterion) {
     let state = make_10k_state();
     let backend = TestBackend::new(200, 60);
     let mut terminal = Terminal::new(backend).expect("create test terminal");
+    let mut images = clifexp_tui::image::ImageView::halfblocks();
 
     c.bench_function("bench_render_explorer", |b| {
         b.iter(|| {
             terminal
-                .draw(|frame| ui::draw(black_box(&state), frame, "halfblocks"))
+                .draw(|frame| ui::draw(black_box(&state), frame, &mut images))
                 .expect("draw frame");
         });
     });

@@ -1,6 +1,7 @@
 pub mod cli;
 pub mod explorer;
 pub mod layout;
+pub mod modal;
 pub mod preview;
 pub mod status;
 pub mod tabbar;
@@ -16,7 +17,9 @@ use ratatui::style::{Color, Modifier, Style};
 use ratatui::text::Line;
 use ratatui::widgets::Paragraph;
 
-use clifexp_core::state::{AppState, Config, OutputTabState, TabKind};
+use clifexp_core::state::{AppState, Config, OutputTabState, Overlay, TabKind};
+
+use crate::image::ImageView;
 
 #[derive(Debug, Clone, Copy)]
 pub struct Symbols {
@@ -75,6 +78,9 @@ pub struct Theme {
     pub git_conflict: Style,
     pub preview_border: Style,
     pub preview_label: Style,
+    pub modal_border: Style,
+    pub modal_title: Style,
+    pub modal_hint: Style,
     pub symbols: Symbols,
     pub ascii: bool,
 }
@@ -117,6 +123,9 @@ impl Theme {
                 git_conflict: Style::default().add_modifier(Modifier::BOLD | Modifier::UNDERLINED),
                 preview_border: Style::default(),
                 preview_label: Style::default().add_modifier(Modifier::BOLD),
+                modal_border: Style::default(),
+                modal_title: Style::default().add_modifier(Modifier::BOLD),
+                modal_hint: Style::default().add_modifier(Modifier::DIM),
                 symbols,
                 ascii: config.ascii,
             }
@@ -166,6 +175,9 @@ impl Theme {
                 git_conflict: Style::default().fg(Color::Red).add_modifier(Modifier::BOLD),
                 preview_border: Style::default().fg(Color::DarkGray),
                 preview_label: Style::default().fg(Color::Cyan),
+                modal_border: Style::default().fg(Color::Cyan),
+                modal_title: Style::default().fg(Color::Cyan).add_modifier(Modifier::BOLD),
+                modal_hint: Style::default().fg(Color::DarkGray),
                 symbols,
                 ascii: config.ascii,
             }
@@ -183,7 +195,7 @@ pub fn no_color_from_env() -> bool {
     is_no_color_env(std::env::var_os("NO_COLOR").as_deref())
 }
 
-pub fn draw(state: &AppState, frame: &mut Frame<'_>, image_protocol: &str) {
+pub fn draw(state: &AppState, frame: &mut Frame<'_>, images: &mut ImageView) {
     let theme = Theme::for_config(&state.config);
     let area = frame.area();
     if layout::is_too_small(area) {
@@ -205,8 +217,22 @@ pub fn draw(state: &AppState, frame: &mut Frame<'_>, image_protocol: &str) {
         TabKind::Output(out) => render_output_viewport(out, frame, areas.viewport),
         TabKind::Document(_) => {}
     }
-    status::render(state, frame, areas.status, &theme, image_protocol);
+    status::render(state, frame, areas.status, &theme, images.protocol_name());
     cli::render(state, frame, areas.cli, &theme);
+    modal::render(state, frame, area, areas.viewport, &theme, images);
+}
+
+#[must_use]
+pub fn image_view_box(state: &AppState, area: Rect, images: &ImageView) -> Option<(u32, u32)> {
+    let Overlay::Image(modal_state) = &state.overlay else {
+        return None;
+    };
+    if layout::is_too_small(area) {
+        return None;
+    }
+    let areas = layout::split(area);
+    let inner = modal::inner_area(modal::outer_area(state, modal_state, area, areas.viewport));
+    Some(images.pixel_box(inner))
 }
 
 fn render_output_viewport(out: &OutputTabState, frame: &mut Frame<'_>, area: Rect) {

@@ -161,9 +161,10 @@ Shared conventions:
 | `/<query>` | live fuzzy filter of the list (`nucleo-matcher`) | filter the gallery list (n/p cycle within matches) | search and highlight; `n`/`N` jump |
 
 Other UI commands (v1.0): `:toc`, `:page <n>`, `:export txt [path]`, `:sort <name|size|mtime|ext> [rev]`,
-`:hidden [on|off]`, `:reload`, `:help [cmd]`, `:log` (session journal), `:messages` (message history).
+`:hidden [on|off]`, `:reload`, `:help [cmd]`, `:log` (session journal), `:messages` (message history),
+`:zoom <in|out|fit|10-800>`, `:rotate`, `:fullscreen` (image modal, T047).
 v1.5: `:mark <glob>`, `:unmark [glob]`, `:undo`, `:redo`, `:bookmark`, `:jump`, `:bookmarks`, `:yank path|content`,
-`:git diff [path]`, `:git log [path]`, `:extract [dest]`, `:zoom <pct>`, `:sort <col>` (table viewer).
+`:git diff [path]`, `:git log [path]`, `:extract [dest]`, `:sort <col>` (table viewer).
 v2.0: `:vsplit [n]` (alias `:split`), `:only`, `:jobs`, `:kill <id>`, `:diffimg`.
 v2.5 (Remote Extension): `:connect <ssh-alias|sftp://…|s3://…>`, `:disconnect [name]`, `:remotes`. URI operands are accepted by `cd` and the file builtins, so `cp ./a.txt sftp://prod-web/srv/` uploads. Password/passphrase prompts appear masked in the CLI bar (FR-6.2, filesystem-platform.md §10).
 
@@ -172,13 +173,13 @@ v2.5 (Remote Extension): `:connect <ssh-alias|sftp://…|s3://…>`, `:disconnec
 - **Routing.** `ui_commands::dispatch` runs in `update()` before any worker. The verb is the first word with an optional
   leading `:`. An engine builtin name always goes to the engine, so `:cp a b` and `cp a b` stay the same command (§1).
   Otherwise a name from the UI table runs here, with or without the `:`. A `:`-prefixed v1.5/v2.0/v2.5 name
-  (`:mark`, `:undo`, `:git`, `:zoom`, `:vsplit`/`:split`, `:only`, `:jobs`, `:kill`, `:diffimg`, `:connect`, …) shows
+  (`:mark`, `:undo`, `:git`, `:vsplit`/`:split`, `:only`, `:jobs`, `:kill`, `:diffimg`, `:connect`, …) shows
   the info message `:<name> is available in <release>`. Anything else (including a lone `:`) goes to the engine, which
   reports unknown commands. The rest of the line is one operand: surrounding `"…"`/`'…'` quotes are stripped, so
   `:open my notes.md` works without quoting.
 - **Table.** `:next`/`:n`, `:prev`/`:p`, `:open [file]`, `:close`/`:q`, `:quit`/`:qa`, `:tab <num|file>`,
   `:tabnew <file>`, `:tabclose [num]`, `:sort <name|size|mtime|ext> [rev]`, `:hidden [on|off]`, `:reload`,
-  `:help [cmd]`, `:messages`, `:log`, `:toc`, `:page <n|+1|-1>`, plus the keymap aliases `:top`, `:bottom`,
+  `:help [cmd]`, `:messages`, `:log`, `:toc`, `:page <n|+1|-1>`, `:zoom <in|out|fit|10-800>`, `:rotate`, `:fullscreen`, plus the keymap aliases `:top`, `:bottom`,
   `:pagedown`, `:pageup`, `:back`, `:forward`, `:cancel`, `:search-next`, `:search-prev`. Every `Action::cli_command()`
   is checked against this table and the engine registry. For each context, every bound key is checked to change the
   state exactly as its command does. The exceptions are listed in the test (`CONTEXT_REMAPS`): Ctrl+Tab in the

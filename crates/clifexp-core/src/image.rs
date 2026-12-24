@@ -10,6 +10,29 @@ use crate::event::{AppEvent, CancelToken, Effect, EffectHandler};
 
 pub const IMAGE_CACHE_CAPACITY: usize = 8;
 pub const DEFAULT_IMAGE_TARGET: (u32, u32) = (1600, 900);
+pub const THUMBNAIL_SIZE: (u32, u32) = (160, 120);
+pub const MAX_DECODE_SIDE: u32 = 8192;
+pub const FILMSTRIP_LEN: usize = 9;
+pub const ZOOM_STEP: u16 = 25;
+pub const ZOOM_MIN: u16 = 10;
+pub const ZOOM_MAX: u16 = 800;
+
+#[must_use]
+pub const fn zoom_in_step(current: u16) -> u16 {
+    let next = (current / ZOOM_STEP + 1) * ZOOM_STEP;
+    if next > ZOOM_MAX { ZOOM_MAX } else { next }
+}
+
+#[must_use]
+pub const fn zoom_out_step(current: u16) -> u16 {
+    let steps = current.div_ceil(ZOOM_STEP);
+    let next = if steps > 1 {
+        (steps - 1) * ZOOM_STEP
+    } else {
+        ZOOM_MIN
+    };
+    if next < ZOOM_MIN { ZOOM_MIN } else { next }
+}
 
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub struct ImageKey {
@@ -177,6 +200,22 @@ impl EffectHandler<Effect, AppEvent> for DecodeImageHandler {
                 }
                 if let Some(result) = self.load(path, *target, cancel) {
                     let _ = tx.send(AppEvent::ImageDecoded { req: *req, result });
+                }
+                true
+            }
+            Effect::DecodeThumbnails { paths, size } => {
+                for path in paths {
+                    if cancel.is_cancelled() {
+                        break;
+                    }
+                    let result = (self.decoder)(path, *size).map(Arc::new);
+                    if cancel.is_cancelled() {
+                        break;
+                    }
+                    let _ = tx.send(AppEvent::ThumbnailDecoded {
+                        path: path.clone(),
+                        result,
+                    });
                 }
                 true
             }
@@ -408,6 +447,43 @@ mod tests {
         let _ = update(&mut state, event);
         assert!(matches!(&state.overlay, Overlay::Image(m) if m.is_loading()));
         pool.shutdown();
+    }
+
+    #[test]
+    fn thumbnails_are_sent_per_path_and_stop_when_cancelled() {
+        let (handler, calls) = counting_handler();
+        let (tx, rx) = crossbeam_channel::unbounded();
+        let effect = Effect::DecodeThumbnails {
+            paths: vec![PathBuf::from("a.png"), PathBuf::from("bad.png")],
+            size: THUMBNAIL_SIZE,
+        };
+        assert!(handler.handle(&effect, &CancelToken::new(), &tx));
+        let events: Vec<_> = rx.try_iter().collect();
+        assert!(matches!(
+            events.as_slice(),
+            [
+                AppEvent::ThumbnailDecoded { result: Ok(_), .. },
+                AppEvent::ThumbnailDecoded { result: Err(_), .. }
+            ]
+        ));
+        let cancel = CancelToken::new();
+        cancel.cancel();
+        assert!(handler.handle(&effect, &cancel, &tx));
+        assert!(rx.try_recv().is_err());
+        assert_eq!(calls.load(Ordering::SeqCst), 2);
+        assert!(handler.cache().lock().unwrap().is_empty());
+    }
+
+    #[test]
+    fn zoom_steps_move_on_the_25_percent_grid() {
+        assert_eq!(zoom_in_step(100), 125);
+        assert_eq!(zoom_in_step(37), 50);
+        assert_eq!(zoom_in_step(790), 800);
+        assert_eq!(zoom_in_step(800), 800);
+        assert_eq!(zoom_out_step(100), 75);
+        assert_eq!(zoom_out_step(37), 25);
+        assert_eq!(zoom_out_step(25), 10);
+        assert_eq!(zoom_out_step(10), 10);
     }
 
     #[test]

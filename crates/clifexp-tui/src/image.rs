@@ -1,11 +1,25 @@
 use std::ffi::OsStr;
+use std::io;
+use std::sync::Arc;
+use std::sync::mpsc;
+use std::thread;
 use std::time::{Duration, Instant};
 
-use clifexp_core::state::MessageLevel;
+use clifexp_core::image::DecodedImage;
+use clifexp_core::state::{ImageModalState, MessageLevel};
 use clifexp_platform::config::ImageProtocol;
-use ratatui_image::FontSize;
+use image::{DynamicImage, RgbaImage};
+use ratatui::buffer::Buffer;
+use ratatui::layout::{Rect, Size};
+use ratatui::widgets::StatefulWidget;
+use ratatui_image::errors::Errors;
 use ratatui_image::picker::cap_parser::QueryStdioOptions;
 use ratatui_image::picker::{Picker, ProtocolType};
+use ratatui_image::protocol::StatefulProtocol;
+use ratatui_image::thread::{ResizeRequest, ResizeResponse, ThreadProtocol};
+use ratatui_image::{FontSize, Resize, StatefulImage};
+
+pub const KITTY_DELETE_ALL: &str = "\x1b_Ga=d,d=A,q=2\x1b\\";
 
 pub const ENV_PROTOCOL: &str = "CLIFEXP_IMAGE_PROTOCOL";
 pub const QUERY_TIMEOUT: Duration = Duration::from_millis(200);
@@ -311,6 +325,218 @@ pub fn detect_with(
             )),
         },
     }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ShownKey {
+    image: usize,
+    quarter_turns: u8,
+    zoom: Option<u16>,
+    area: Rect,
+}
+
+enum Proto {
+    Sync(StatefulProtocol),
+    Threaded(ThreadProtocol),
+}
+
+struct Shown {
+    key: ShownKey,
+    proto: Proto,
+    size: Option<Size>,
+}
+
+struct ResizeWorker {
+    tx: mpsc::Sender<ResizeRequest>,
+    rx: mpsc::Receiver<Result<ResizeResponse, Errors>>,
+}
+
+pub struct ImageView {
+    pub support: ImageSupport,
+    worker: Option<ResizeWorker>,
+    shown: Option<Shown>,
+    drawn: Option<ShownKey>,
+    last_drawn: Option<ShownKey>,
+}
+
+impl ImageView {
+    #[must_use]
+    pub const fn new(support: ImageSupport) -> Self {
+        Self {
+            support,
+            worker: None,
+            shown: None,
+            drawn: None,
+            last_drawn: None,
+        }
+    }
+
+    #[must_use]
+    pub fn halfblocks() -> Self {
+        Self::new(ImageSupport {
+            protocol: Protocol::Halfblocks,
+            source: Source::Config,
+            picker: Some(Picker::halfblocks()),
+            query_time: None,
+            warning: None,
+        })
+    }
+
+    pub fn spawn_worker(&mut self, wake: impl Fn() + Send + 'static) -> io::Result<()> {
+        let (request_tx, request_rx) = mpsc::channel::<ResizeRequest>();
+        let (response_tx, response_rx) = mpsc::channel();
+        let _ = thread::Builder::new()
+            .name("clifexp-image-encode".to_owned())
+            .spawn(move || {
+                while let Ok(request) = request_rx.recv() {
+                    if response_tx.send(request.resize_encode()).is_err() {
+                        break;
+                    }
+                    wake();
+                }
+            })?;
+        self.worker = Some(ResizeWorker {
+            tx: request_tx,
+            rx: response_rx,
+        });
+        Ok(())
+    }
+
+    #[must_use]
+    pub const fn protocol_name(&self) -> &'static str {
+        self.support.protocol.name()
+    }
+
+    #[must_use]
+    pub const fn is_graphics(&self) -> bool {
+        matches!(
+            self.support.protocol,
+            Protocol::Kitty | Protocol::Sixel | Protocol::Iterm2
+        )
+    }
+
+    #[must_use]
+    pub fn cell_pixels(&self) -> (u32, u32) {
+        self.support.font_size().map_or((1, 2), |size| {
+            (u32::from(size.width.max(1)), u32::from(size.height.max(1)))
+        })
+    }
+
+    #[must_use]
+    pub fn pixel_box(&self, inner: Rect) -> (u32, u32) {
+        let (cw, ch) = self.cell_pixels();
+        (
+            (u32::from(inner.width) * cw).max(1),
+            (u32::from(inner.height) * ch).max(1),
+        )
+    }
+
+    pub fn poll(&mut self) -> bool {
+        let Some(worker) = &self.worker else {
+            return false;
+        };
+        let mut applied = false;
+        while let Ok(response) = worker.rx.try_recv() {
+            if let (
+                Ok(response),
+                Some(Shown {
+                    proto: Proto::Threaded(proto),
+                    ..
+                }),
+            ) = (response, self.shown.as_mut())
+            {
+                applied |= proto.update_resized_protocol(response);
+            }
+        }
+        applied
+    }
+
+    pub fn begin_frame(&mut self) {
+        self.drawn = None;
+    }
+
+    pub fn end_frame(&mut self) -> bool {
+        let stale = self.is_graphics() && self.last_drawn.is_some() && self.last_drawn != self.drawn;
+        self.last_drawn = self.drawn;
+        if self.drawn.is_none() {
+            self.shown = None;
+        }
+        stale
+    }
+
+    pub fn render(
+        &mut self,
+        modal: &ImageModalState,
+        image: &Arc<DecodedImage>,
+        area: Rect,
+        buf: &mut Buffer,
+    ) {
+        let key = ShownKey {
+            image: Arc::as_ptr(image) as usize,
+            quarter_turns: modal.quarter_turns,
+            zoom: modal.zoom,
+            area,
+        };
+        if self.shown.as_ref().is_none_or(|shown| shown.key != key) {
+            let Some(picker) = self.support.picker.as_ref() else {
+                return;
+            };
+            let prepared = prepare(image, modal, self.pixel_box(area));
+            let protocol = picker.new_resize_protocol(prepared);
+            let size = Some(protocol.size_for(Resize::Fit(None), area.as_size()));
+            let proto = match &self.worker {
+                Some(worker) => Proto::Threaded(ThreadProtocol::new(worker.tx.clone(), Some(protocol))),
+                None => Proto::Sync(protocol),
+            };
+            self.shown = Some(Shown { key, proto, size });
+        }
+        let Some(shown) = self.shown.as_mut() else {
+            return;
+        };
+        let size = match &shown.proto {
+            Proto::Sync(proto) => Some(proto.size_for(Resize::Fit(None), area.as_size())),
+            Proto::Threaded(proto) => proto.size_for(Resize::Fit(None), area.as_size()),
+        };
+        if size.is_some() {
+            shown.size = size;
+        }
+        let target = centered(area, shown.size.unwrap_or_else(|| area.as_size()));
+        match &mut shown.proto {
+            Proto::Sync(proto) => StatefulImage::default().render(target, buf, proto),
+            Proto::Threaded(proto) => StatefulImage::default().render(target, buf, proto),
+        }
+        self.drawn = Some(key);
+    }
+}
+
+fn centered(area: Rect, size: Size) -> Rect {
+    let width = size.width.min(area.width);
+    let height = size.height.min(area.height);
+    Rect {
+        x: area.x + (area.width - width) / 2,
+        y: area.y + (area.height - height) / 2,
+        width,
+        height,
+    }
+}
+
+fn prepare(image: &DecodedImage, modal: &ImageModalState, view_box: (u32, u32)) -> DynamicImage {
+    let rgba = RgbaImage::from_raw(image.width, image.height, image.rgba.clone())
+        .unwrap_or_else(|| RgbaImage::new(1, 1));
+    let mut prepared = DynamicImage::ImageRgba8(rgba);
+    prepared = match modal.quarter_turns % 4 {
+        1 => prepared.rotate90(),
+        2 => prepared.rotate180(),
+        3 => prepared.rotate270(),
+        _ => prepared,
+    };
+    let (w, h) = (prepared.width(), prepared.height());
+    if modal.zoom.is_some() && (w > view_box.0 || h > view_box.1) {
+        let cw = w.min(view_box.0);
+        let ch = h.min(view_box.1);
+        prepared = prepared.crop_imm((w - cw) / 2, (h - ch) / 2, cw, ch);
+    }
+    prepared
 }
 
 #[cfg(test)]

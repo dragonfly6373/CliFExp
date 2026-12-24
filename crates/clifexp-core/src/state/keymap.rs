@@ -82,6 +82,16 @@ pub enum Action {
     ImageNext,
     /// Move to the previous image in the modal gallery.
     ImagePrev,
+    /// Zoom the modal image in by one 25% step.
+    ImageZoomIn,
+    /// Zoom the modal image out by one 25% step.
+    ImageZoomOut,
+    /// Fit the modal image to the view.
+    ImageZoomFit,
+    /// Rotate the modal image a quarter turn clockwise.
+    ImageRotate,
+    /// Toggle the full-screen image view.
+    ImageFullscreen,
     /// Close the active modal overlay.
     CloseOverlay,
     /// Scroll document down one line.
@@ -135,6 +145,11 @@ impl Action {
         Self::Quit,
         Self::ImageNext,
         Self::ImagePrev,
+        Self::ImageZoomIn,
+        Self::ImageZoomOut,
+        Self::ImageZoomFit,
+        Self::ImageRotate,
+        Self::ImageFullscreen,
         Self::CloseOverlay,
         Self::ScrollDown,
         Self::ScrollUp,
@@ -172,6 +187,11 @@ impl Action {
             Self::HistoryForward => ":forward",
             Self::Quit => ":quit",
             Self::CloseOverlay => ":close",
+            Self::ImageZoomIn => ":zoom in",
+            Self::ImageZoomOut => ":zoom out",
+            Self::ImageZoomFit => ":zoom fit",
+            Self::ImageRotate => ":rotate",
+            Self::ImageFullscreen => ":fullscreen",
             Self::SearchNext => ":search-next",
             Self::SearchPrev => ":search-prev",
             Self::ToggleToc => ":toc",
@@ -483,6 +503,36 @@ pub const IMAGE_MODAL_BINDINGS: &[KeyBinding] = &[
         code: KeyCode::Char('q'),
         modifiers: NONE,
         action: Action::CloseOverlay,
+    },
+    KeyBinding {
+        code: KeyCode::Char('+'),
+        modifiers: NONE,
+        action: Action::ImageZoomIn,
+    },
+    KeyBinding {
+        code: KeyCode::Char('='),
+        modifiers: NONE,
+        action: Action::ImageZoomIn,
+    },
+    KeyBinding {
+        code: KeyCode::Char('-'),
+        modifiers: NONE,
+        action: Action::ImageZoomOut,
+    },
+    KeyBinding {
+        code: KeyCode::Char('0'),
+        modifiers: NONE,
+        action: Action::ImageZoomFit,
+    },
+    KeyBinding {
+        code: KeyCode::Char('r'),
+        modifiers: NONE,
+        action: Action::ImageRotate,
+    },
+    KeyBinding {
+        code: KeyCode::Char('f'),
+        modifiers: NONE,
+        action: Action::ImageFullscreen,
     },
 ];
 
