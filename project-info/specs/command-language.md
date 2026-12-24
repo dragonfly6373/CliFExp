@@ -194,6 +194,9 @@ v2.5 (Remote Extension): `:connect <ssh-alias|sftp://…|s3://…>`, `:disconnec
   - Outside a tab, a directory is a `cd`, an archive shows the v1.0 peek message, and a binary shows its info message.
   - Docs and data open or focus their tab (closing the modal). Images open the floating modal, replacing the current
     image when it is already open. From a document tab, focus first moves to tab 1.
+  - Desktop (adr/0023, T074): docs and data open or focus their **document window** instead of a tab, for `:open`, `:tab`
+    and `:tabnew` alike. `:view formatted|source|toggle` (T069) sets the view mode of the preview pane (desktop) or the
+    active document tab (TUI).
   - The gallery holds the cwd's images only when the image is listed in the cwd. Otherwise it holds just that image;
     T048 owns galleries built from other directories.
 - **Bare forms and errors.** `:tab` gives `Usage: :tab <num|file>`. `:tabnew` gives the FR-1.2b usage line. `:tab <n>` is

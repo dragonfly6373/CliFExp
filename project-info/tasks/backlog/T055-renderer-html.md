@@ -3,7 +3,7 @@
 ## Metadata
 - **Owner:** nguyen.dang@evolus.vn and Claude Code (Opus 5.5)
 - **Branch:** task/T055-renderer-html
-- **Parent Plan:** [project-info/plans/v1.0-mvp.md] (Phase 5: Document Tabs)
+- **Parent Plan:** [project-info/plans/v1.0-mvp.md] (Phase 5: Document Viewer, Preview Pane & Windows)
 - **Canonical KB Docs:** EvolusKB: none applicable (no Rust/TUI coverage, searched 2026-12-18). Upstream: docs.rs/html2text (rich / RichAnnotation)
 - **Local Specs & ADRs:** project-info/specs/previews-and-renderers.md; project-info/adr/0009-document-render-pipeline-styleddoc.md
 - **Depends on:** T054
@@ -14,6 +14,8 @@
 ## Objective
 Implement HTML → StyledDoc using html2text's rich mode: map annotations to styles consistent with Markdown, strip script/style, collect links, build the outline from h1–h6
 (this may need a light pre-pass with html5ever/scraper if html2text doesn't expose headings), and never fetch remote resources.
+
+adr/0023: the heading/block pre-pass also records source lines, so T069 can switch between Formatted and Source without losing the position.
 
 ## Acceptance Criteria
 - [ ] Golden snapshots for page.html and a real-world saved page fixture (for example a docs page)

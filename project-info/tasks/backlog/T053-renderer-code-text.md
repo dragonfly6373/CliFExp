@@ -3,7 +3,7 @@
 ## Metadata
 - **Owner:** nguyen.dang@evolus.vn and Claude Code (Opus 5.5)
 - **Branch:** task/T053-renderer-code-text
-- **Parent Plan:** [project-info/plans/v1.0-mvp.md] (Phase 5: Document Tabs)
+- **Parent Plan:** [project-info/plans/v1.0-mvp.md] (Phase 5: Document Viewer, Preview Pane & Windows)
 - **Canonical KB Docs:** EvolusKB: none applicable (no Rust/TUI coverage, searched 2026-12-18). Upstream: docs.rs/syntect, docs.rs/two-face (optional extra syntaxes)
 - **Local Specs & ADRs:** project-info/specs/previews-and-renderers.md; project-info/adr/0009-document-render-pipeline-styleddoc.md, project-info/adr/0011-static-binary-dependency-policy.md
 - **Depends on:** T051, T028

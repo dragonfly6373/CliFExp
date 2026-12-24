@@ -3,7 +3,7 @@
 ## Metadata
 - **Owner:** nguyen.dang@evolus.vn and Claude Code (Opus 5.5)
 - **Branch:** task/T056-renderer-pdf
-- **Parent Plan:** [project-info/plans/v1.0-mvp.md] (Phase 5: Document Tabs)
+- **Parent Plan:** [project-info/plans/v1.0-mvp.md] (Phase 5: Document Viewer, Preview Pane & Windows)
 - **Canonical KB Docs:** EvolusKB: none applicable (no Rust/TUI coverage, searched 2026-12-18). Upstream: docs.rs/pdf-extract, docs.rs/lopdf
 - **Local Specs & ADRs:** project-info/specs/previews-and-renderers.md; project-info/adr/0010-pdf-text-extraction.md
 - **Depends on:** T051
@@ -14,6 +14,8 @@
 ## Objective
 Implement per-page PDF text extraction behind a `PdfBackend` trait (pdf-extract), with catch_unwind, a 15 s soft timeout with partial results, encrypted-PDF errors,
 paragraph re-flow, page separators and `pages[]`. Add `:page <n>`, `]`/`[`, the `page p/P` status segment and `:export txt [path]` (with overwrite confirmation). Build a 10-PDF quality corpus.
+
+adr/0023: on the desktop `]`/`[` work in the document window, `:page` and `:export txt` typed in the main window act on the most recently focused document window, and the window's `⋮` menu has Export as Text…; the TUI is unchanged.
 
 ## Acceptance Criteria
 - [ ] The corpus (text-heavy, multi-column, CJK, scanned/no text, encrypted, broken xref, large 300+ pages, forms, ligatures, rotated) is documented with a pass/limitation note each

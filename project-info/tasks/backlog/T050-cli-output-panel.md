@@ -3,7 +3,7 @@
 ## Metadata
 - **Owner:** nguyen.dang@evolus.vn and Claude Code (Opus 5.5)
 - **Branch:** dev/init_app
-- **Parent Plan:** [project-info/plans/v1.0-mvp.md] (Phase 5: Document Tabs & Output)
+- **Parent Plan:** [project-info/plans/v1.0-mvp.md] (Phase 5: Document Viewer, Preview Pane & Windows)
 - **Canonical KB Docs:** EvolusKB: none applicable. Upstream: egui `Resize`/`TopBottomPanel::resizable`, `egui::Context::copy_text`, `open::that` (URLs)
 - **Local Specs & ADRs:** project-info/specs/command-language.md §10, project-info/specs/ui-layout-and-state.md §1; project-info/adr/0006-command-output-routing.md, project-info/adr/0021-expandable-cli-output-panel.md
 - **Depends on:** T033, T037 (`OutputLink`), T041 (CLI bar layout and popup)

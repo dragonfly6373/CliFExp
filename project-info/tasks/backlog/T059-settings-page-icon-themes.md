@@ -3,7 +3,7 @@
 ## Metadata
 - **Owner:** nguyen.dang@evolus.vn and Antigravity Agent
 - **Branch:** task/T059-settings-page-icon-themes
-- **Parent Plan:** [project-info/plans/v1.0-mvp.md] (Phase 5: Document Tabs)
+- **Parent Plan:** [project-info/plans/v1.0-mvp.md] (Phase 5: Document Viewer, Preview Pane & Windows)
 - **Canonical KB Docs:** EvolusKB: none applicable (no Rust/TUI coverage). Upstream: docs.rs/ratatui
 - **Local Specs & ADRs:** project-info/specs/configuration.md, project-info/specs/ui-layout-and-state.md; project-info/adr/0004-state-machine-update-effects.md
 - **Depends on:** T016, T017, T024

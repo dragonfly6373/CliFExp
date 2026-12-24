@@ -3,7 +3,7 @@
 ## Metadata
 - **Owner:** nguyen.dang@evolus.vn and Claude Code (Opus 5.5)
 - **Branch:** task/T057-help-tab
-- **Parent Plan:** [project-info/plans/v1.0-mvp.md] (Phase 5: Document Tabs)
+- **Parent Plan:** [project-info/plans/v1.0-mvp.md] (Phase 5: Document Viewer, Preview Pane & Windows)
 - **Canonical KB Docs:** EvolusKB: none applicable (no Rust/TUI coverage, searched 2026-12-18). Upstream: —
 - **Local Specs & ADRs:** project-info/specs/ui-layout-and-state.md, project-info/specs/command-language.md; —
 - **Depends on:** T051, T040, T015, T068 (shared shortcut catalogue)
