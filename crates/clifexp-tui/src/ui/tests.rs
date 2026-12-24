@@ -1425,3 +1425,81 @@ fn document_tab_shows_rendering_then_error_before_a_document_arrives() {
     let (buffer, _) = render_frame(&state, 100, 30);
     assert!(row(&buffer).starts_with("missing.md: not found"));
 }
+
+fn press(state: &mut AppState, code: clifexp_core::input::KeyCode) -> Vec<clifexp_core::event::Effect> {
+    update(
+        state,
+        AppEvent::Key(clifexp_core::input::KeyInput::new(
+            code,
+            clifexp_core::input::KeyModifiers::NONE,
+        )),
+    )
+}
+
+fn toc_state() -> AppState {
+    let mut state = doc_tab_state();
+    let effects = press(&mut state, clifexp_core::input::KeyCode::Char('t'));
+    let [clifexp_core::event::Effect::RenderDoc { host, req, width, .. }] = effects.as_slice() else {
+        panic!("expected RenderDoc: {effects:?}");
+    };
+    assert_eq!(*width, 70);
+    let mut text = String::new();
+    for section in 0..4 {
+        let _ = write!(text, "# Part {section}\n\nIntro of part {section}.\n\n");
+        for sub in 0..2 {
+            let _ = write!(
+                text,
+                "## Topic {section}.{sub} with a long heading that needs clipping\n\n{}\n\n",
+                "Body text that wraps across the document column. ".repeat(3)
+            );
+        }
+    }
+    let _ = update(
+        &mut state,
+        AppEvent::DocRendered {
+            host: *host,
+            req: *req,
+            result: Ok(clifexp_core::doc::RenderedDoc {
+                doc: clifexp_render::markdown::render(&text, 70, clifexp_render::code::CodeStyle::terminal()),
+                source: Arc::from(Vec::new()),
+                truncated: false,
+            }),
+        },
+    );
+    state
+}
+
+#[test]
+fn document_tab_toc_focused_100x30() {
+    let mut state = toc_state();
+    let _ = press(&mut state, clifexp_core::input::KeyCode::Char('j'));
+    let _ = press(&mut state, clifexp_core::input::KeyCode::Char('j'));
+    let (buffer, _) = render_frame(&state, 100, 30);
+    assert!(buffer[(2, 4)].style().add_modifier.contains(Modifier::REVERSED));
+    assert!(!buffer[(2, 3)].style().add_modifier.contains(Modifier::REVERSED));
+    insta::assert_snapshot!(render_snapshot(&state, 100, 30));
+}
+
+#[test]
+fn document_tab_toc_unfocused_marks_the_active_section_and_empty_outline_says_so() {
+    let mut state = toc_state();
+    let _ = press(&mut state, clifexp_core::input::KeyCode::Char('G'));
+    let _ = press(&mut state, clifexp_core::input::KeyCode::Enter);
+    let (buffer, _) = render_frame(&state, 100, 30);
+    let marked: Vec<u16> = (2..15)
+        .filter(|y| buffer[(2, *y)].style().fg == Some(Color::Blue))
+        .collect();
+    assert_eq!(marked.len(), 1, "{marked:?}");
+    assert!((2..15).all(|y| !buffer[(2, y)].style().add_modifier.contains(Modifier::REVERSED)));
+
+    let mut empty = doc_tab_state();
+    let _ = press(&mut empty, clifexp_core::input::KeyCode::Char('t'));
+    if let TabKind::Document(doc) = &mut empty.tabs.active_tab_mut().kind {
+        Arc::make_mut(doc.view.doc.as_mut().expect("doc")).outline.clear();
+    }
+    let (buffer, _) = render_frame(&empty, 100, 30);
+    let text = (0..30)
+        .map(|x| buffer[(x, 2)].symbol().to_owned())
+        .collect::<String>();
+    assert!(text.starts_with("No headings"), "{text}");
+}

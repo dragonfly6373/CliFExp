@@ -91,6 +91,11 @@ pub fn text_format(style: SStyle, font: &FontId, visuals: &Visuals) -> TextForma
         } else {
             Stroke::NONE
         },
+        strikethrough: if style.strike {
+            Stroke::new(1.0, color)
+        } else {
+            Stroke::NONE
+        },
         ..TextFormat::default()
     }
 }

@@ -14,6 +14,7 @@ repository.workspace = true
 clifexp-platform.workspace = true
 image.workspace = true
 infer.workspace = true
+pulldown-cmark.workspace = true
 syntect.workspace = true
 unicode-width.workspace = true
 zune-jpeg.workspace = true

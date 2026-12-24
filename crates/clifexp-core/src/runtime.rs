@@ -284,10 +284,7 @@ mod tests {
         };
         assert_eq!((h, r), (host, req));
         let rendered = result.expect("rendered");
-        assert_eq!(
-            rendered.doc.plain_text(),
-            "1 # \n\u{21aa} Ti\n\u{21aa} tl\n\u{21aa} e\n2 bo\n\u{21aa} dy"
-        );
+        assert_eq!(rendered.doc.plain_text(), "Title\n\nbody");
         assert_eq!(&*rendered.source, b"# Title\nbody");
         runtime.shutdown();
     }

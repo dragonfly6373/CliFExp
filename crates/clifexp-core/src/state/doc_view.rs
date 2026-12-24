@@ -19,6 +19,20 @@ pub enum ViewMode {
 /// Delay between the last width change of a host and the re-render at the new width.
 pub const DOC_RESIZE_DEBOUNCE: Duration = Duration::from_millis(100);
 
+/// Widest table of contents panel of a TUI document tab, in cells.
+pub const TOC_MAX_COLUMNS: usize = 40;
+
+/// Columns the table of contents panel takes from a document tab `width` cells wide.
+#[must_use]
+pub const fn toc_columns(width: usize) -> usize {
+    let columns = width * 3 / 10;
+    if columns < TOC_MAX_COLUMNS {
+        columns
+    } else {
+        TOC_MAX_COLUMNS
+    }
+}
+
 /// A width change waiting for its debounce deadline.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct PendingResize {
@@ -70,6 +84,10 @@ pub struct DocView {
     pub search: String,
     /// Whether the table of contents is shown.
     pub toc_visible: bool,
+    /// Whether keys move the table of contents cursor instead of scrolling.
+    pub toc_focus: bool,
+    /// Selected outline entry of the table of contents.
+    pub toc_cursor: usize,
     /// Whether the first render is still in flight.
     pub loading: bool,
     /// Error of the latest render.
@@ -96,6 +114,8 @@ impl DocView {
             resize: None,
             search: String::new(),
             toc_visible: false,
+            toc_focus: false,
+            toc_cursor: 0,
             loading: false,
             error: None,
             req: ReqSlot::new(),
@@ -113,6 +133,63 @@ impl DocView {
             doc: Some(Arc::new(doc)),
             ..Self::default()
         }
+    }
+
+    /// Wrap width of the document beside the table of contents in a tab `width` cells wide.
+    #[must_use]
+    pub const fn content_width(&self, width: usize) -> usize {
+        if self.toc_visible {
+            width - toc_columns(width)
+        } else {
+            width
+        }
+    }
+
+    /// Number of headings in the outline.
+    #[must_use]
+    pub fn outline_len(&self) -> usize {
+        self.doc.as_ref().map_or(0, |doc| doc.outline.len())
+    }
+
+    /// Outline entry of the section holding the first visible line.
+    #[must_use]
+    pub fn active_section(&self) -> Option<usize> {
+        let doc = self.doc.as_ref()?;
+        let after = doc.outline.partition_point(|item| item.line <= self.scroll);
+        after.checked_sub(1)
+    }
+
+    /// Shows or hides the table of contents; showing it focuses it on the active section.
+    pub fn toggle_toc(&mut self) {
+        self.toc_visible = !self.toc_visible;
+        self.toc_focus = self.toc_visible;
+        if self.toc_visible {
+            self.toc_cursor = self.active_section().unwrap_or(0);
+        }
+    }
+
+    /// Focuses the table of contents when it is shown, or returns focus to the document; returns `true` on change.
+    pub fn swap_toc_focus(&mut self) -> bool {
+        if !self.toc_visible {
+            return false;
+        }
+        self.toc_focus = !self.toc_focus;
+        if self.toc_focus {
+            self.toc_cursor = self.active_section().unwrap_or(0);
+        }
+        true
+    }
+
+    /// Moves the table of contents cursor to `entry`, clamped, and scrolls to its heading.
+    pub fn toc_select(&mut self, entry: usize, rows: usize) -> bool {
+        let Some(last) = self.outline_len().checked_sub(1) else {
+            return false;
+        };
+        let entry = entry.min(last);
+        let moved = entry != self.toc_cursor;
+        self.toc_cursor = entry;
+        let line = self.doc.as_ref().map_or(0, |doc| doc.outline[entry].line);
+        self.scroll_to(line, rows) || moved
     }
 
     /// Number of display lines of the rendered document.

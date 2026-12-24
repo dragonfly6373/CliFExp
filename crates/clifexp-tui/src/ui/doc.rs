@@ -1,6 +1,6 @@
 use std::sync::OnceLock;
 
-use clifexp_core::state::DocView;
+use clifexp_core::state::{DocView, toc_columns};
 use clifexp_render::doc::{SColor, SLine, SStyle, StyledDoc};
 use ratatui::Frame;
 use ratatui::layout::Rect;
@@ -8,11 +8,15 @@ use ratatui::style::{Color, Modifier, Style};
 use ratatui::text::{Line, Span};
 use ratatui::widgets::Paragraph;
 
+use unicode_width::{UnicodeWidthChar, UnicodeWidthStr};
+
 use super::Theme;
 use crate::ascii::quantize;
 use crate::term_caps::ColorDepth;
 
 pub const LOADING_TEXT: &str = "Rendering…";
+pub const TOC_TITLE: &str = "Contents";
+pub const TOC_EMPTY: &str = "No headings";
 
 #[must_use]
 pub fn style(s: SStyle, color: bool) -> Style {
@@ -30,6 +34,7 @@ pub fn style(s: SStyle, color: bool) -> Style {
         (s.italic, Modifier::ITALIC),
         (s.underline, Modifier::UNDERLINED),
         (s.dim, Modifier::DIM),
+        (s.strike, Modifier::CROSSED_OUT),
     ] {
         if on {
             style = style.add_modifier(modifier);
@@ -85,6 +90,16 @@ pub fn render_view(frame: &mut Frame<'_>, area: Rect, view: &DocView, theme: &Th
         area.y += 1;
         area.height -= 1;
     }
+    if view.toc_visible {
+        let columns = u16::try_from(toc_columns(usize::from(area.width))).unwrap_or(area.width);
+        let panel = Rect {
+            width: columns,
+            ..area
+        };
+        render_toc(frame, panel, view, theme);
+        area.x += columns;
+        area.width -= columns;
+    }
     match (&view.doc, &view.error) {
         (Some(doc), _) => render(frame, area, doc, view.scroll, color),
         (None, Some(error)) => {
@@ -103,6 +118,74 @@ pub fn render_view(frame: &mut Frame<'_>, area: Rect, view: &DocView, theme: &Th
     }
 }
 
+fn render_toc(frame: &mut Frame<'_>, area: Rect, view: &DocView, theme: &Theme) {
+    if area.width < 2 || area.height == 0 {
+        return;
+    }
+    let text = usize::from(area.width - 1);
+    let rule = if theme.ascii { "|" } else { "│" };
+    let rows = usize::from(area.height);
+    let mut lines = vec![Line::styled(clip(TOC_TITLE, text, theme), theme.explorer_header)];
+    let outline = view.doc.as_ref().map_or(&[][..], |doc| doc.outline.as_slice());
+    if outline.is_empty() {
+        lines.push(Line::styled(clip(TOC_EMPTY, text, theme), theme.explorer_dim));
+    }
+    let active = view.active_section();
+    let visible = rows.saturating_sub(1).max(1);
+    let focus = if view.toc_focus {
+        view.toc_cursor
+    } else {
+        active.unwrap_or(0)
+    };
+    let first = focus.saturating_sub(visible - 1);
+    for (index, item) in outline.iter().enumerate().skip(first).take(visible) {
+        let indent = "  ".repeat(usize::from(item.level.saturating_sub(1)).min(4));
+        let label = clip(&format!("{indent}{}", item.title), text, theme);
+        let style = if view.toc_focus && index == view.toc_cursor {
+            theme.explorer_selected
+        } else if Some(index) == active {
+            theme.explorer_dir
+        } else {
+            theme.explorer_file
+        };
+        lines.push(Line::styled(label, style));
+    }
+    let body = Rect {
+        width: area.width - 1,
+        ..area
+    };
+    frame.render_widget(Paragraph::new(lines), body);
+    let edge = Rect {
+        x: area.x + area.width - 1,
+        width: 1,
+        ..area
+    };
+    let bar: Vec<Line<'_>> = (0..rows)
+        .map(|_| Line::styled(rule, theme.preview_border))
+        .collect();
+    frame.render_widget(Paragraph::new(bar), edge);
+}
+
+fn clip(text: &str, width: usize, theme: &Theme) -> String {
+    if text.width() <= width {
+        return text.to_owned();
+    }
+    let ellipsis = theme.symbols.ellipsis;
+    let budget = width.saturating_sub(ellipsis.width());
+    let mut out = String::new();
+    let mut used = 0;
+    for ch in text.chars() {
+        let cell = ch.width().unwrap_or(0);
+        if used + cell > budget {
+            break;
+        }
+        used += cell;
+        out.push(ch);
+    }
+    out.push_str(ellipsis);
+    out
+}
+
 #[cfg(test)]
 mod tests {
     use clifexp_render::doc::SStyle;
@@ -119,15 +202,14 @@ mod tests {
             underline: true,
             dim: true,
             code: true,
+            strike: true,
         };
         let colored = style(s, true);
         assert_eq!(colored.fg, Some(Color::Indexed(4)));
         assert_eq!(colored.bg, Some(Color::Rgb(1, 2, 3)));
-        assert!(
-            colored
-                .add_modifier
-                .contains(Modifier::BOLD | Modifier::ITALIC | Modifier::UNDERLINED | Modifier::DIM)
-        );
+        assert!(colored.add_modifier.contains(
+            Modifier::BOLD | Modifier::ITALIC | Modifier::UNDERLINED | Modifier::DIM | Modifier::CROSSED_OUT
+        ));
         let plain = style(s, false);
         assert_eq!((plain.fg, plain.bg), (None, None));
         assert_eq!(plain.add_modifier, colored.add_modifier);

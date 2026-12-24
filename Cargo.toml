@@ -52,6 +52,8 @@ image = { version = "0.25", default-features = false, features = ["png", "jpeg",
 # Pinned with `static` so libz-sys never links system libz.so (adr/0019).
 libz-sys = { version = "1.1", default-features = false, features = ["libc", "stock-zlib", "static"] }
 nucleo-matcher = "0.3.1"
+# Markdown renderer (T054, previews-and-renderers.md §3). Parser only: no HTML writer, no SIMD.
+pulldown-cmark = { version = "0.13.6", default-features = false }
 ratatui = "0.30.2"
 # TUI image protocols (adr/0008). Pinned without `chafa-dyn` and `image/default` to keep the binary static (adr/0019 §1).
 ratatui-image = { version = "12", default-features = false, features = ["crossterm"] }

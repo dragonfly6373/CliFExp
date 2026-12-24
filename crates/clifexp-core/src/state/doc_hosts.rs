@@ -155,6 +155,58 @@ pub(super) fn doc_highlighted(
     Vec::new()
 }
 
+pub(super) fn toggle_tab_toc(state: &mut AppState) -> Vec<Effect> {
+    let id = state.tabs.active_id();
+    let width = state.doc_width();
+    let TabKind::Document(doc) = &mut state.tabs.active_tab_mut().kind else {
+        return Vec::new();
+    };
+    doc.view.toggle_toc();
+    state.dirty = true;
+    let content = doc.view.content_width(width);
+    if doc.view.doc.is_none() || content == doc.view.width {
+        return Vec::new();
+    }
+    render_host(state, DocHost::Tab(id), content, false)
+}
+
+pub(super) fn toc_key(state: &mut AppState, key: KeyInput) -> Option<Vec<Effect>> {
+    let rows = host_rows(state, DocHost::Tab(state.tabs.active_id()));
+    let TabKind::Document(doc) = &mut state.tabs.active_tab_mut().kind else {
+        return None;
+    };
+    let view = &mut doc.view;
+    if !view.toc_focus
+        || key
+            .modifiers
+            .intersects(KeyModifiers::CONTROL | KeyModifiers::ALT)
+    {
+        return None;
+    }
+    let cursor = view.toc_cursor;
+    let changed = match key.code {
+        KeyCode::Char('j') | KeyCode::Down => view.toc_select(cursor.saturating_add(1), rows),
+        KeyCode::Char('k') | KeyCode::Up => view.toc_select(cursor.saturating_sub(1), rows),
+        KeyCode::Char('g') | KeyCode::Home => view.toc_select(0, rows),
+        KeyCode::Char('G') | KeyCode::End => view.toc_select(usize::MAX, rows),
+        KeyCode::Enter => {
+            let _ = view.toc_select(cursor, rows);
+            view.toc_focus = false;
+            true
+        }
+        KeyCode::Esc | KeyCode::Tab => {
+            view.toc_focus = false;
+            true
+        }
+        _ => return None,
+    };
+    state.pending_key = None;
+    if changed {
+        state.dirty = true;
+    }
+    Some(Vec::new())
+}
+
 pub(super) fn request_tab_resizes(state: &mut AppState) {
     let now = state.clock.now();
     let width = state.doc_width();
@@ -162,7 +214,8 @@ pub(super) fn request_tab_resizes(state: &mut AppState) {
         if let TabKind::Document(doc) = &mut tab.kind
             && doc.source.is_some()
         {
-            let _ = doc.view.request_resize(width, now);
+            let content = doc.view.content_width(width);
+            let _ = doc.view.request_resize(content, now);
         }
     }
 }

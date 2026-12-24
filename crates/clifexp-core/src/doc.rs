@@ -6,6 +6,7 @@ use clifexp_platform::vfs::{VPath, VfsRegistry, VirtualFs};
 use clifexp_render::classify::{MAX_TEXT_BYTES, OpenTarget, classify_by_extension};
 use clifexp_render::code::{CodeRender, CodeStyle, HighlightPatch};
 use clifexp_render::doc::{DocKind, StyledDoc};
+use clifexp_render::markdown;
 use crossbeam_channel::Sender;
 
 use crate::event::{AppEvent, CancelToken, Effect, EffectHandler};
@@ -142,6 +143,20 @@ pub fn start_render(
         });
     }
     let text = String::from_utf8_lossy(&source).into_owned();
+    let target = classify_by_extension(path);
+    if request.mode == ViewMode::Formatted && matches!(target, Some(OpenTarget::Markdown)) {
+        let mut doc = markdown::render(&text, request.width, CodeStyle::named(request.theme));
+        doc.meta.title = title;
+        return Ok(DocJob {
+            rendered: RenderedDoc {
+                doc,
+                source,
+                truncated,
+            },
+            code: None,
+            window: None,
+        });
+    }
     let mut code = CodeRender::new(path, text, request.width, CodeStyle::named(request.theme));
     let mut doc = code.plain_doc();
     doc.meta.title = title;
@@ -284,6 +299,36 @@ mod tests {
         assert_eq!(doc.meta.title.as_deref(), Some("notes.txt"));
         assert_eq!(doc.meta.source_lines, 3);
         assert_eq!(doc.meta.gutter, 2);
+    }
+
+    #[test]
+    fn markdown_renders_formatted_with_an_outline_and_as_numbered_source_in_source_mode() {
+        let snapshot: Arc<[u8]> = Arc::from(b"# Title\n\nSome *text*.\n".to_vec());
+        let path = VPath::local("/notes.md");
+        let formatted = start_render(
+            &VfsRegistry::with_local(),
+            &path,
+            &request(Some(&snapshot), 40, 0),
+            &CancelToken::new(),
+        )
+        .expect("render");
+        assert!(formatted.code.is_none());
+        let doc = formatted.rendered.doc;
+        assert_eq!(doc.meta.kind, DocKind::Markdown);
+        assert_eq!(doc.meta.title.as_deref(), Some("notes.md"));
+        assert_eq!(doc.plain_text(), "Title\n\nSome text.");
+        assert_eq!(doc.outline.len(), 1);
+        let source = start_render(
+            &VfsRegistry::with_local(),
+            &path,
+            &RenderRequest {
+                mode: ViewMode::Source,
+                ..request(Some(&snapshot), 40, 0)
+            },
+            &CancelToken::new(),
+        )
+        .expect("render");
+        assert!(source.rendered.doc.plain_text().starts_with("1 # Title"));
     }
 
     #[test]

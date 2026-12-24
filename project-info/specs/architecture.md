@@ -243,6 +243,9 @@ search, TOC visibility, loading and error, plus the source bytes of the last ren
 `snapshot`, and returns `RenderedDoc { doc, source, truncated }`; `doc::start_render` is the format dispatch point for T053–T056. A
 re-render for a new width reuses the snapshot, so a document window shows the file as it was when opened until `r` (reload) drops it.
 `truncated` (the file is over 20 MB) sets `DocView.banner`, which the hosts draw above the document (a TUI tab gives it one row).
+Markdown in `Formatted` mode (T054) renders in one pass with `clifexp_render::markdown::render` and sends no patches; `Source` mode
+uses the code renderer. The TUI TOC state is `DocView.toc_focus` / `toc_cursor`; `update()` routes keys to it before the keymap while it
+is focused, and a tab with the TOC shown renders at `DocView::content_width(width)` (the tab width minus `toc_columns`).
 
 Code and text highlighting streams (T053, `clifexp_render::code::CodeRender`): the worker sends `DocRendered` with every line laid
 out (gutter, wrap) and the lines around the anchor already highlighted, then keeps the same job and sends `DocHighlighted` patches of

@@ -21,6 +21,7 @@ pub struct SStyle {
     pub underline: bool,
     pub dim: bool,
     pub code: bool,
+    pub strike: bool,
 }
 
 impl SStyle {
@@ -32,6 +33,7 @@ impl SStyle {
         underline: false,
         dim: false,
         code: false,
+        strike: false,
     };
 
     #[must_use]
@@ -47,6 +49,7 @@ impl SStyle {
             (self.underline, "u"),
             (self.dim, "dim"),
             (self.code, "code"),
+            (self.strike, "s"),
         ] {
             if on {
                 tags.push(tag.to_owned());

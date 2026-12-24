@@ -139,6 +139,7 @@ impl Action {
             Self::SearchNext => "Next Match",
             Self::SearchPrev => "Previous Match",
             Self::ToggleToc => "Table of Contents",
+            Self::FocusToc => "Focus Contents",
             Self::NextPage => "Next Page",
             Self::PrevPage => "Previous Page",
             Self::CloseTab => "Close Tab",
@@ -174,6 +175,7 @@ impl Action {
             | Self::SearchNext
             | Self::SearchPrev
             | Self::ToggleToc
+            | Self::FocusToc
             | Self::NextPage
             | Self::PrevPage
             | Self::CloseTab

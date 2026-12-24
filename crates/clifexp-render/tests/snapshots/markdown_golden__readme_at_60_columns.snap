@@ -1,0 +1,156 @@
+---
+source: crates/clifexp-render/tests/markdown_golden.rs
+expression: golden(60)
+---
+meta kind=Markdown width=60 source_lines=112 title=-
+   0 @0   |[b u fg=4]clifexp[/]
+   1 @0   |
+   2 @2   |[i dim][image: CI][/]
+   3 @2   |
+   4 @4   |[b]clifexp[/] (CLI File Explorer) is a fast, native desktop file
+   5 @4   |explorer for Linux, macOS and Windows, written in pure Rust
+   6 @5   |([code fg=3]eframe[/]/[code fg=3]egui[/]). It works fully with the mouse or the
+   7 @5   |keyboard, and has a command bar built in.
+   8 @5   |
+   9 @7   |• Explorer table with file-type icons, folder item counts,
+  10 @7   |  Git status badges and the current branch, plus a grid view
+  11 @7   |  and a resizable preview pane.
+  12 @9   |• Linux-style commands ([code fg=3]ls[/], [code fg=3]cp[/], [code fg=3]mv[/], [code fg=3]rm[/], [code fg=3]grep[/], …) typed into
+  13 @9   |  a persistent bottom command bar, executed natively
+  14 @10  |  in-process — no shell, no WSL.
+  15 @11  |• Floating image preview with gallery navigation.
+  16 @12  |• Document tabs for Markdown, HTML, PDF and source code.
+  17 @13  |• Two frontends on one shared core ([code fg=3]clifexp-core[/]): the
+  18 @13  |  [code fg=3]clifexp[/] desktop GUI and the [code fg=3]clifexp-tui[/] terminal companion
+  19 @14  |  ([code fg=3]ratatui[/]/[code fg=3]crossterm[/]), a single static binary for SSH and
+  20 @14  |  headless servers.
+  21 @14  |
+  22 @16  |[dim]│ [/][b]Status:[/] early development. The desktop Explorer and
+  23 @16  |[dim]│ [/]preview pane work. Built-in commands, the image modal and
+  24 @17  |[dim]│ [/]document tabs are not implemented yet.
+  25 @17  |
+  26 @19  |[dim]┌──────────────────────────────┬───────────┬───────────────┐[/]
+  27 @19  |[dim]│[/] [b]Feature[/]                      [dim]│[/] [b]Desktop[/]   [dim]│[/] [b]Terminal[/]      [dim]│[/]
+  28 @19  |[dim]│[/]                              [dim]│[/] [b]([/][b code fg=3]clifexp[/][b])[/] [dim]│[/] [b]([/][b code fg=3]clifexp-tui[/][b])[/] [dim]│[/]
+  29 @21  |[dim]├──────────────────────────────┼───────────┼───────────────┤[/]
+  30 @21  |[dim]│[/] Explorer list, live [code fg=3]/[/]        [dim]│[/] ✅        [dim]│[/] ✅            [dim]│[/]
+  31 @21  |[dim]│[/] filter, Git badges, branch   [dim]│[/]           [dim]│[/]               [dim]│[/]
+  32 @21  |[dim]│[/] label                        [dim]│[/]           [dim]│[/]               [dim]│[/]
+  33 @22  |[dim]│[/] Preview pane (folders, text, [dim]│[/] ✅        [dim]│[/] ✅            [dim]│[/]
+  34 @22  |[dim]│[/] image and file metadata)     [dim]│[/] resizable [dim]│[/]               [dim]│[/]
+  35 @23  |[dim]│[/] Folder item counts, grid     [dim]│[/] ✅        [dim]│[/] —             [dim]│[/]
+  36 @23  |[dim]│[/] view, sortable column        [dim]│[/]           [dim]│[/]               [dim]│[/]
+  37 @23  |[dim]│[/] headers                      [dim]│[/]           [dim]│[/]               [dim]│[/]
+  38 @24  |[dim]│[/] Tabs, CLI line editor,       [dim]│[/] ✅        [dim]│[/] ✅            [dim]│[/]
+  39 @24  |[dim]│[/] config loading               [dim]│[/]           [dim]│[/]               [dim]│[/]
+  40 @25  |[dim]│[/] Built-in commands ([code fg=3]ls[/], [code fg=3]cp[/],   [dim]│[/] planned   [dim]│[/] planned       [dim]│[/]
+  41 @25  |[dim]│[/] [code fg=3]mv[/], [code fg=3]rm[/], …)                   [dim]│[/] (Phase 3) [dim]│[/] (Phase 3)     [dim]│[/]
+  42 @26  |[dim]│[/] Image modal with gallery     [dim]│[/] planned   [dim]│[/] planned       [dim]│[/]
+  43 @26  |[dim]│[/]                              [dim]│[/] (Phase 4) [dim]│[/] (Phase 4)     [dim]│[/]
+  44 @27  |[dim]│[/] Document tabs (Markdown,     [dim]│[/] planned   [dim]│[/] planned       [dim]│[/]
+  45 @27  |[dim]│[/] HTML, PDF, code)             [dim]│[/] (Phase 5) [dim]│[/] (Phase 5)     [dim]│[/]
+  46 @27  |[dim]└──────────────────────────────┴───────────┴───────────────┘[/]
+  47 @27  |
+  48 @29  |[b fg=4]Build, Test & Run[/]
+  49 @29  |
+  50 @31  |[b]Build[/]
+  51 @31  |
+  52 @34  |  [i code fg=8]# Debug build[/]
+  53 @35  |  [code fg=4]cargo[/][code] build --workspace[/]
+  54 @36  |  
+  55 @37  |  [i code fg=8]# Release builds of the desktop app and the terminal compa[/]
+  56 @37  |  [i code fg=8]nion[/]
+  57 @38  |  [code fg=4]cargo[/][code] build --release -p clifexp[/]
+  58 @39  |  [code fg=4]cargo[/][code] build --release -p clifexp-tui[/]
+  59 @39  |
+  60 @42  |The desktop app ([code fg=3]clifexp[/]) uses OpenGL through [code fg=3]eframe[/]'s glow
+  61 @42  |backend. On Linux it loads the X11 or Wayland and OpenGL
+  62 @43  |libraries at runtime, so building it needs no extra system
+  63 @43  |packages.
+  64 @43  |
+  65 @45  |[b]Run Tests & Checks[/]
+  66 @45  |
+  67 @48  |  [i code fg=8]# Run all workspace tests[/]
+  68 @49  |  [code fg=4]cargo[/][code] test --workspace[/]
+  69 @50  |  
+  70 @51  |  [i code fg=8]# Lint and format checks[/]
+  71 @52  |  [code fg=4]cargo[/][code] clippy --workspace --all-targets -- -D warnings[/]
+  72 @53  |  [code fg=4]cargo[/][code] fmt --all -- --check[/]
+  73 @54  |  
+  74 @55  |  [i code fg=8]# Terminal lifecycle & restore verification (Linux/macOS, [/]
+  75 @55  |  [i code fg=8]debug build)[/]
+  76 @56  |  [code fg=4]cargo[/][code] build -p clifexp-tui && [/][code fg=4]python3[/][code] -I scripts/check-ter[/]
+  77 @56  |  [code]minal-restore.py target/debug/clifexp-tui[/]
+  78 @56  |
+  79 @59  |[b]Start the Desktop App ([/][b code fg=3]clifexp[/][b])[/]
+  80 @59  |
+  81 @62  |  [i code fg=8]# Open a window on the current directory[/]
+  82 @63  |  [code fg=4]cargo[/][code] run -p clifexp[/]
+  83 @64  |  
+  84 @65  |  [i code fg=8]# Open a window on a specific directory[/]
+  85 @66  |  [code fg=4]cargo[/][code] run -p clifexp -- /path/to/dir[/]
+  86 @66  |
+  87 @69  |[dim]┌───────────────────────┬─────────────────────────────────┐[/]
+  88 @69  |[dim]│[/] [b]Input[/]                 [dim]│[/] [b]Action[/]                          [dim]│[/]
+  89 @71  |[dim]├───────────────────────┼─────────────────────────────────┤[/]
+  90 @71  |[dim]│[/] Click / double-click  [dim]│[/] Select (and preview) / open the [dim]│[/]
+  91 @71  |[dim]│[/] a row                 [dim]│[/] file or enter the folder        [dim]│[/]
+  92 @72  |[dim]│[/] [code fg=3]j[/]/[code fg=3]↓[/], [code fg=3]k[/]/[code fg=3]↑[/], [code fg=3]gg[/]/[code fg=3]Home[/],    [dim]│[/] Move the cursor                 [dim]│[/]
+  93 @72  |[dim]│[/] [code fg=3]G[/]/[code fg=3]End[/]                 [dim]│[/]                                 [dim]│[/]
+  94 @73  |[dim]│[/] [code fg=3]Enter[/]/[code fg=3]l[/]/[code fg=3]→[/]             [dim]│[/] Open the file or enter the      [dim]│[/]
+  95 @73  |[dim]│[/]                       [dim]│[/] folder                          [dim]│[/]
+  96 @74  |[dim]│[/] [code fg=3]Backspace[/]/[code fg=3]h[/]/[code fg=3]←[/]         [dim]│[/] Go to the parent folder         [dim]│[/]
+  97 @75  |[dim]│[/] [code fg=3]Alt+←[/]/[code fg=3]Alt+→[/], mouse    [dim]│[/] Back / forward in history       [dim]│[/]
+  98 @75  |[dim]│[/] back/forward buttons  [dim]│[/]                                 [dim]│[/]
+  99 @76  |[dim]│[/] [code fg=3]/[/]                     [dim]│[/] Filter the list ([code fg=3]Esc[/] clears,    [dim]│[/]
+ 100 @76  |[dim]│[/]                       [dim]│[/] [code fg=3]Enter[/] keeps)                    [dim]│[/]
+ 101 @77  |[dim]│[/] [code fg=3]:[/]                     [dim]│[/] Type a command                  [dim]│[/]
+ 102 @78  |[dim]│[/] [code fg=3].[/]                     [dim]│[/] Show or hide hidden files       [dim]│[/]
+ 103 @79  |[dim]│[/] [code fg=3]r[/]/[code fg=3]F5[/], [code fg=3]~[/]               [dim]│[/] Reload, go home                 [dim]│[/]
+ 104 @80  |[dim]│[/] Column header click   [dim]│[/] Sort by that column (click      [dim]│[/]
+ 105 @80  |[dim]│[/]                       [dim]│[/] again to reverse)               [dim]│[/]
+ 106 @81  |[dim]│[/] Toolbar buttons       [dim]│[/] List / grid view, show or hide  [dim]│[/]
+ 107 @81  |[dim]│[/]                       [dim]│[/] the preview pane                [dim]│[/]
+ 108 @82  |[dim]│[/] [code fg=3]Ctrl[/]+[code fg=3]+[/]/[code fg=3]=[/], [code fg=3]Ctrl[/]+[code fg=3]-[/],     [dim]│[/] Zoom the interface in, out, or  [dim]│[/]
+ 109 @82  |[dim]│[/] [code fg=3]Ctrl[/]+[code fg=3]0[/] ([code fg=3]Cmd[/] on macOS) [dim]│[/] reset (also in the ☰ menu)     [dim]│[/]
+ 110 @83  |[dim]│[/] [code fg=3]q[/] or close the window [dim]│[/] Quit                            [dim]│[/]
+ 111 @83  |[dim]└───────────────────────┴─────────────────────────────────┘[/]
+ 112 @83  |
+ 113 @85  |The app follows the OS display scale (Windows and macOS
+ 114 @85  |display settings; [code fg=3]Xft.dpi[/] or the Wayland output scale on
+ 115 @86  |Linux), and the zoom keys scale on top of that. To force a
+ 116 @86  |scale on X11, set [code fg=3]WINIT_X11_SCALE_FACTOR[/], for example
+ 117 @87  |[code fg=3]WINIT_X11_SCALE_FACTOR=1.5 cargo run -p clifexp[/].
+ 118 @87  |
+ 119 @89  |Drag the preview pane's left edge to resize it. On narrow
+ 120 @89  |windows the [code fg=3]Type[/] column and then the preview pane are hidden
+ 121 @90  |automatically.
+ 122 @90  |
+ 123 @92  |[b]Start the Terminal Companion ([/][b code fg=3]clifexp-tui[/][b])[/]
+ 124 @92  |
+ 125 @95  |  [i code fg=8]# Start in the current directory[/]
+ 126 @96  |  [code fg=4]cargo[/][code] run -p clifexp-tui[/]
+ 127 @97  |  
+ 128 @98  |  [i code fg=8]# Start in a specific directory[/]
+ 129 @99  |  [code fg=4]cargo[/][code] run -p clifexp-tui -- /path/to/dir[/]
+ 130 @99  |
+ 131 @102 |It uses the same Explorer keys as the desktop app. Press [code fg=3]q[/]
+ 132 @102 |to quit.
+ 133 @102 |
+ 134 @104 |[b fg=4]License[/]
+ 135 @104 |
+ 136 @106 |Licensed under either of
+ 137 @106 |
+ 138 @108 |• Apache License, Version 2.0 ([u fg=4]LICENSE-APACHE[/])
+ 139 @109 |• MIT license ([u fg=4]LICENSE-MIT[/])
+ 140 @109 |
+ 141 @111 |at your option.
+outline 1 clifexp -> 0
+outline 2 Build, Test & Run -> 48
+outline 3 Build -> 50
+outline 3 Run Tests & Checks -> 65
+outline 3 Start the Desktop App (clifexp) -> 79
+outline 3 Start the Terminal Companion (clifexp-tui) -> 123
+outline 2 License -> 134
+link 138:31-45 LICENSE-APACHE
+link 139:15-26 LICENSE-MIT

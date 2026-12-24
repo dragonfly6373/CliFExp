@@ -1338,6 +1338,7 @@ mod tests {
             (Ctx::Doc, Action::ScrollUp),
             (Ctx::Doc, Action::HalfPageDown),
             (Ctx::Doc, Action::HalfPageUp),
+            (Ctx::Doc, Action::FocusToc),
         ];
         let mut checked = 0;
         for ctx in CONTEXTS {

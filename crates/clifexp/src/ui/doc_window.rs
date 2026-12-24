@@ -318,6 +318,7 @@ fn contents(ui: &mut Ui, window: &DocWindow, doc: &StyledDoc, intents: &mut Vec<
     egui::ScrollArea::vertical()
         .auto_shrink([false, false])
         .show(ui, |ui| {
+            ui.set_max_width(ui.available_width());
             for (index, item) in doc.outline.iter().enumerate() {
                 ui.horizontal(|ui| {
                     ui.add_space(f32::from(item.level.saturating_sub(1)) * 14.0);
@@ -326,6 +327,7 @@ fn contents(ui: &mut Ui, window: &DocWindow, doc: &StyledDoc, intents: &mut Vec<
                     if ui
                         .add(
                             Button::new(text)
+                                .truncate()
                                 .frame_when_inactive(false)
                                 .selected(index == current),
                         )

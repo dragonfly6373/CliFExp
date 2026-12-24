@@ -248,6 +248,13 @@ pub fn syntax_for(path: &Path, first_line: &str) -> &'static SyntaxReference {
 }
 
 #[must_use]
+pub fn syntax_for_token(token: &str) -> &'static SyntaxReference {
+    let set = &*SYNTAXES;
+    set.find_syntax_by_token(token)
+        .unwrap_or_else(|| set.find_syntax_plain_text())
+}
+
+#[must_use]
 pub fn is_plain_text(syntax: &SyntaxReference) -> bool {
     syntax.name == SYNTAXES.find_syntax_plain_text().name
 }

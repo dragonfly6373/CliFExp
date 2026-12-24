@@ -726,6 +726,11 @@ pub(super) fn active_key_context(state: &AppState) -> KeyContext {
 
 fn handle_viewport_key(state: &mut AppState, key: KeyInput) -> Vec<Effect> {
     let ctx = active_key_context(state);
+    if ctx == KeyContext::DocumentTab
+        && let Some(effects) = doc_hosts::toc_key(state, key)
+    {
+        return effects;
+    }
 
     if let Some(pending) = state.pending_key.take() {
         if let KeyCode::Char(ch) = key.code
@@ -996,9 +1001,11 @@ pub(super) fn dispatch_action(state: &mut AppState, action: Action) -> Vec<Effec
         Action::OpenFind | Action::ReloadDoc | Action::CloseWindow | Action::ClearSearch => {
             doc_hosts::focused_window_action(state, action)
         }
-        Action::ToggleToc => {
-            if let TabKind::Document(doc) = &mut state.tabs.tabs[state.tabs.active].kind {
-                doc.view.toc_visible = !doc.view.toc_visible;
+        Action::ToggleToc => doc_hosts::toggle_tab_toc(state),
+        Action::FocusToc => {
+            if let TabKind::Document(doc) = &mut state.tabs.active_tab_mut().kind
+                && doc.view.swap_toc_focus()
+            {
                 state.dirty = true;
             }
             Vec::new()
@@ -4229,6 +4236,107 @@ mod tests {
         };
         assert_eq!(doc.view.scroll, 100 - (state.doc_rows() - 1));
         assert!(doc.view.banner.is_some());
+    }
+
+    #[test]
+    fn the_toc_takes_focus_moves_with_j_and_k_and_enter_jumps_back_to_the_document() {
+        let mut state = new_state();
+        state.viewport_size = (100, 33);
+        let effects = update(
+            &mut state,
+            AppEvent::OpenTab {
+                path: PathBuf::from("/tmp/a.md"),
+                canonical: None,
+            },
+        );
+        let (tab_id, req, width) = render_effect(&effects);
+        assert_eq!(width, 100);
+        let mut doc = numbered_doc(100, 100);
+        doc.outline = [0, 40, 80]
+            .into_iter()
+            .map(|line| clifexp_render::doc::OutlineItem {
+                level: 1,
+                title: format!("at {line}"),
+                line,
+            })
+            .collect();
+        let _ = update(
+            &mut state,
+            AppEvent::DocRendered {
+                host: DocHost::Tab(tab_id),
+                req,
+                result: Ok(rendered(doc)),
+            },
+        );
+        let view = |state: &AppState| match &state.tabs.active_tab().kind {
+            TabKind::Document(doc) => (
+                doc.view.toc_visible,
+                doc.view.toc_focus,
+                doc.view.toc_cursor,
+                doc.view.scroll,
+            ),
+            _ => panic!("expected a document tab"),
+        };
+
+        let effects = update(&mut state, key(KeyCode::Char('t')));
+        assert_eq!(render_effect(&effects).2, 70);
+        assert_eq!(view(&state), (true, true, 0, 0));
+        let steps: [(AppEvent, (bool, bool, usize, usize)); 10] = [
+            (key(KeyCode::Char('j')), (true, true, 1, 40)),
+            (key(KeyCode::Down), (true, true, 2, 70)),
+            (key(KeyCode::Char('j')), (true, true, 2, 70)),
+            (key(KeyCode::Char('k')), (true, true, 1, 40)),
+            (key(KeyCode::Tab), (true, false, 1, 40)),
+            (key(KeyCode::Char('j')), (true, false, 1, 41)),
+            (key(KeyCode::Tab), (true, true, 1, 41)),
+            (key(KeyCode::Char('g')), (true, true, 0, 0)),
+            (key(KeyCode::Char('G')), (true, true, 2, 70)),
+            (key(KeyCode::Enter), (true, false, 2, 70)),
+        ];
+        for (event, expected) in steps {
+            let _ = update(&mut state, event);
+            assert_eq!(view(&state), expected);
+        }
+        let _ = update(&mut state, key(KeyCode::Tab));
+        let _ = update(&mut state, key(KeyCode::Esc));
+        assert_eq!(view(&state), (true, false, 1, 70));
+
+        let effects = update(&mut state, key(KeyCode::Char('t')));
+        assert_eq!(render_effect(&effects).2, 100);
+        assert!(!view(&state).0);
+        let _ = update(&mut state, key(KeyCode::Tab));
+        assert!(!view(&state).1);
+    }
+
+    #[test]
+    fn resizing_keeps_the_toc_columns_out_of_the_document_width() {
+        let mut state = new_state();
+        state.viewport_size = (100, 33);
+        let effects = update(
+            &mut state,
+            AppEvent::OpenTab {
+                path: PathBuf::from("/tmp/a.md"),
+                canonical: None,
+            },
+        );
+        let (tab_id, req, _) = render_effect(&effects);
+        let _ = update(
+            &mut state,
+            AppEvent::DocRendered {
+                host: DocHost::Tab(tab_id),
+                req,
+                result: Ok(rendered(numbered_doc(10, 100))),
+            },
+        );
+        let _ = update(&mut state, key(KeyCode::Char('t')));
+        let _ = update(&mut state, AppEvent::Resize(200, 33));
+        let TabKind::Document(doc) = &state.tabs.active_tab().kind else {
+            panic!("expected a document tab");
+        };
+        assert_eq!(
+            doc.view.resize.map(|pending| pending.width),
+            Some(200 - crate::state::TOC_MAX_COLUMNS)
+        );
     }
 
     #[test]

@@ -110,6 +110,8 @@ pub enum Action {
     SearchPrev,
     /// Toggle the table of contents panel.
     ToggleToc,
+    /// Swap keyboard focus between the table of contents and the document.
+    FocusToc,
     /// Advance to the next PDF page.
     NextPage,
     /// Move to the previous PDF page.
@@ -168,6 +170,7 @@ impl Action {
         Self::SearchNext,
         Self::SearchPrev,
         Self::ToggleToc,
+        Self::FocusToc,
         Self::NextPage,
         Self::PrevPage,
         Self::CloseTab,
@@ -208,7 +211,7 @@ impl Action {
             Self::ImageFullscreen => ":fullscreen",
             Self::SearchNext => ":search-next",
             Self::SearchPrev => ":search-prev",
-            Self::ToggleToc => ":toc",
+            Self::ToggleToc | Self::FocusToc => ":toc",
             Self::NextPage => ":page +1",
             Self::PrevPage => ":page -1",
             Self::CloseTab => ":tabclose",
@@ -620,6 +623,11 @@ pub const DOCUMENT_TAB_BINDINGS: &[KeyBinding] = &[
         code: KeyCode::Char('t'),
         modifiers: NONE,
         action: Action::ToggleToc,
+    },
+    KeyBinding {
+        code: KeyCode::Tab,
+        modifiers: NONE,
+        action: Action::FocusToc,
     },
     KeyBinding {
         code: KeyCode::Char(']'),

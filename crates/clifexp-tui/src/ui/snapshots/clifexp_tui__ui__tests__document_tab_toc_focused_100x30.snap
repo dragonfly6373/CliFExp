@@ -1,0 +1,138 @@
+---
+source: crates/clifexp-tui/src/ui/tests.rs
+expression: "render_snapshot(&state, 100, 30)"
+---
+┌────────────────────────────────────────────────────────────────────────────────────────────────────┐
+│1: Explorer ~/projects/clifexp [2: guide.md]                                                        │
+│Contents                     │Topic 0.1 with a long heading that needs clipping                     │
+│Part 0                       │                                                                      │
+│  Topic 0.0 with a long head…│Body text that wraps across the document column. Body text that wraps │
+│  Topic 0.1 with a long head…│across the document column. Body text that wraps across the document  │
+│Part 1                       │column.                                                               │
+│  Topic 1.0 with a long head…│                                                                      │
+│  Topic 1.1 with a long head…│Part 1                                                                │
+│Part 2                       │                                                                      │
+│  Topic 2.0 with a long head…│Intro of part 1.                                                      │
+│  Topic 2.1 with a long head…│                                                                      │
+│Part 3                       │Topic 1.0 with a long heading that needs clipping                     │
+│  Topic 3.0 with a long head…│                                                                      │
+│  Topic 3.1 with a long head…│Body text that wraps across the document column. Body text that wraps │
+│                             │across the document column. Body text that wraps across the document  │
+│                             │column.                                                               │
+│                             │                                                                      │
+│                             │Topic 1.1 with a long heading that needs clipping                     │
+│                             │                                                                      │
+│                             │Body text that wraps across the document column. Body text that wraps │
+│                             │across the document column. Body text that wraps across the document  │
+│                             │column.                                                               │
+│                             │                                                                      │
+│                             │Part 2                                                                │
+│                             │                                                                      │
+│                             │Intro of part 2.                                                      │
+│                             │                                                                      │
+│                             │Topic 2.0 with a long heading that needs clipping                     │
+│TAB 2/2 │ Markdown │ Line 11/63 (58%) │ Ctrl+Tab: Next Tab  :q Close Tab                            │
+│Press : for commands, / to filter                                                                   │
+└────────────────────────────────────────────────────────────────────────────────────────────────────┘
+styles:
+  row 0 [0..30]: fg=Gray bg=DarkGray
+  row 0 [30..31]: fg=White bg=DarkGray
+  row 0 [31..44]: fg=Cyan bg=DarkGray mod=BOLD|REVERSED
+  row 0 [44..100]: fg=White bg=DarkGray
+  row 1 [0..8]: fg=DarkGray mod=BOLD
+  row 1 [8..29]: default
+  row 1 [29..30]: fg=DarkGray
+  row 1 [30..79]: fg=Indexed(4) mod=BOLD
+  row 1 [79..100]: default
+  row 2 [0..29]: default
+  row 2 [29..30]: fg=DarkGray
+  row 2 [30..100]: default
+  row 3 [0..29]: default
+  row 3 [29..30]: fg=DarkGray
+  row 3 [30..100]: default
+  row 4 [0..29]: mod=REVERSED
+  row 4 [29..30]: fg=DarkGray
+  row 4 [30..100]: default
+  row 5 [0..29]: default
+  row 5 [29..30]: fg=DarkGray
+  row 5 [30..100]: default
+  row 6 [0..29]: default
+  row 6 [29..30]: fg=DarkGray
+  row 6 [30..100]: default
+  row 7 [0..29]: default
+  row 7 [29..30]: fg=DarkGray
+  row 7 [30..36]: fg=Indexed(4) mod=BOLD|UNDERLINED
+  row 7 [36..100]: default
+  row 8 [0..29]: default
+  row 8 [29..30]: fg=DarkGray
+  row 8 [30..100]: default
+  row 9 [0..29]: default
+  row 9 [29..30]: fg=DarkGray
+  row 9 [30..100]: default
+  row 10 [0..29]: default
+  row 10 [29..30]: fg=DarkGray
+  row 10 [30..100]: default
+  row 11 [0..29]: default
+  row 11 [29..30]: fg=DarkGray
+  row 11 [30..79]: fg=Indexed(4) mod=BOLD
+  row 11 [79..100]: default
+  row 12 [0..29]: default
+  row 12 [29..30]: fg=DarkGray
+  row 12 [30..100]: default
+  row 13 [0..29]: default
+  row 13 [29..30]: fg=DarkGray
+  row 13 [30..100]: default
+  row 14 [0..29]: default
+  row 14 [29..30]: fg=DarkGray
+  row 14 [30..100]: default
+  row 15 [0..29]: default
+  row 15 [29..30]: fg=DarkGray
+  row 15 [30..100]: default
+  row 16 [0..29]: default
+  row 16 [29..30]: fg=DarkGray
+  row 16 [30..100]: default
+  row 17 [0..29]: default
+  row 17 [29..30]: fg=DarkGray
+  row 17 [30..79]: fg=Indexed(4) mod=BOLD
+  row 17 [79..100]: default
+  row 18 [0..29]: default
+  row 18 [29..30]: fg=DarkGray
+  row 18 [30..100]: default
+  row 19 [0..29]: default
+  row 19 [29..30]: fg=DarkGray
+  row 19 [30..100]: default
+  row 20 [0..29]: default
+  row 20 [29..30]: fg=DarkGray
+  row 20 [30..100]: default
+  row 21 [0..29]: default
+  row 21 [29..30]: fg=DarkGray
+  row 21 [30..100]: default
+  row 22 [0..29]: default
+  row 22 [29..30]: fg=DarkGray
+  row 22 [30..100]: default
+  row 23 [0..29]: default
+  row 23 [29..30]: fg=DarkGray
+  row 23 [30..36]: fg=Indexed(4) mod=BOLD|UNDERLINED
+  row 23 [36..100]: default
+  row 24 [0..29]: default
+  row 24 [29..30]: fg=DarkGray
+  row 24 [30..100]: default
+  row 25 [0..29]: default
+  row 25 [29..30]: fg=DarkGray
+  row 25 [30..100]: default
+  row 26 [0..29]: default
+  row 26 [29..30]: fg=DarkGray
+  row 26 [30..100]: default
+  row 27 [0..29]: default
+  row 27 [29..30]: fg=DarkGray
+  row 27 [30..79]: fg=Indexed(4) mod=BOLD
+  row 27 [79..100]: default
+  row 28 [0..7]: fg=White bg=DarkGray
+  row 28 [7..10]: fg=Gray bg=DarkGray
+  row 28 [10..18]: fg=White bg=DarkGray
+  row 28 [18..21]: fg=Gray bg=DarkGray
+  row 28 [21..37]: fg=White bg=DarkGray
+  row 28 [37..40]: fg=Gray bg=DarkGray
+  row 28 [40..100]: fg=White bg=DarkGray
+  row 29 [0..33]: fg=DarkGray
+  row 29 [33..100]: default

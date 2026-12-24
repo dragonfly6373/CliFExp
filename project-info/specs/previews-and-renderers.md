@@ -151,7 +151,8 @@ functions 4, types 6, tags 4, attributes 3, keys 4, headings 4 bold, inserted/de
 truecolor theme (`base16-ocean.dark`, `base16-eighties.dark`, `base16-mocha.dark`, `base16-ocean.light`, `InspiredGitHub`,
 `Solarized (dark)`, `Solarized (light)`); its default foreground maps to the host's text color, and an unknown name falls back to
 `terminal` with a `:messages` warning. Lines over 16 KB are shown plain. The desktop maps the ANSI colors to a light or dark palette
-that follows the window theme. Until T054/T055 Markdown and HTML documents render through this renderer as highlighted source.
+that follows the window theme. Until T055 HTML documents render through this renderer as highlighted source; Markdown in Source
+view mode does too.
 The preview pane highlights its first lines the same way (no gutter). CSV and TSV have no bundled syntax and show as numbered text.
 Measured (`cargo bench -p clifexp-render --bench code_render`, 200k-line Rust file, release): first screen 78 ms, a window at the
 end 30 ms, about 12k lines/s for the exact pass.
@@ -159,12 +160,35 @@ end 30 ms, about 12k lines/s for the exact pass.
 Plain text (T051, `clifexp_render::text`): `render(text, width)` / `render_lines(lines, width)` expand tabs to stops of 4, replace
 other control characters with `U+FFFD`, and hard-wrap at `width` terminal cells (wide characters never split; 0 = no wrap). Every display
 line keeps its `source_line`. The Output tab renders its lines with width 0. The document worker reads at most 20 MB (flagging larger
-files for the size banner), replaces invalid UTF-8, sets the file name as `meta.title`, renders every non-PDF file with the code
-renderer (T053), and gives PDF a one-line `PDF documents are not rendered yet.` body until T056.
+files for the size banner), replaces invalid UTF-8, sets the file name as `meta.title`, renders Markdown in Formatted view mode with
+the Markdown renderer (T054) and every other non-PDF file with the code renderer (T053), and gives PDF a one-line
+`PDF documents are not rendered yet.` body until T056.
+
+Markdown renderer as built (T054, `clifexp_render::markdown::render(text, width, code_style)`): one pass over the `pulldown-cmark`
+offset iterator, so every display line keeps the source line it came from (monotonic, for T069). Blocks are separated by one blank
+line. Word wrap breaks at spaces and splits a word only when it is wider than the line; the wrap width never goes below 8 cells.
+Styles: headings as in the table (accent = ANSI blue), inline code gets the `code` flag plus ANSI yellow (the desktop adds its code
+background), strikethrough is `strike`, links are underlined accent text with their cell range in `links`, raw HTML is dim, rules are
+`─` across the width (40 cells unwrapped). Lists hang their continuation lines under the text after `• `, `N. `, `☐ ` or `☑ `; quotes
+prefix `│ ` on every line, nested in any order with lists. Code fences are indented 2, carry the `code` flag and use the fence
+language's syntax (the token or its extension), else plain. Footnote references render as `[label]` and definitions hang after
+`[label] `. Tables: each column gets its natural width when it fits; otherwise columns that fit a fair share keep their width and the
+rest share the remainder in proportion, never below their longest word (at most 20 cells) unless even that does not fit, and never
+below 3 cells; cells wrap inside `│` borders with a `├─┼─┤` rule under the header (bold) and column alignment from the delimiter row.
+Tests: README goldens at 60/100/160 columns and a smoke test that renders the 652 CommonMark spec examples (fixture taken from
+`pulldown-cmark`'s test suite, MIT; the examples are CC BY-SA 4.0) at widths 0, 1, 8, 40 and 120 without a panic.
 
 Search (`/query` in a doc tab): smart-case literal search over the line texts. Matches are highlighted (reverse) and the current match uses the accent style. Status shows `match i/n`.
 
 TOC (`:toc` / `t`): in Desktop GUI document windows (ref: `project-info/ui-design/png/6_document_window.png`), a right-hand `CONTENTS` side panel listing `outline` with indentation by level and active section highlight; the preview pane has no TOC; in `clifexp-tui` document tabs, a left side panel (30% width, max 40 columns). While TOC is open, `j/k` or clicks jump to sections, and `Tab` swaps focus between TOC and content.
+
+TOC as built (T054): in a TUI document tab `t` shows the panel and focuses it with the cursor on the section holding the top line;
+the document re-renders at the width left beside it (`toc_columns(width)` = 30% capped at 40, separator included). With the panel
+focused, `j`/`k`/`↓`/`↑` move the cursor and scroll to that heading, `g`/`G` (`Home`/`End`) go to the first/last heading, `Enter`
+jumps and returns focus to the document, `Esc` or `Tab` return focus, and other keys keep their document meaning (`t` hides the
+panel). `Tab` in the document focuses a shown panel. Entries indent 2 per level (at most 4 levels), clip with `…`, show the active
+section in the accent style and the focused cursor reversed; an empty outline shows `No headings`. Desktop windows show `CONTENTS`
+with click-to-jump only; long titles truncate with `…`.
 
 ## 4. Archive Peek (v1.5, FR-3.5)
 

@@ -35,6 +35,9 @@ and document the known limitations. Windows Command Prompt (conhost) is a **requ
   - T074: document windows on GNOME Wayland, KDE, Windows and macOS: a window opens beside the main window, keys and the find bar
     work inside it, reopening a document focuses its window, `q` / `Ctrl+W` / the OS close button close it, closing the main window
     closes all, and idle CPU stays 0 with two windows open.
+  - T054: a Markdown document window with the `CONTENTS` panel on GNOME Wayland, KDE, Windows and macOS (formatted body, panel at
+    ≥ 720 px, click-to-jump). Known on Linux X11: emoji such as ✅ draw as a one-cell missing glyph while the layout counts two cells,
+    so table borders after them shift; fix with the missing-glyph font work (the ✓ tofu item).
 
 ## Implementation Steps
 - [ ] Prepare the checklist script and fixtures bundle
