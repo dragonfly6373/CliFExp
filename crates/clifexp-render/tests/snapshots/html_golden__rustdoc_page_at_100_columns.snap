@@ -1,0 +1,427 @@
+---
+source: crates/clifexp-render/tests/html_golden.rs
+expression: "golden(RUSTDOC, 100)"
+---
+meta kind=Html width=100 source_lines=11 title=-
+   0 @0   |[u fg=4]Skip to main content[/]
+   1 @0   |
+   2 @0   |[b u fg=4]CodeRender[/]
+   3 @0   |
+   4 @0   |[b u fg=4]clifexp_render[/][b fg=4]0.1.0[/]
+   5 @0   |
+   6 @0   |[b u fg=4]CodeRender[/]
+   7 @0   |
+   8 @0   |[b u fg=4]Associated Functions[/]
+   9 @0   |
+  10 @0   |• [u fg=4]new[/]
+  11 @0   |
+  12 @0   |[b u fg=4]Methods[/]
+  13 @0   |
+  14 @0   |• [u fg=4]advance[/]
+  15 @0   |• [u fg=4]frontier[/]
+  16 @0   |• [u fg=4]is_done[/]
+  17 @0   |• [u fg=4]plain_doc[/]
+  18 @0   |• [u fg=4]source_lines[/]
+  19 @0   |• [u fg=4]syntax_name[/]
+  20 @0   |• [u fg=4]window[/]
+  21 @0   |
+  22 @0   |[b u fg=4]Auto Trait Implementations[/]
+  23 @0   |
+  24 @0   |• [u fg=4]Freeze[/]
+  25 @0   |• [u fg=4]RefUnwindSafe[/]
+  26 @0   |• [u fg=4]Send[/]
+  27 @0   |• [u fg=4]Sync[/]
+  28 @0   |• [u fg=4]Unpin[/]
+  29 @0   |• [u fg=4]UnsafeUnpin[/]
+  30 @0   |• [u fg=4]UnwindSafe[/]
+  31 @0   |
+  32 @0   |[b u fg=4]Blanket Implementations[/]
+  33 @0   |
+  34 @0   |• [u fg=4]Any[/]
+  35 @0   |• [u fg=4]Borrow<T>[/]
+  36 @0   |• [u fg=4]BorrowMut<T>[/]
+  37 @0   |• [u fg=4]From<T>[/]
+  38 @0   |• [u fg=4]Into<U>[/]
+  39 @0   |• [u fg=4]TryFrom<U>[/]
+  40 @0   |• [u fg=4]TryInto<U>[/]
+  41 @0   |
+  42 @0   |[b u fg=4]In clifexp_render::code[/]
+  43 @0   |
+  44 @0   |[u fg=4]clifexp_render[/]::[u fg=4]code[/]
+  45 @0   |
+  46 @0   |[b u fg=4]Struct CodeRender Copy item path[/]
+  47 @0   |
+  48 @0   |[u fg=4]Source[/]
+  49 @0   |
+  50 @1   |  [code]pub struct CodeRender { /* private fields */ }[/]
+  51 @1   |
+  52 @1   |[b fg=4]Implementations[/][b u fg=4]§[/]
+  53 @1   |
+  54 @1   |[u fg=4]Source§[/]
+  55 @1   |
+  56 @1   |[b]impl [/][b u fg=4]CodeRender[/]
+  57 @1   |
+  58 @1   |[u fg=4]Source[/]
+  59 @1   |
+  60 @1   |[b]pub fn [/][b u fg=4]new[/][b](path: &[/][b u fg=4]Path[/][b], text: [/][b u fg=4]String[/][b], width: [/][b u fg=4]usize[/][b], style: [/][b u fg=4]CodeStyle[/][b]) -> Self[/]
+  61 @1   |
+  62 @1   |[u fg=4]Source[/]
+  63 @1   |
+  64 @1   |[b]pub const fn [/][b u fg=4]source_lines[/][b](&self) -> [/][b u fg=4]usize[/]
+  65 @1   |
+  66 @1   |[u fg=4]Source[/]
+  67 @1   |
+  68 @1   |[b]pub const fn [/][b u fg=4]frontier[/][b](&self) -> [/][b u fg=4]usize[/]
+  69 @1   |
+  70 @1   |[u fg=4]Source[/]
+  71 @1   |
+  72 @1   |[b]pub const fn [/][b u fg=4]is_done[/][b](&self) -> [/][b u fg=4]bool[/]
+  73 @1   |
+  74 @1   |[u fg=4]Source[/]
+  75 @1   |
+  76 @1   |[b]pub fn [/][b u fg=4]syntax_name[/][b](&self) -> &'static [/][b u fg=4]str[/]
+  77 @1   |
+  78 @1   |[u fg=4]Source[/]
+  79 @1   |
+  80 @1   |[b]pub fn [/][b u fg=4]plain_doc[/][b](&self) -> [/][b u fg=4]StyledDoc[/]
+  81 @1   |
+  82 @1   |[u fg=4]Source[/]
+  83 @1   |
+  84 @1   |[b]pub fn [/][b u fg=4]advance[/][b](&mut self, count: [/][b u fg=4]usize[/][b]) -> [/][b u fg=4]Option[/][b]<[/][b u fg=4]HighlightPatch[/][b]>[/]
+  85 @1   |
+  86 @1   |[u fg=4]Source[/]
+  87 @1   |
+  88 @1   |[b]pub fn [/][b u fg=4]window[/][b](&self, start: [/][b u fg=4]usize[/][b], count: [/][b u fg=4]usize[/][b]) -> [/][b u fg=4]Option[/][b]<[/][b u fg=4]HighlightPatch[/][b]>[/]
+  89 @1   |
+  90 @1   |[b fg=4]Auto Trait Implementations[/][b u fg=4]§[/]
+  91 @1   |
+  92 @1   |[u fg=4]§[/]
+  93 @1   |
+  94 @1   |[b]impl [/][b u fg=4]Freeze[/][b] for [/][b u fg=4]CodeRender[/]
+  95 @1   |
+  96 @1   |[u fg=4]§[/]
+  97 @1   |
+  98 @1   |[b]impl [/][b u fg=4]RefUnwindSafe[/][b] for [/][b u fg=4]CodeRender[/]
+  99 @1   |
+ 100 @1   |[u fg=4]§[/]
+ 101 @1   |
+ 102 @1   |[b]impl [/][b u fg=4]Send[/][b] for [/][b u fg=4]CodeRender[/]
+ 103 @1   |
+ 104 @1   |[u fg=4]§[/]
+ 105 @1   |
+ 106 @1   |[b]impl [/][b u fg=4]Sync[/][b] for [/][b u fg=4]CodeRender[/]
+ 107 @1   |
+ 108 @1   |[u fg=4]§[/]
+ 109 @1   |
+ 110 @1   |[b]impl [/][b u fg=4]Unpin[/][b] for [/][b u fg=4]CodeRender[/]
+ 111 @1   |
+ 112 @1   |[u fg=4]§[/]
+ 113 @1   |
+ 114 @1   |[b]impl [/][b u fg=4]UnsafeUnpin[/][b] for [/][b u fg=4]CodeRender[/]
+ 115 @1   |
+ 116 @1   |[u fg=4]§[/]
+ 117 @1   |
+ 118 @1   |[b]impl [/][b u fg=4]UnwindSafe[/][b] for [/][b u fg=4]CodeRender[/]
+ 119 @1   |
+ 120 @1   |[b fg=4]Blanket Implementations[/][b u fg=4]§[/]
+ 121 @1   |
+ 122 @1   |[u fg=4]Source§[/]
+ 123 @1   |
+ 124 @1   |[b]impl<T> [/][b u fg=4]Any[/][b] for T[/]
+ 125 @1   |
+ 126 @1   |where T: 'static + ?[u fg=4]Sized[/],
+ 127 @1   |
+ 128 @1   |[u fg=4]Source§[/]
+ 129 @1   |
+ 130 @1   |[b]fn [/][b u fg=4]type_id[/][b](&self) -> [/][b u fg=4]TypeId[/]
+ 131 @1   |
+ 132 @1   |Gets the [code fg=3]TypeId[/] of [code fg=3]self[/]. [u fg=4]Read more[/]
+ 133 @1   |
+ 134 @1   |[u fg=4]Source§[/]
+ 135 @1   |
+ 136 @1   |[b]impl<T> [/][b u fg=4]Borrow[/][b]<T> for T[/]
+ 137 @1   |
+ 138 @2   |where T: ?[u fg=4]Sized[/],
+ 139 @2   |
+ 140 @2   |[u fg=4]Source§[/]
+ 141 @2   |
+ 142 @2   |[b]fn [/][b u fg=4]borrow[/][b](&self) -> [/][b u fg=4]&T[/]
+ 143 @2   |
+ 144 @2   |Immutably borrows from an owned value. [u fg=4]Read more[/]
+ 145 @2   |
+ 146 @2   |[u fg=4]Source§[/]
+ 147 @2   |
+ 148 @2   |[b]impl<T> [/][b u fg=4]BorrowMut[/][b]<T> for T[/]
+ 149 @2   |
+ 150 @3   |where T: ?[u fg=4]Sized[/],
+ 151 @3   |
+ 152 @3   |[u fg=4]Source§[/]
+ 153 @3   |
+ 154 @3   |[b]fn [/][b u fg=4]borrow_mut[/][b](&mut self) -> [/][b u fg=4]&mut T[/]
+ 155 @3   |
+ 156 @3   |Mutably borrows from an owned value. [u fg=4]Read more[/]
+ 157 @3   |
+ 158 @3   |[u fg=4]Source§[/]
+ 159 @3   |
+ 160 @3   |[b]impl<T> [/][b u fg=4]From[/][b]<T> for T[/]
+ 161 @3   |
+ 162 @3   |[u fg=4]Source§[/]
+ 163 @3   |
+ 164 @3   |[b]fn [/][b u fg=4]from[/][b](t: T) -> T[/]
+ 165 @3   |
+ 166 @3   |Returns the argument unchanged.
+ 167 @3   |
+ 168 @4   |[u fg=4]Source§[/]
+ 169 @4   |
+ 170 @4   |[b]impl<T, U> [/][b u fg=4]Into[/][b]<U> for T[/]
+ 171 @4   |
+ 172 @5   |where U: [u fg=4]From[/]<T>,
+ 173 @5   |
+ 174 @5   |[u fg=4]Source§[/]
+ 175 @5   |
+ 176 @5   |[b]fn [/][b u fg=4]into[/][b](self) -> U[/]
+ 177 @5   |
+ 178 @5   |Calls [code fg=3]U::from(self)[/].
+ 179 @5   |
+ 180 @7   |That is, this conversion is whatever the implementation of [code fg=3]From<T> for U[/] chooses to do.
+ 181 @7   |
+ 182 @8   |[u fg=4]Source§[/]
+ 183 @8   |
+ 184 @8   |[b]impl<T, U> [/][b u fg=4]TryFrom[/][b]<U> for T[/]
+ 185 @8   |
+ 186 @9   |where U: [u fg=4]Into[/]<T>,
+ 187 @9   |
+ 188 @9   |[u fg=4]Source§[/]
+ 189 @9   |
+ 190 @9   |[b]type [/][b u fg=4]Error[/][b] = [/][b u fg=4]![/]
+ 191 @9   |
+ 192 @9   |The type returned in the event of a conversion error.
+ 193 @9   |
+ 194 @9   |[u fg=4]Source§[/]
+ 195 @9   |
+ 196 @9   |[b]fn [/][b u fg=4]try_from[/][b](value: U) -> [/][b u fg=4]Result[/][b]<T, [/][b u fg=4]![/][b]>[/]
+ 197 @9   |
+ 198 @9   |Performs the conversion.
+ 199 @9   |
+ 200 @9   |[u fg=4]Source§[/]
+ 201 @9   |
+ 202 @9   |[b]impl<T, U> [/][b u fg=4]TryInto[/][b]<U> for T[/]
+ 203 @9   |
+ 204 @10  |where U: [u fg=4]TryFrom[/]<T>,
+ 205 @10  |
+ 206 @10  |[u fg=4]Source§[/]
+ 207 @10  |
+ 208 @10  |[b]type [/][b u fg=4]Error[/][b] = <U as [/][b u fg=4]TryFrom[/][b]<T>>::[/][b u fg=4]Error[/]
+ 209 @10  |
+ 210 @10  |The type returned in the event of a conversion error.
+ 211 @10  |
+ 212 @10  |[u fg=4]Source§[/]
+ 213 @10  |
+ 214 @10  |[b]fn [/][b u fg=4]try_into[/][b](self) -> [/][b u fg=4]Result[/][b]<U, <U as [/][b u fg=4]TryFrom[/][b]<T>>::[/][b u fg=4]Error[/][b]>[/]
+ 215 @10  |
+ 216 @10  |Performs the conversion.
+outline 2 CodeRender -> 2
+outline 2 clifexp_render0.1.0 -> 4
+outline 2 CodeRender -> 6
+outline 3 Associated Functions -> 8
+outline 3 Methods -> 12
+outline 3 Auto Trait Implementations -> 22
+outline 3 Blanket Implementations -> 32
+outline 2 In clifexp_render::code -> 42
+outline 1 Struct CodeRender Copy item path -> 46
+outline 2 Implementations§ -> 52
+outline 3 impl CodeRender -> 56
+outline 4 pub fn new(path: &Path, text: String, width: usize, style: CodeStyle) -> Self -> 60
+outline 4 pub const fn source_lines(&self) -> usize -> 64
+outline 4 pub const fn frontier(&self) -> usize -> 68
+outline 4 pub const fn is_done(&self) -> bool -> 72
+outline 4 pub fn syntax_name(&self) -> &'static str -> 76
+outline 4 pub fn plain_doc(&self) -> StyledDoc -> 80
+outline 4 pub fn advance(&mut self, count: usize) -> Option<HighlightPatch> -> 84
+outline 4 pub fn window(&self, start: usize, count: usize) -> Option<HighlightPatch> -> 88
+outline 2 Auto Trait Implementations§ -> 90
+outline 3 impl Freeze for CodeRender -> 94
+outline 3 impl RefUnwindSafe for CodeRender -> 98
+outline 3 impl Send for CodeRender -> 102
+outline 3 impl Sync for CodeRender -> 106
+outline 3 impl Unpin for CodeRender -> 110
+outline 3 impl UnsafeUnpin for CodeRender -> 114
+outline 3 impl UnwindSafe for CodeRender -> 118
+outline 2 Blanket Implementations§ -> 120
+outline 3 impl<T> Any for T -> 124
+outline 4 fn type_id(&self) -> TypeId -> 130
+outline 3 impl<T> Borrow<T> for T -> 136
+outline 4 fn borrow(&self) -> &T -> 142
+outline 3 impl<T> BorrowMut<T> for T -> 148
+outline 4 fn borrow_mut(&mut self) -> &mut T -> 154
+outline 3 impl<T> From<T> for T -> 160
+outline 4 fn from(t: T) -> T -> 164
+outline 3 impl<T, U> Into<U> for T -> 170
+outline 4 fn into(self) -> U -> 176
+outline 3 impl<T, U> TryFrom<U> for T -> 184
+outline 4 type Error = ! -> 190
+outline 4 fn try_from(value: U) -> Result<T, !> -> 196
+outline 3 impl<T, U> TryInto<U> for T -> 202
+outline 4 type Error = <U as TryFrom<T>>::Error -> 208
+outline 4 fn try_into(self) -> Result<U, <U as TryFrom<T>>::Error> -> 214
+link 0:0-20 #main-content
+link 2:0-10 #
+link 4:0-14 ../../clifexp_render/index.html
+link 6:0-10 #
+link 8:0-20 #implementations
+link 10:2-5 #method.new
+link 12:0-7 #implementations
+link 14:2-9 #method.advance
+link 15:2-10 #method.frontier
+link 16:2-9 #method.is_done
+link 17:2-11 #method.plain_doc
+link 18:2-14 #method.source_lines
+link 19:2-13 #method.syntax_name
+link 20:2-8 #method.window
+link 22:0-26 #synthetic-implementations
+link 24:2-8 #impl-Freeze-for-CodeRender
+link 25:2-15 #impl-RefUnwindSafe-for-CodeRender
+link 26:2-6 #impl-Send-for-CodeRender
+link 27:2-6 #impl-Sync-for-CodeRender
+link 28:2-7 #impl-Unpin-for-CodeRender
+link 29:2-13 #impl-UnsafeUnpin-for-CodeRender
+link 30:2-12 #impl-UnwindSafe-for-CodeRender
+link 32:0-23 #blanket-implementations
+link 34:2-5 #impl-Any-for-T
+link 35:2-11 #impl-Borrow%3CT%3E-for-T
+link 36:2-14 #impl-BorrowMut%3CT%3E-for-T
+link 37:2-9 #impl-From%3CT%3E-for-T
+link 38:2-9 #impl-Into%3CU%3E-for-T
+link 39:2-12 #impl-TryFrom%3CU%3E-for-T
+link 40:2-12 #impl-TryInto%3CU%3E-for-T
+link 42:0-23 index.html
+link 44:0-14 ../index.html
+link 44:16-20 index.html
+link 48:0-6 ../../src/clifexp_render/code.rs.html#425-433
+link 52:15-16 #implementations
+link 54:0-6 ../../src/clifexp_render/code.rs.html#435-547
+link 54:6-7 #impl-CodeRender
+link 56:5-15 struct.CodeRender.html
+link 58:0-6 ../../src/clifexp_render/code.rs.html#437-452
+link 60:7-10 #method.new
+link 60:18-22 https://doc.rust-lang.org/1.100.1/std/path/struct.Path.html
+link 60:30-36 https://doc.rust-lang.org/1.100.1/alloc/string/struct.String.html
+link 60:45-50 https://doc.rust-lang.org/1.100.1/std/primitive.usize.html
+link 60:59-68 struct.CodeStyle.html
+link 62:0-6 ../../src/clifexp_render/code.rs.html#455-457
+link 64:13-25 #method.source_lines
+link 64:36-41 https://doc.rust-lang.org/1.100.1/std/primitive.usize.html
+link 66:0-6 ../../src/clifexp_render/code.rs.html#460-462
+link 68:13-21 #method.frontier
+link 68:32-37 https://doc.rust-lang.org/1.100.1/std/primitive.usize.html
+link 70:0-6 ../../src/clifexp_render/code.rs.html#465-467
+link 72:13-20 #method.is_done
+link 72:31-35 https://doc.rust-lang.org/1.100.1/std/primitive.bool.html
+link 74:0-6 ../../src/clifexp_render/code.rs.html#470-472
+link 76:7-18 #method.syntax_name
+link 76:38-41 https://doc.rust-lang.org/1.100.1/std/primitive.str.html
+link 78:0-6 ../../src/clifexp_render/code.rs.html#479-500
+link 80:7-16 #method.plain_doc
+link 80:27-36 ../doc/struct.StyledDoc.html
+link 82:0-6 ../../src/clifexp_render/code.rs.html#502-521
+link 84:7-14 #method.advance
+link 84:33-38 https://doc.rust-lang.org/1.100.1/std/primitive.usize.html
+link 84:43-49 https://doc.rust-lang.org/1.100.1/core/option/enum.Option.html
+link 84:50-64 struct.HighlightPatch.html
+link 86:0-6 ../../src/clifexp_render/code.rs.html#524-546
+link 88:7-13 #method.window
+link 88:28-33 https://doc.rust-lang.org/1.100.1/std/primitive.usize.html
+link 88:42-47 https://doc.rust-lang.org/1.100.1/std/primitive.usize.html
+link 88:52-58 https://doc.rust-lang.org/1.100.1/core/option/enum.Option.html
+link 88:59-73 struct.HighlightPatch.html
+link 90:26-27 #synthetic-implementations
+link 92:0-1 #impl-Freeze-for-CodeRender
+link 94:5-11 https://doc.rust-lang.org/1.100.1/core/marker/trait.Freeze.html
+link 94:16-26 struct.CodeRender.html
+link 96:0-1 #impl-RefUnwindSafe-for-CodeRender
+link 98:5-18 https://doc.rust-lang.org/1.100.1/core/panic/unwind_safe/trait.RefUnwindSafe.html
+link 98:23-33 struct.CodeRender.html
+link 100:0-1 #impl-Send-for-CodeRender
+link 102:5-9 https://doc.rust-lang.org/1.100.1/core/marker/trait.Send.html
+link 102:14-24 struct.CodeRender.html
+link 104:0-1 #impl-Sync-for-CodeRender
+link 106:5-9 https://doc.rust-lang.org/1.100.1/core/marker/trait.Sync.html
+link 106:14-24 struct.CodeRender.html
+link 108:0-1 #impl-Unpin-for-CodeRender
+link 110:5-10 https://doc.rust-lang.org/1.100.1/core/marker/trait.Unpin.html
+link 110:15-25 struct.CodeRender.html
+link 112:0-1 #impl-UnsafeUnpin-for-CodeRender
+link 114:5-16 https://doc.rust-lang.org/1.100.1/core/marker/trait.UnsafeUnpin.html
+link 114:21-31 struct.CodeRender.html
+link 116:0-1 #impl-UnwindSafe-for-CodeRender
+link 118:5-15 https://doc.rust-lang.org/1.100.1/core/panic/unwind_safe/trait.UnwindSafe.html
+link 118:20-30 struct.CodeRender.html
+link 120:23-24 #blanket-implementations
+link 122:0-6 https://doc.rust-lang.org/1.100.1/src/core/any.rs.html#141
+link 122:6-7 #impl-Any-for-T
+link 124:8-11 https://doc.rust-lang.org/1.100.1/core/any/trait.Any.html
+link 126:20-25 https://doc.rust-lang.org/1.100.1/core/marker/trait.Sized.html
+link 128:0-6 https://doc.rust-lang.org/1.100.1/src/core/any.rs.html#142
+link 128:6-7 #method.type_id
+link 130:3-10 https://doc.rust-lang.org/1.100.1/core/any/trait.Any.html#tymethod.type_id
+link 130:21-27 https://doc.rust-lang.org/1.100.1/core/any/struct.TypeId.html
+link 132:25-34 https://doc.rust-lang.org/1.100.1/core/any/trait.Any.html#tymethod.type_id
+link 134:0-6 https://doc.rust-lang.org/1.100.1/src/core/borrow.rs.html#212
+link 134:6-7 #impl-Borrow%3CT%3E-for-T
+link 136:8-14 https://doc.rust-lang.org/1.100.1/core/borrow/trait.Borrow.html
+link 138:10-15 https://doc.rust-lang.org/1.100.1/core/marker/trait.Sized.html
+link 140:0-6 https://doc.rust-lang.org/1.100.1/src/core/borrow.rs.html#214
+link 140:6-7 #method.borrow
+link 142:3-9 https://doc.rust-lang.org/1.100.1/core/borrow/trait.Borrow.html#tymethod.borrow
+link 142:20-22 https://doc.rust-lang.org/1.100.1/std/primitive.reference.html
+link 144:39-48 https://doc.rust-lang.org/1.100.1/core/borrow/trait.Borrow.html#tymethod.borrow
+link 146:0-6 https://doc.rust-lang.org/1.100.1/src/core/borrow.rs.html#221
+link 146:6-7 #impl-BorrowMut%3CT%3E-for-T
+link 148:8-17 https://doc.rust-lang.org/1.100.1/core/borrow/trait.BorrowMut.html
+link 150:10-15 https://doc.rust-lang.org/1.100.1/core/marker/trait.Sized.html
+link 152:0-6 https://doc.rust-lang.org/1.100.1/src/core/borrow.rs.html#222
+link 152:6-7 #method.borrow_mut
+link 154:3-13 https://doc.rust-lang.org/1.100.1/core/borrow/trait.BorrowMut.html#tymethod.borrow_mut
+link 154:28-34 https://doc.rust-lang.org/1.100.1/std/primitive.reference.html
+link 156:37-46 https://doc.rust-lang.org/1.100.1/core/borrow/trait.BorrowMut.html#tymethod.borrow_mut
+link 158:0-6 https://doc.rust-lang.org/1.100.1/src/core/convert/mod.rs.html#787
+link 158:6-7 #impl-From%3CT%3E-for-T
+link 160:8-12 https://doc.rust-lang.org/1.100.1/core/convert/trait.From.html
+link 162:0-6 https://doc.rust-lang.org/1.100.1/src/core/convert/mod.rs.html#790
+link 162:6-7 #method.from
+link 164:3-7 https://doc.rust-lang.org/1.100.1/core/convert/trait.From.html#tymethod.from
+link 168:0-6 https://doc.rust-lang.org/1.100.1/src/core/convert/mod.rs.html#769-771
+link 168:6-7 #impl-Into%3CU%3E-for-T
+link 170:11-15 https://doc.rust-lang.org/1.100.1/core/convert/trait.Into.html
+link 172:9-13 https://doc.rust-lang.org/1.100.1/core/convert/trait.From.html
+link 174:0-6 https://doc.rust-lang.org/1.100.1/src/core/convert/mod.rs.html#779
+link 174:6-7 #method.into
+link 176:3-7 https://doc.rust-lang.org/1.100.1/core/convert/trait.Into.html#tymethod.into
+link 182:0-6 https://doc.rust-lang.org/1.100.1/src/core/convert/mod.rs.html#814-816
+link 182:6-7 #impl-TryFrom%3CU%3E-for-T
+link 184:11-18 https://doc.rust-lang.org/1.100.1/core/convert/trait.TryFrom.html
+link 186:9-13 https://doc.rust-lang.org/1.100.1/core/convert/trait.Into.html
+link 188:0-6 https://doc.rust-lang.org/1.100.1/src/core/convert/mod.rs.html#818
+link 188:6-7 #associatedtype.Error
+link 190:5-10 https://doc.rust-lang.org/1.100.1/core/convert/trait.TryFrom.html#associatedtype.Error
+link 190:13-14 https://doc.rust-lang.org/1.100.1/std/primitive.never.html
+link 194:0-6 https://doc.rust-lang.org/1.100.1/src/core/convert/mod.rs.html#821
+link 194:6-7 #method.try_from
+link 196:3-11 https://doc.rust-lang.org/1.100.1/core/convert/trait.TryFrom.html#tymethod.try_from
+link 196:25-31 https://doc.rust-lang.org/1.100.1/core/result/enum.Result.html
+link 196:35-36 https://doc.rust-lang.org/1.100.1/std/primitive.never.html
+link 200:0-6 https://doc.rust-lang.org/1.100.1/src/core/convert/mod.rs.html#798-800
+link 200:6-7 #impl-TryInto%3CU%3E-for-T
+link 202:11-18 https://doc.rust-lang.org/1.100.1/core/convert/trait.TryInto.html
+link 204:9-16 https://doc.rust-lang.org/1.100.1/core/convert/trait.TryFrom.html
+link 206:0-6 https://doc.rust-lang.org/1.100.1/src/core/convert/mod.rs.html#802
+link 206:6-7 #associatedtype.Error-1
+link 208:5-10 https://doc.rust-lang.org/1.100.1/core/convert/trait.TryInto.html#associatedtype.Error
+link 208:19-26 https://doc.rust-lang.org/1.100.1/core/convert/trait.TryFrom.html
+link 208:32-37 https://doc.rust-lang.org/1.100.1/core/convert/trait.TryFrom.html#associatedtype.Error
+link 212:0-6 https://doc.rust-lang.org/1.100.1/src/core/convert/mod.rs.html#805
+link 212:6-7 #method.try_into
+link 214:3-11 https://doc.rust-lang.org/1.100.1/core/convert/trait.TryInto.html#tymethod.try_into
+link 214:21-27 https://doc.rust-lang.org/1.100.1/core/result/enum.Result.html
+link 214:37-44 https://doc.rust-lang.org/1.100.1/core/convert/trait.TryFrom.html
+link 214:50-55 https://doc.rust-lang.org/1.100.1/core/convert/trait.TryFrom.html#associatedtype.Error

@@ -1,0 +1,60 @@
+---
+source: crates/clifexp-render/tests/html_golden.rs
+expression: "golden(PAGE, 40)"
+---
+meta kind=Html width=40 source_lines=48 title=-
+   0 @10  |[b u fg=4]Sample [/][b i u fg=4]page[/]
+   1 @10  |
+   2 @11  |This page has [b]bold[/], [i]italic[/], [s]deleted[/] and
+   3 @11  |[code fg=3]inline code[/] text, plus a [u fg=4]link to the[/]
+   4 @12  |[u fg=4]docs[/] and an image: [i dim][image: Logo][/].
+   5 @12  |
+   6 @14  |[b fg=4]Lists[/]
+   7 @14  |
+   8 @17  |• First item
+   9 @17  |• Second item with [b]strong[/] text
+  10 @19  |  3. Nested three
+  11 @20  |  4. Nested four
+  12 @23  |• Item with a paragraph.
+  13 @23  |
+  14 @23  |  And a second one.
+  15 @23  |
+  16 @25  |[b fg=4]Quote & code[/]
+  17 @25  |
+  18 @27  |[dim]│ [/]Simple things should be simple.
+  19 @27  |[dim]│[/]
+  20 @28  |[dim]│ [/]Complex things should be possible. —
+  21 @28  |[dim]│ [/]Alan Kay
+  22 @28  |
+  23 @30  |  [code fg=5]fn[/][code] [/][code fg=4]main[/][code]() {[/]
+  24 @31  |  [code]    println!([/][code fg=2]"<hello>"[/][code]);[/]
+  25 @32  |  [code]}[/]
+  26 @32  |
+  27 @34  |[b]Table[/]
+  28 @34  |
+  29 @36  |[dim]┌───────────┬───────┬──────────────────┐[/]
+  30 @36  |[dim]│[/] [b]Name[/]      [dim]│[/] [b]Size[/]  [dim]│[/] [b]Notes[/]            [dim]│[/]
+  31 @38  |[dim]├───────────┼───────┼──────────────────┤[/]
+  32 @38  |[dim]│[/] alpha.txt [dim]│[/] 12 kB [dim]│[/] A plain text     [dim]│[/]
+  33 @38  |[dim]│[/]           [dim]│[/]       [dim]│[/] file with a long [dim]│[/]
+  34 @38  |[dim]│[/]           [dim]│[/]       [dim]│[/] description that [dim]│[/]
+  35 @38  |[dim]│[/]           [dim]│[/]       [dim]│[/] wraps            [dim]│[/]
+  36 @39  |[dim]│[/] beta.md   [dim]│[/] 4 kB  [dim]│[/] Markdown         [dim]│[/]
+  37 @39  |[dim]└───────────┴───────┴──────────────────┘[/]
+  38 @39  |
+  39 @42  |Loose text in a div
+  40 @42  |after a line break.
+  41 @42  |
+  42 @43  |[b]Term[/]
+  43 @43  |
+  44 @43  |Its definition.
+  45 @43  |
+  46 @44  |[dim]────────────────────────────────────────[/]
+  47 @44  |
+  48 @45  |Footer © 2026
+outline 1 Sample page -> 0
+outline 2 Lists -> 6
+outline 2 Quote & code -> 16
+outline 3 Table -> 27
+link 3:25-36 https://example.com/docs
+link 4:0-4 https://example.com/docs

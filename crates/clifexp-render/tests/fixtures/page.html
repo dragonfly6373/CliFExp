@@ -1,0 +1,48 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Sample page</title>
+  <style>body { font-family: sans-serif; } h1 { color: red; }</style>
+  <script>document.write("<p>never shown</p>"); if (a < b) {}</script>
+  <link rel="stylesheet" href="https://example.com/remote.css">
+</head>
+<body>
+  <h1>Sample <em>page</em></h1>
+  <p>This page has <b>bold</b>, <i>italic</i>, <del>deleted</del> and <code>inline&nbsp;code</code> text,
+     plus a <a href="https://example.com/docs">link to the docs</a> and an image:
+     <img src="https://example.com/logo.png" alt="Logo">.</p>
+  <h2 id="lists">Lists</h2>
+  <ul>
+    <li>First item
+    <li>Second item with <strong>strong</strong> text
+      <ol start="3">
+        <li>Nested three</li>
+        <li>Nested four</li>
+      </ol>
+    </li>
+    <li><p>Item with a paragraph.</p><p>And a second one.</p></li>
+  </ul>
+  <h2>Quote &amp; code</h2>
+  <blockquote>
+    <p>Simple things should be simple.</p>
+    <p>Complex things should be possible. &mdash; Alan Kay</p>
+  </blockquote>
+  <pre><code class="language-rust">fn main() {
+    println!("&lt;hello&gt;");
+}
+</code></pre>
+  <h3>Table</h3>
+  <table>
+    <thead><tr><th>Name</th><th>Size</th><th>Notes</th></tr></thead>
+    <tbody>
+      <tr><td>alpha.txt</td><td>12 kB</td><td>A plain text file with a long description that wraps</td></tr>
+      <tr><td>beta.md<td>4 kB<td>Markdown</tr>
+    </tbody>
+  </table>
+  <div>Loose text in a div<br>after a line break.</div>
+  <dl><dt>Term</dt><dd>Its definition.</dd></dl>
+  <hr>
+  <footer><p>Footer &copy; 2026</p></footer>
+</body>
+</html>

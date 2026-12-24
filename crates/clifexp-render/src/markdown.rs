@@ -19,6 +19,7 @@ pub const MIN_COLUMN: usize = 3;
 pub const MAX_WORD_COLUMN: usize = 20;
 pub const MIN_TEXT_WIDTH: usize = 8;
 pub const UNWRAPPED_RULE: usize = 40;
+pub const MAX_HIGHLIGHT_LINES: usize = 2000;
 
 const DIM: SStyle = SStyle {
     dim: true,
@@ -56,11 +57,9 @@ struct Inline {
     image: bool,
 }
 
-struct Renderer<'a> {
-    text: &'a str,
+struct Renderer {
     width: usize,
     code_style: CodeStyle,
-    line_starts: Vec<usize>,
     out: Vec<SLine>,
     outline: Vec<OutlineItem>,
     links: Vec<Link>,
@@ -74,31 +73,47 @@ struct Renderer<'a> {
     code: Option<(String, usize, String)>,
     table: Option<TableBuf>,
     image_alt: String,
+    highlight_budget: usize,
 }
 
 #[must_use]
 pub fn render(text: &str, width: usize, code_style: CodeStyle) -> StyledDoc {
-    let mut renderer = Renderer::new(text, width, code_style);
+    let mut line_starts = vec![0];
+    line_starts.extend(text.match_indices('\n').map(|(index, _)| index + 1));
     let options = Options::ENABLE_TABLES
         | Options::ENABLE_STRIKETHROUGH
         | Options::ENABLE_TASKLISTS
         | Options::ENABLE_FOOTNOTES;
-    for (event, range) in Parser::new_ext(text, options).into_offset_iter() {
-        let source = renderer.line_of(range.start);
-        renderer.event(event, source);
-    }
-    renderer.finish()
+    let events = Parser::new_ext(text, options)
+        .into_offset_iter()
+        .map(|(event, range)| {
+            let line = line_starts
+                .partition_point(|start| *start <= range.start)
+                .saturating_sub(1);
+            (event, line)
+        });
+    layout(events, text.lines().count(), width, code_style, DocKind::Markdown)
 }
 
-impl<'a> Renderer<'a> {
-    fn new(text: &'a str, width: usize, code_style: CodeStyle) -> Self {
-        let mut line_starts = vec![0];
-        line_starts.extend(text.match_indices('\n').map(|(index, _)| index + 1));
+pub(crate) fn layout<'e>(
+    events: impl IntoIterator<Item = (Event<'e>, usize)>,
+    source_lines: usize,
+    width: usize,
+    code_style: CodeStyle,
+    kind: DocKind,
+) -> StyledDoc {
+    let mut renderer = Renderer::new(width, code_style);
+    for (event, source) in events {
+        renderer.event(event, source);
+    }
+    renderer.finish(source_lines, kind)
+}
+
+impl Renderer {
+    fn new(width: usize, code_style: CodeStyle) -> Self {
         Self {
-            text,
             width,
             code_style,
-            line_starts,
             out: Vec::new(),
             outline: Vec::new(),
             links: Vec::new(),
@@ -112,25 +127,19 @@ impl<'a> Renderer<'a> {
             code: None,
             table: None,
             image_alt: String::new(),
+            highlight_budget: MAX_HIGHLIGHT_LINES,
         }
     }
 
-    fn line_of(&self, offset: usize) -> usize {
-        self.line_starts
-            .partition_point(|start| *start <= offset)
-            .saturating_sub(1)
-    }
-
-    fn finish(mut self) -> StyledDoc {
+    fn finish(mut self, source_lines: usize, kind: DocKind) -> StyledDoc {
         self.flush_paragraph();
-        let source_lines = self.text.lines().count();
         StyledDoc {
             lines: self.out,
             outline: self.outline,
             pages: Vec::new(),
             links: self.links,
             meta: DocMeta {
-                kind: DocKind::Markdown,
+                kind,
                 title: None,
                 wrap_width: self.width,
                 source_lines,
@@ -578,7 +587,10 @@ impl<'a> Renderer<'a> {
 
     fn emit_code(&mut self, lang: &str, first: usize, body: &str) {
         let syntax = syntax_for_token(lang);
-        let plain = lang.is_empty() || is_plain_text(syntax);
+        let plain = lang.is_empty() || is_plain_text(syntax) || self.highlight_budget == 0;
+        if !plain {
+            self.highlight_budget = self.highlight_budget.saturating_sub(body.lines().count());
+        }
         let mut highlighter = LineHighlighter::new(syntax, self.code_style);
         let limit = if self.width == 0 {
             0
@@ -1045,6 +1057,20 @@ mod tests {
     fn unwrapped_width_keeps_long_lines() {
         let doc = md("a long paragraph that is not wrapped\n", 0);
         assert_eq!(texts(&doc), ["a long paragraph that is not wrapped"]);
+    }
+
+    #[test]
+    fn code_fences_past_the_highlight_budget_stay_plain() {
+        let fence = "```rust\nlet x = 1;\n```\n\n";
+        let doc = md(&fence.repeat(MAX_HIGHLIGHT_LINES + 1), 40);
+        let colored = |line: &SLine| line.spans.iter().any(|span| span.style.fg.is_some());
+        let code: Vec<&SLine> = doc
+            .lines
+            .iter()
+            .filter(|line| line.spans.iter().any(|span| span.style.code))
+            .collect();
+        assert!(colored(code[0]));
+        assert!(!colored(code[code.len() - 1]));
     }
 
     #[test]

@@ -6,7 +6,7 @@ use clifexp_platform::vfs::{VPath, VfsRegistry, VirtualFs};
 use clifexp_render::classify::{MAX_TEXT_BYTES, OpenTarget, classify_by_extension};
 use clifexp_render::code::{CodeRender, CodeStyle, HighlightPatch};
 use clifexp_render::doc::{DocKind, StyledDoc};
-use clifexp_render::markdown;
+use clifexp_render::{html, markdown};
 use crossbeam_channel::Sender;
 
 use crate::event::{AppEvent, CancelToken, Effect, EffectHandler};
@@ -144,8 +144,17 @@ pub fn start_render(
     }
     let text = String::from_utf8_lossy(&source).into_owned();
     let target = classify_by_extension(path);
-    if request.mode == ViewMode::Formatted && matches!(target, Some(OpenTarget::Markdown)) {
-        let mut doc = markdown::render(&text, request.width, CodeStyle::named(request.theme));
+    let formatted = match (request.mode, target) {
+        (ViewMode::Formatted, Some(OpenTarget::Markdown)) => {
+            Some(markdown::render as fn(&str, usize, CodeStyle) -> StyledDoc)
+        }
+        (ViewMode::Formatted, Some(OpenTarget::Html)) => {
+            Some(html::render as fn(&str, usize, CodeStyle) -> StyledDoc)
+        }
+        _ => None,
+    };
+    if let Some(render) = formatted {
+        let mut doc = render(&text, request.width, CodeStyle::named(request.theme));
         doc.meta.title = title;
         return Ok(DocJob {
             rendered: RenderedDoc {
@@ -329,6 +338,19 @@ mod tests {
         )
         .expect("render");
         assert!(source.rendered.doc.plain_text().starts_with("1 # Title"));
+    }
+
+    #[test]
+    fn html_renders_formatted_with_an_outline() {
+        let doc = render_all(
+            "/page.html",
+            b"<h1>Top</h1><p>Body <b>text</b></p><script>x()</script>",
+            40,
+        );
+        assert_eq!(doc.meta.kind, DocKind::Html);
+        assert_eq!(doc.plain_text(), "Top\n\nBody text");
+        assert_eq!(doc.outline.len(), 1);
+        assert_eq!(doc.meta.title.as_deref(), Some("page.html"));
     }
 
     #[test]
