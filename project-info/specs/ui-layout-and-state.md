@@ -48,13 +48,23 @@ in `crates/clifexp/src/shell.rs`.
 | View split button | header bar, right | The left half toggles List / Grid. `▾` opens List/Grid, Show Hidden Files, Sort by Name / Size / Type / Modified + Reversed (`AppEvent::SetSort`) and Preview Pane (with the needed width when the window is too narrow). |
 | Search entry | `Panel::top` under the header, only while `Focus::Cli(Filter)` or a filter is applied | Centred rounded entry, at most 480 px wide, that renders the core filter state: `/`, the header search button and the sidebar search button focus it. Typing filters live, `Enter` keeps the filter and focuses the list with the entry still showing, `Esc` or `×` clears and hides it. The CLI bar never shows the `/` prompt on desktop. |
 | Tab bar | `Panel::top` below the header and search entry | Shown only while 2 or more tabs are open, or always with `ui.tab_bar = "always"`. Pinned Explorer tab + closable document tabs + reusable `Output` tab; right-side shortcut hint (`Ctrl+Tab next tab · :q close tab`). |
-| Sidebar | `Panel::left`, drawn right after the status bar so it spans the full height above it | Header-height strip with a Search button, the `CliFExp` title (also a drag area with client decorations) and the ☰ **app menu**: zoom row (− 100% +), Undo / Redo (disabled, v1.5), Preferences (disabled until T059), Keyboard Shortcuts `Ctrl+?` (disabled until T068), Help `?`, About CliFExp (version, license, repository), Quit `q`. Below it the places as rounded pill rows, then a separator and the devices; there are no section titles. `F9` or the header toggle hides / shows it. It hides by itself below 640 logical px (zoom counts); a manual toggle holds until the width crosses 640 again. |
+| Sidebar | `Panel::left`, drawn right after the status bar so it spans the full height above it | Header-height strip with a Search button, the `CliFExp` title (also a drag area with client decorations) and the ☰ **app menu**: zoom row (− 100% +), Undo / Redo (disabled, v1.5), Preferences (disabled until T059), Keyboard Shortcuts `Ctrl+?` (opens the Keyboard Shortcuts dialog), Help `?`, About CliFExp (version, license, repository), Quit `q`. Below it the places as rounded pill rows, then a separator and the devices; there are no section titles. `F9` or the header toggle hides / shows it. It hides by itself below 640 logical px (zoom counts); a manual toggle holds until the width crosses 640 again. |
 | Main viewport | `CentralPanel` | Explorer file table (`Name` with file-type icons & Git badges, `Size`/item count, `Type`, `Modified`) or active document/output tab (`DocViewer` + right-hand `CONTENTS` TOC panel). |
 | Status bar | `Panel::bottom`, drawn first: the bottom row of the window at full width, under the sidebar too | Mode pill badge (`NORMAL` blue, `VIEWER` green, `COMMAND` orange, `PREVIEW` purple), context summary + inline key hints, and right-aligned `Sort · Hidden · Tab i/n · Item k/m`. Mode mapping (T043): CLI focus in either `:` or `/` mode is `COMMAND`. The image modal and document/output tabs are `VIEWER`. `PREVIEW` is reserved for the floating preview overlays (T044/Phase 5). Otherwise the mode is `NORMAL`. Sort direction is shown as `asc`/`desc`, because egui's default fonts have no arrow glyphs. |
 | Integrated CLI bar | `Panel::bottom` above the status bar, right of the sidebar, styled like the VS Code terminal panel | Flat terminal-style panel (`extreme_bg_color` fill, no input box or icon): monospace `: ` prompt line, idle placeholder `: Type a command — …` with `: focus · ? help` right-aligned, accent top border when focused. Idle while the search entry or the location entry has focus. The command text wraps at the panel width and the panel grows upward (at least 40 px, at most 40% of the space right of the sidebar). Inline ghost-text completion is drawn weak after the cursor on the same wrapped line. The floating Autocomplete Popup (`DIRECTORIES` + `HISTORY` sections, ref: `3_command_autocomplete.png`) is anchored to the panel's top edge, left-aligned with the prompt text, and never covers the sidebar (T041). |
 
-> T067 (planned) restyles the list: comfortable 48 px rows, rounded inset selection, SI sizes and friendly dates. T068 (planned)
-> adds the Keyboard Shortcuts dialog (`Ctrl+?`, ☰ menu) generated from the keymap.
+- **Keyboard Shortcuts dialog** (T068, `crates/clifexp/src/ui/shortcuts.rs`): `Ctrl+?` or the ☰ menu opens a modal card (at most
+  1000×660 logical px and 90% of the window, dimmed backdrop). Header: search toggle, centred `Shortcuts` title, round `×`. Sections
+  flow into two columns per page (one below 720 px) and are never split; a section taller than the page scrolls. Rows show keycap
+  chips (`+` between keys pressed together, `/` between alternatives, which wrap onto extra lines, `Alt + 1 … 9` for digit
+  ranges, Material glyphs for arrows and Enter), the description with a weak `coming soon` tag for features not built yet
+  (document tab), and the CLI equivalent in weak monospace. Numbered round page buttons at the bottom. Keys: `Esc` clears an
+  active search, otherwise closes; `←`/`→` and `PgUp`/`PgDn` change page; `↑`/`↓`/`Tab`/`Shift+Tab` move a focus ring; any
+  printable character opens the search, which filters all rows (description, key or CLI command) into one list with section
+  headings and an empty state. Clicking outside the card closes it. While it is open, no app key fires; core focus does not
+  change, so closing returns to where the user was. The rows come from `clifexp_core::state::shortcut_catalogue()` (§6).
+
+> T067 (planned) restyles the list: comfortable 48 px rows, rounded inset selection, SI sizes and friendly dates.
 
 - Places sidebar as built (T043): only places with a real directory are listed (Home, Desktop, Documents, Downloads, Pictures, Music, Videos from the OS user dirs, plus Projects when `~/projects`, `~/Projects`, `~/src`, `~/code` or `~/dev` exists), followed by a separator and `Filesystem` (`/` or the drive root; the `Devices` title was dropped in T066). `Recent`, `Starred` and `Trash` appear once their features exist (Trash: T077). The disk-space bar is pending: it needs a free/total-space query that `clifexp-platform` does not have yet.
 - Full mouse support (click to select, double-click to open/enter dir, scroll wheel, click breadcrumbs/sidebar/tabs/TOC/links) alongside all keyboard shortcuts in §6.
@@ -161,8 +171,11 @@ drop columns in this order: perms, mtime, size.
 > **adr/0022 §9–10:** the bindings below stay as they are; the GNOME Files defaults are not adopted. Phase 2.6 adds only new
 > chords for new desktop actions (desktop shell layer, `crates/clifexp/src/input.rs` `SHELL_SHORTCUTS`; a test checks they
 > collide with no binding in any `KeyContext`): `Ctrl+L` edit location, `F9` sidebar, `Shift+Ctrl+N` new folder, `Alt+Return`
-> properties (T066), and `Ctrl+?` Keyboard Shortcuts dialog (T068, planned). The dialog (T068) and the Help tab (T057) are
-> generated from the same `clifexp-core` shortcut catalogue, built from these tables. While a desktop menu, popover or text
+> properties (T066), and `Ctrl+?` Keyboard Shortcuts dialog (T068). The dialog (T068) and the Help tab (T057) are
+> generated from the same shortcut catalogue (`clifexp-core` `state/shortcuts.rs`, `shortcut_catalogue()`): it walks these
+> tables per `KeyContext`, merges every key of one action into one row, adds static rows for command-line editing (T014/T041)
+> and the desktop chords, and assigns the sections Navigation, Command Line, View, Tabs, Image Viewer, Document, General.
+> Tests check that every binding and chord is listed and that no key shows twice in one scope. While a desktop menu, popover or text
 > dialog is open, keys go to egui instead (`Esc` closes it).
 
 ### Global (any viewport mode)

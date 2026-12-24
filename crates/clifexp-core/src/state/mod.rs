@@ -11,6 +11,7 @@ mod filter;
 mod history;
 mod keymap;
 mod req;
+mod shortcuts;
 mod types;
 mod ui_commands;
 mod update;
@@ -27,6 +28,10 @@ pub use keymap::{
     PendingKey, bindings_for, chords_for, is_chord_prefix, lookup_chord, lookup_key,
 };
 pub use req::{ReqId, ReqSlot};
+pub use shortcuts::{
+    KeyToken, ShortcutRow, ShortcutScope, ShortcutSection, chord_label, key_label, key_tokens, row_matches,
+    shortcut_catalogue, split_key,
+};
 pub use types::{
     AppState, CachedRow, CliMode, CommandState, Config, ConfirmAction, ConfirmState, DEFAULT_VISIBLE_ROWS,
     DocTabState, EXPLORER_CHROME_ROWS, ExplorerState, Focus, INFO_MESSAGE_TTL, ImageModalState, MessageLevel,

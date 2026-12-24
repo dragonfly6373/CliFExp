@@ -33,6 +33,7 @@ pub struct Palette {
     pub focus: Color32,
     pub pill: Color32,
     pub border: Color32,
+    pub keycap: Color32,
     pub text: Color32,
     pub weak: Color32,
 }
@@ -48,6 +49,7 @@ pub const DARK: Palette = Palette {
     focus: ACCENT,
     pill: Color32::from_rgba_premultiplied(22, 22, 22, 22),
     border: Color32::from_rgb(0x44, 0x44, 0x48),
+    keycap: Color32::from_rgb(0x4a, 0x4a, 0x4f),
     text: Color32::from_rgb(0xf0, 0xf0, 0xf2),
     weak: Color32::from_rgb(0xa0, 0xa0, 0xa6),
 };
@@ -63,6 +65,7 @@ pub const LIGHT: Palette = Palette {
     focus: ACCENT,
     pill: Color32::from_rgba_premultiplied(0, 0, 0, 16),
     border: Color32::from_rgb(0xd8, 0xd8, 0xdc),
+    keycap: Color32::from_rgb(0xf2, 0xf2, 0xf4),
     text: Color32::from_rgb(0x1e, 0x1e, 0x22),
     weak: Color32::from_rgb(0x6e, 0x6e, 0x76),
 };

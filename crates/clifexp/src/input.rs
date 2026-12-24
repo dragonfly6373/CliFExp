@@ -8,9 +8,10 @@ pub enum ShellShortcut {
     ToggleSidebar,
     NewFolder,
     Properties,
+    Shortcuts,
 }
 
-pub const SHELL_SHORTCUTS: [(ShellShortcut, Key, Modifiers); 4] = [
+pub const SHELL_SHORTCUTS: [(ShellShortcut, Key, Modifiers); 7] = [
     (ShellShortcut::EditLocation, Key::L, Modifiers::COMMAND),
     (ShellShortcut::ToggleSidebar, Key::F9, Modifiers::NONE),
     (
@@ -19,6 +20,17 @@ pub const SHELL_SHORTCUTS: [(ShellShortcut, Key, Modifiers); 4] = [
         Modifiers::COMMAND.plus(Modifiers::SHIFT),
     ),
     (ShellShortcut::Properties, Key::Enter, Modifiers::ALT),
+    (
+        ShellShortcut::Shortcuts,
+        Key::Questionmark,
+        Modifiers::COMMAND.plus(Modifiers::SHIFT),
+    ),
+    (ShellShortcut::Shortcuts, Key::Questionmark, Modifiers::COMMAND),
+    (
+        ShellShortcut::Shortcuts,
+        Key::Slash,
+        Modifiers::COMMAND.plus(Modifiers::SHIFT),
+    ),
 ];
 
 pub fn shell_shortcut(key: Key, modifiers: Modifiers) -> Option<ShellShortcut> {

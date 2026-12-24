@@ -7,6 +7,7 @@ mod header;
 mod image_modal;
 mod preview;
 mod search;
+mod shortcuts;
 mod sidebar;
 mod status;
 mod tabbar;
@@ -14,7 +15,7 @@ mod tabbar;
 use std::path::PathBuf;
 
 use clifexp_core::event::AppEvent;
-use clifexp_core::state::{Action, AppState, ConfirmAction, Overlay};
+use clifexp_core::state::{Action, AppState, ConfirmAction, Overlay, ShortcutRow, shortcut_catalogue};
 use egui::{Align2, Frame, Id, Margin, Modal, Panel, PointerButton, Ui};
 use time::UtcOffset;
 
@@ -63,6 +64,8 @@ pub struct UiState {
     pub location_fresh: bool,
     pub new_folder: Option<NewFolderPrompt>,
     pub about_open: bool,
+    pub shortcuts: Option<shortcuts::ShortcutsDialog>,
+    pub shortcut_rows: Vec<ShortcutRow>,
 }
 
 impl Default for UiState {
@@ -79,13 +82,15 @@ impl Default for UiState {
             location_fresh: false,
             new_folder: None,
             about_open: false,
+            shortcuts: None,
+            shortcut_rows: shortcut_catalogue(),
         }
     }
 }
 
 impl UiState {
     pub const fn egui_owns_keys(&self) -> bool {
-        self.new_folder.is_some() || self.about_open
+        self.new_folder.is_some() || self.about_open || self.shortcuts.is_some()
     }
 
     pub fn sync_location(&mut self, state: &AppState) {
@@ -115,6 +120,10 @@ impl DrawCtx<'_> {
         self.ui_state.location_fresh = true;
     }
 
+    pub fn open_shortcuts(&mut self) {
+        self.ui_state.shortcuts = Some(shortcuts::ShortcutsDialog::default());
+    }
+
     pub fn open_new_folder(&mut self, parent: PathBuf) {
         self.ui_state.new_folder = Some(NewFolderPrompt::new(parent));
     }
@@ -133,6 +142,7 @@ pub fn shell_shortcut(shortcut: ShellShortcut, ctx: &mut DrawCtx<'_>, width: f32
                 ctx.open_new_folder(cwd);
             }
         }
+        ShellShortcut::Shortcuts => ctx.open_shortcuts(),
         ShellShortcut::Properties => {
             if ctx.state.tabs.is_explorer_active() {
                 ctx.intents.push(AppEvent::ShowProperties(cwd));
@@ -233,6 +243,7 @@ pub fn draw(ui: &mut Ui, ctx: &mut DrawCtx<'_>, viewport_cells: &mut Option<(u16
     confirm(ui, ctx.state, ctx.intents);
     dialogs::new_folder(ui, ctx);
     dialogs::about(ui, ctx);
+    shortcuts::show(ui, ctx);
     if decorations {
         header::resize_edges(ui);
     }

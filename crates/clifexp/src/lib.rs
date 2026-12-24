@@ -6,6 +6,7 @@ pub mod input;
 pub mod places;
 pub mod scale;
 pub mod shell;
+pub mod shortcuts;
 pub mod theme;
 pub mod timers;
 pub mod ui;

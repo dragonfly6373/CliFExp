@@ -47,7 +47,7 @@ fn app_menu(ui: &mut Ui, ctx: &mut DrawCtx<'_>) {
         zoom_row(ui);
         ui.separator();
         let mut section = None;
-        for item in shell::app_menu(false) {
+        for item in shell::app_menu(true) {
             if section.is_some_and(|s| s != item.section) {
                 ui.separator();
             }
@@ -64,10 +64,8 @@ fn app_menu(ui: &mut Ui, ctx: &mut DrawCtx<'_>) {
                     AppMenuAction::Help => ctx.intents.push(AppEvent::Action(Action::OpenHelp)),
                     AppMenuAction::About => ctx.ui_state.about_open = true,
                     AppMenuAction::Quit => ctx.intents.push(AppEvent::Action(Action::Quit)),
-                    AppMenuAction::Undo
-                    | AppMenuAction::Redo
-                    | AppMenuAction::Preferences
-                    | AppMenuAction::Shortcuts => {}
+                    AppMenuAction::Shortcuts => ctx.open_shortcuts(),
+                    AppMenuAction::Undo | AppMenuAction::Redo | AppMenuAction::Preferences => {}
                 }
                 ui.close();
             }
