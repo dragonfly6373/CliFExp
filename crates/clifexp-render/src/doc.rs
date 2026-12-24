@@ -154,6 +154,7 @@ pub struct DocMeta {
     pub title: Option<String>,
     pub wrap_width: usize,
     pub source_lines: usize,
+    pub gutter: usize,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -179,6 +180,7 @@ impl StyledDoc {
                 title: None,
                 wrap_width: 0,
                 source_lines: lines.len(),
+                gutter: 0,
             },
             lines,
             ..Self::default()
@@ -361,6 +363,7 @@ mod tests {
                 title: Some("t".into()),
                 wrap_width: 40,
                 source_lines: 3,
+                gutter: 0,
             },
         };
         assert_eq!(

@@ -6,9 +6,10 @@ use ratatui::symbols;
 use ratatui::text::{Line, Span};
 use ratatui::widgets::{Block, BorderType, Borders, Padding, Paragraph};
 
-use crate::ui::Theme;
+use crate::ui::{Theme, doc};
 use clifexp_core::preview::{PreviewContent, PreviewDirEntry, PreviewMeta};
 use clifexp_core::state::AppState;
+use clifexp_render::doc::SLine;
 
 pub const EMPTY_DIR_LABEL: &str = "(empty directory)";
 pub const EMPTY_FILE_LABEL: &str = "(empty file)";
@@ -70,7 +71,14 @@ pub fn render(state: &AppState, frame: &mut Frame<'_>, area: Rect, theme: &Theme
             Some(PreviewContent::Text {
                 lines: text_lines,
                 truncated,
-            }) => append_text_lines(&mut lines, text_lines, *truncated, body_rows, theme),
+            }) => append_text_lines(
+                &mut lines,
+                text_lines,
+                *truncated,
+                body_rows,
+                theme,
+                !state.config.no_color,
+            ),
             Some(PreviewContent::Image {
                 format,
                 width,
@@ -175,10 +183,11 @@ fn append_dir_lines<'a>(
 
 fn append_text_lines<'a>(
     out: &mut Vec<Line<'a>>,
-    text_lines: &'a [String],
+    text_lines: &'a [SLine],
     truncated: bool,
     body_rows: usize,
     theme: &Theme,
+    color: bool,
 ) {
     if text_lines.is_empty() {
         out.push(Line::styled(EMPTY_FILE_LABEL, theme.explorer_dim));
@@ -193,7 +202,7 @@ fn append_text_lines<'a>(
     };
 
     for line in text_lines.iter().take(show_count) {
-        out.push(Line::styled(line.as_str(), theme.explorer_file));
+        out.push(doc::line(line, color).patch_style(theme.explorer_file));
     }
 
     if truncated && (reserve_trunc || show_count < body_rows) {

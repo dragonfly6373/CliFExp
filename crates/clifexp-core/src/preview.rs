@@ -7,6 +7,8 @@ use clifexp_platform::listing::{self, ListOptions, is_dir_like};
 use clifexp_platform::meta::{EntryKind, Perms};
 use clifexp_platform::vfs::{VPath, VfsRegistry, VirtualFs};
 pub use clifexp_render::classify::{ImageFormat, parse_image_header};
+use clifexp_render::code::{CodeStyle, highlight_head};
+use clifexp_render::doc::SLine;
 use crossbeam_channel::Sender;
 
 use crate::event::{AppEvent, CancelToken, Effect, EffectHandler};
@@ -40,7 +42,7 @@ pub enum PreviewContent {
         truncated: bool,
     },
     Text {
-        lines: Vec<String>,
+        lines: Vec<SLine>,
         truncated: bool,
     },
     Image {
@@ -68,13 +70,20 @@ impl LoadPreviewHandler {
 
 impl EffectHandler<Effect, AppEvent> for LoadPreviewHandler {
     fn handle(&self, effect: &Effect, cancel: &CancelToken, tx: &Sender<AppEvent>) -> bool {
-        let Effect::LoadPreview { req, path, opts } = effect else {
+        let Effect::LoadPreview {
+            req,
+            path,
+            opts,
+            theme,
+        } = effect
+        else {
             return false;
         };
         if cancel.is_cancelled() {
             return true;
         }
-        let result = load_preview(&self.vfs, path, opts, cancel);
+        let result = load_preview(&self.vfs, path, opts, cancel)
+            .map(|content| highlight_text(content, &path.path, CodeStyle::named(theme)));
         if cancel.is_cancelled() {
             return true;
         }
@@ -84,6 +93,20 @@ impl EffectHandler<Effect, AppEvent> for LoadPreviewHandler {
             result,
         });
         true
+    }
+}
+
+#[must_use]
+pub fn highlight_text(content: PreviewContent, path: &std::path::Path, style: CodeStyle) -> PreviewContent {
+    match content {
+        PreviewContent::Text { lines, truncated } => {
+            let texts: Vec<String> = lines.iter().map(SLine::text).collect();
+            PreviewContent::Text {
+                lines: highlight_head(path, &texts, style),
+                truncated,
+            }
+        }
+        other => other,
     }
 }
 
@@ -198,7 +221,7 @@ pub fn load_preview_with_vfs(
                 truncated_lines = true;
                 break;
             }
-            lines.push(sanitize_text_line(line));
+            lines.push(SLine::plain(sanitize_text_line(line), lines.len()));
         }
         return Ok(PreviewContent::Text {
             lines,
@@ -412,7 +435,7 @@ mod tests {
             PreviewContent::Text { lines, truncated } => {
                 assert!(truncated);
                 assert!(!lines.is_empty());
-                assert_eq!(lines[0], "hello world line");
+                assert_eq!(lines[0].text(), "hello world line");
             }
             other => panic!("expected Text preview, got {other:?}"),
         }
@@ -525,6 +548,7 @@ mod tests {
             req,
             path: path.clone(),
             opts: ListOptions::default(),
+            theme: "terminal".to_owned(),
         });
 
         let ev = rx.recv_timeout(Duration::from_secs(1)).unwrap();
@@ -539,7 +563,7 @@ mod tests {
                 assert_eq!(
                     result.unwrap(),
                     PreviewContent::Text {
-                        lines: vec!["hi from worker".to_owned()],
+                        lines: vec![SLine::plain("hi from worker", 0)],
                         truncated: false,
                     }
                 );

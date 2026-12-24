@@ -1,0 +1,17 @@
+---
+source: crates/clifexp-render/tests/code_golden.rs
+expression: "golden(\"main.rs\", MAIN_RS)"
+---
+meta kind=Code width=40 source_lines=10 title=-
+   0 @0   |[dim] 1 [/][fg=5]use[/] std::env;
+   1 @1   |[dim] 2 [/]
+   2 @2   |[dim] 3 [/][i fg=8]/// Prints a greeting.[/]
+   3 @3   |[dim] 4 [/][fg=5]fn[/] [fg=4]main[/]() {
+   4 @4   |[dim] 5 [/]    [fg=5]let[/] name = env::args().[fg=4]nth[/]([fg=3]1[/]).[fg=4]unw[/]
+   5 @4   |[dim] ↪ [/][fg=4]rap_or_else[/](|| [fg=2]"world"[/].[fg=4]to_owned[/]());
+   6 @5   |[dim] 6 [/]    [fg=5]let[/] count: [fg=5]u32[/] = [fg=3]3[/];
+   7 @6   |[dim] 7 [/]    [fg=5]for[/] i in [fg=3]0[/]..count {
+   8 @7   |[dim] 8 [/]        println!([fg=2]"Hello, [/][fg=3]{name}[/][fg=2]! #[/][fg=3]{i}[/]
+   9 @7   |[dim] ↪ [/][fg=2]"[/]); [i fg=8]// say hi[/]
+  10 @8   |[dim] 9 [/]    }
+  11 @9   |[dim]10 [/]}

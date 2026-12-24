@@ -28,6 +28,7 @@ pub fn render_lines<'a>(lines: impl IntoIterator<Item = &'a str>, width: usize) 
             title: None,
             wrap_width: width,
             source_lines,
+            gutter: 0,
         },
         ..StyledDoc::default()
     }
@@ -36,20 +37,29 @@ pub fn render_lines<'a>(lines: impl IntoIterator<Item = &'a str>, width: usize) 
 fn expand(line: &str) -> String {
     let mut out = String::with_capacity(line.len());
     let mut column = 0;
-    for ch in line.chars() {
+    expand_into(line, &mut column, &mut out);
+    out
+}
+
+pub(crate) fn expand_into(piece: &str, column: &mut usize, out: &mut String) {
+    if piece.bytes().all(|byte| (0x20..0x7f).contains(&byte)) {
+        out.push_str(piece);
+        *column += piece.len();
+        return;
+    }
+    for ch in piece.chars() {
         if ch == '\t' {
-            let pad = TAB_WIDTH - column % TAB_WIDTH;
+            let pad = TAB_WIDTH - *column % TAB_WIDTH;
             out.extend(std::iter::repeat_n(' ', pad));
-            column += pad;
+            *column += pad;
         } else if ch.is_control() {
             out.push('\u{fffd}');
-            column += 1;
+            *column += 1;
         } else {
             out.push(ch);
-            column += ch.width().unwrap_or(0);
+            *column += ch.width().unwrap_or(0);
         }
     }
-    out
 }
 
 fn wrap_line(line: &str, width: usize, source: usize, out: &mut Vec<SLine>) {

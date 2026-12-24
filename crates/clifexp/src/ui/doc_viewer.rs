@@ -3,30 +3,50 @@ use clifexp_render::doc::{SColor, SLine, SStyle, StyledDoc};
 use egui::text::{LayoutJob, TextFormat};
 use egui::{Color32, FontId, Label, RichText, ScrollArea, Stroke, TextStyle, Ui, Visuals};
 
-const ANSI_BASE: [(u8, u8, u8); 16] = [
-    (0x00, 0x00, 0x00),
+const ANSI_LIGHT: [(u8, u8, u8); 16] = [
+    (0x24, 0x1f, 0x31),
     (0xc0, 0x1c, 0x28),
+    (0x1c, 0x7c, 0x46),
+    (0x9c, 0x5c, 0x00),
+    (0x1a, 0x5f, 0xb4),
+    (0x81, 0x3d, 0x9c),
+    (0x0f, 0x7c, 0x8a),
+    (0x5e, 0x5c, 0x64),
+    (0x77, 0x76, 0x7b),
+    (0xe0, 0x1b, 0x24),
     (0x26, 0xa2, 0x69),
-    (0xa2, 0x73, 0x4c),
-    (0x12, 0x48, 0x8b),
-    (0xa3, 0x47, 0xba),
-    (0x2a, 0xa1, 0xb3),
-    (0xd0, 0xcf, 0xcc),
+    (0xb5, 0x83, 0x00),
+    (0x35, 0x84, 0xe4),
+    (0x91, 0x41, 0xac),
+    (0x16, 0x93, 0xa5),
+    (0x3d, 0x38, 0x46),
+];
+
+const ANSI_DARK: [(u8, u8, u8); 16] = [
     (0x5e, 0x5c, 0x64),
     (0xf6, 0x61, 0x51),
-    (0x33, 0xd1, 0x7a),
-    (0xe9, 0xad, 0x0c),
-    (0x2a, 0x7b, 0xde),
-    (0xc0, 0x61, 0xcb),
-    (0x33, 0xc7, 0xde),
+    (0x57, 0xe3, 0x89),
+    (0xf8, 0xe4, 0x5c),
+    (0x62, 0xa0, 0xea),
+    (0xdc, 0x8a, 0xdd),
+    (0x5b, 0xc8, 0xaf),
+    (0xd0, 0xcf, 0xcc),
+    (0x9a, 0x99, 0x96),
+    (0xff, 0x7b, 0x63),
+    (0x8f, 0xf0, 0xa4),
+    (0xf9, 0xf0, 0x6b),
+    (0x99, 0xc1, 0xf1),
+    (0xf0, 0xaa, 0xf0),
+    (0x93, 0xdd, 0xc2),
     (0xff, 0xff, 0xff),
 ];
 
 #[must_use]
-pub fn ansi_color(index: u8) -> Color32 {
+pub fn ansi_color(index: u8, dark: bool) -> Color32 {
     match index {
         0..=15 => {
-            let (r, g, b) = ANSI_BASE[usize::from(index)];
+            let base = if dark { &ANSI_DARK } else { &ANSI_LIGHT };
+            let (r, g, b) = base[usize::from(index)];
             Color32::from_rgb(r, g, b)
         }
         16..=231 => {
@@ -39,9 +59,9 @@ pub fn ansi_color(index: u8) -> Color32 {
 }
 
 #[must_use]
-pub fn to_color32(color: SColor) -> Color32 {
+pub fn to_color32(color: SColor, dark: bool) -> Color32 {
     match color {
-        SColor::Ansi(index) => ansi_color(index),
+        SColor::Ansi(index) => ansi_color(index, dark),
         SColor::Rgb(r, g, b) => Color32::from_rgb(r, g, b),
     }
 }
@@ -49,7 +69,7 @@ pub fn to_color32(color: SColor) -> Color32 {
 #[must_use]
 pub fn text_format(style: SStyle, font: &FontId, visuals: &Visuals) -> TextFormat {
     let mut color = match style.fg {
-        Some(fg) => to_color32(fg),
+        Some(fg) => to_color32(fg, visuals.dark_mode),
         None if style.bold => visuals.strong_text_color(),
         None => visuals.text_color(),
     };
@@ -57,7 +77,7 @@ pub fn text_format(style: SStyle, font: &FontId, visuals: &Visuals) -> TextForma
         color = color.gamma_multiply(0.6);
     }
     let background = match style.bg {
-        Some(bg) => to_color32(bg),
+        Some(bg) => to_color32(bg, visuals.dark_mode),
         None if style.code => visuals.faint_bg_color,
         None => Color32::TRANSPARENT,
     };
@@ -125,13 +145,23 @@ mod tests {
 
     #[test]
     fn ansi_palette_covers_base_cube_and_grays() {
-        assert_eq!(ansi_color(0), Color32::BLACK);
-        assert_eq!(ansi_color(15), Color32::WHITE);
-        assert_eq!(ansi_color(16), Color32::from_rgb(0, 0, 0));
-        assert_eq!(ansi_color(196), Color32::from_rgb(255, 0, 0));
-        assert_eq!(ansi_color(231), Color32::from_rgb(255, 255, 255));
-        assert_eq!(ansi_color(232), Color32::from_gray(8));
-        assert_eq!(ansi_color(255), Color32::from_gray(238));
+        assert_eq!(ansi_color(15, true), Color32::WHITE);
+        assert_eq!(ansi_color(16, true), Color32::from_rgb(0, 0, 0));
+        assert_eq!(ansi_color(196, false), Color32::from_rgb(255, 0, 0));
+        assert_eq!(ansi_color(231, true), Color32::from_rgb(255, 255, 255));
+        assert_eq!(ansi_color(232, false), Color32::from_gray(8));
+        assert_eq!(ansi_color(255, true), Color32::from_gray(238));
+    }
+
+    #[test]
+    fn base_colors_stay_readable_on_their_theme_background() {
+        let luma = |color: Color32| {
+            0.2126 * f32::from(color.r()) + 0.7152 * f32::from(color.g()) + 0.0722 * f32::from(color.b())
+        };
+        for index in 1..=14 {
+            assert!(luma(ansi_color(index, false)) < 170.0, "light {index}");
+            assert!(luma(ansi_color(index, true)) > 90.0, "dark {index}");
+        }
     }
 
     #[test]

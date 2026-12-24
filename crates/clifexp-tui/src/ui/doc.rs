@@ -1,3 +1,5 @@
+use std::sync::OnceLock;
+
 use clifexp_core::state::DocView;
 use clifexp_render::doc::{SColor, SLine, SStyle, StyledDoc};
 use ratatui::Frame;
@@ -7,6 +9,8 @@ use ratatui::text::{Line, Span};
 use ratatui::widgets::Paragraph;
 
 use super::Theme;
+use crate::ascii::quantize;
+use crate::term_caps::ColorDepth;
 
 pub const LOADING_TEXT: &str = "Rendering…";
 
@@ -14,11 +18,11 @@ pub const LOADING_TEXT: &str = "Rendering…";
 pub fn style(s: SStyle, color: bool) -> Style {
     let mut style = Style::default();
     if color {
-        if let Some(fg) = s.fg {
-            style = style.fg(to_color(fg));
+        if let Some(fg) = s.fg.and_then(to_color) {
+            style = style.fg(fg);
         }
-        if let Some(bg) = s.bg {
-            style = style.bg(to_color(bg));
+        if let Some(bg) = s.bg.and_then(to_color) {
+            style = style.bg(bg);
         }
     }
     for (on, modifier) in [
@@ -34,10 +38,16 @@ pub fn style(s: SStyle, color: bool) -> Style {
     style
 }
 
-const fn to_color(color: SColor) -> Color {
+static COLOR_DEPTH: OnceLock<ColorDepth> = OnceLock::new();
+
+pub fn set_color_depth(depth: ColorDepth) {
+    let _ = COLOR_DEPTH.set(depth);
+}
+
+fn to_color(color: SColor) -> Option<Color> {
     match color {
-        SColor::Ansi(index) => Color::Indexed(index),
-        SColor::Rgb(r, g, b) => Color::Rgb(r, g, b),
+        SColor::Ansi(index) => Some(Color::Indexed(index)),
+        SColor::Rgb(r, g, b) => quantize([r, g, b], *COLOR_DEPTH.get().unwrap_or(&ColorDepth::TrueColor)),
     }
 }
 
@@ -66,6 +76,15 @@ pub fn render(frame: &mut Frame<'_>, area: Rect, doc: &StyledDoc, scroll: usize,
 }
 
 pub fn render_view(frame: &mut Frame<'_>, area: Rect, view: &DocView, theme: &Theme, color: bool) {
+    let mut area = area;
+    if let Some(banner) = &view.banner
+        && area.height > 1
+    {
+        let row = Rect { height: 1, ..area };
+        frame.render_widget(Paragraph::new(Line::styled(banner.as_str(), theme.msg_warn)), row);
+        area.y += 1;
+        area.height -= 1;
+    }
     match (&view.doc, &view.error) {
         (Some(doc), _) => render(frame, area, doc, view.scroll, color),
         (None, Some(error)) => {

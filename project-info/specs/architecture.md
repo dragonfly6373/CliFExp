@@ -91,6 +91,7 @@ pub enum AppEvent {
     CommandDone { req: ReqId, line: String, outcome: CommandOutcome },
     ConfirmRequest { req: ReqId, request: PromptRequest, reply: ReplyTx },   // T033 prompt round-trip
     DocRendered { host: DocHost, req: ReqId, result: Result<RenderedDoc, String> },   // T051, host since T074
+    DocHighlighted { host: DocHost, req: ReqId, patch: HighlightPatch },               // T053 streamed highlighting
     DocWindowFocused(DocWindowId), DocWindowClosed(DocWindowId),                       // T074 desktop window intents
     DocWindowKey { id, key }, DocWindowResized { id, cols, rows }, DocWindowScroll { id, lines },
     DocWindowFind { id, query }, DocWindowAction { id, action }, DocWindowReveal(DocWindowId),
@@ -104,7 +105,7 @@ pub enum Effect {
     RunCommand(CommandRequest),                // T033: { req, line, cwd, home, show_hidden, config }
     CancelCommands,
     RenderDoc { host: DocHost, req: ReqId, path: VPath, width: usize, mode: ViewMode,
-                snapshot: Option<Arc<[u8]>> },   // T051; DocHost::{Tab, Window} and snapshot since T074
+                snapshot: Option<Arc<[u8]>>, theme: String, hint: DocHint },   // T051; host, snapshot T074; theme, hint T053
     DecodeImage { req: ReqId, path: PathBuf, target: (u32, u32) },   // T046
     PrefetchImages { paths: Vec<PathBuf>, target: (u32, u32) },
     Quit,
@@ -239,8 +240,16 @@ Each host (TUI document tab, desktop preview pane, desktop document window) owns
 rendered `Arc<StyledDoc>`, `ViewMode` (`Formatted` default, `Source`), first visible display line, latest render width and request id,
 search, TOC visibility, loading and error, plus the source bytes of the last render (`source`). `RenderDoc` runs on a worker
 (`clifexp-core` `doc::RenderDocHandler`, one cancel token per `DocHost`). It reads the file (20 MB cap) unless the effect carries a
-`snapshot`, and returns `RenderedDoc { doc, source }`; `doc::render_bytes` is the format dispatch point for T053–T056. A re-render
-for a new width reuses the snapshot, so a document window shows the file as it was when opened until `r` (reload) drops it. A width change waits `DOC_RESIZE_DEBOUNCE` (100 ms, on the tick) and then re-renders; the result is applied only for the latest
+`snapshot`, and returns `RenderedDoc { doc, source, truncated }`; `doc::start_render` is the format dispatch point for T053–T056. A
+re-render for a new width reuses the snapshot, so a document window shows the file as it was when opened until `r` (reload) drops it.
+`truncated` (the file is over 20 MB) sets `DocView.banner`, which the hosts draw above the document (a TUI tab gives it one row).
+
+Code and text highlighting streams (T053, `clifexp_render::code::CodeRender`): the worker sends `DocRendered` with every line laid
+out (gutter, wrap) and the lines around the anchor already highlighted, then keeps the same job and sends `DocHighlighted` patches of
+500 source lines until the file is done or the job is cancelled. Each patch replaces the display lines of its source lines in place
+(`Arc::make_mut`), only while its `req` is current. `DocHint` is an `Arc<AtomicUsize>` shared by the `DocView` and its job: every
+scroll publishes the top source line, and when it is 500 or more lines past the highlighted part, the next patch is a 200-line window
+there, highlighted from a fresh parser state with 200 lines of lookback (approximate until the exact pass arrives). A width change waits `DOC_RESIZE_DEBOUNCE` (100 ms, on the tick) and then re-renders; the result is applied only for the latest
 request id, and the first visible line maps to its source line and back, so the anchor line stays on top. `AppState.windows_supported`
 (set by the desktop) turns document opens into a document window with the pane's view mode instead of a tab (T074).
 

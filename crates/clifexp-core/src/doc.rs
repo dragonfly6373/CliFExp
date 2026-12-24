@@ -4,19 +4,30 @@ use std::sync::Arc;
 
 use clifexp_platform::vfs::{VPath, VfsRegistry, VirtualFs};
 use clifexp_render::classify::{MAX_TEXT_BYTES, OpenTarget, classify_by_extension};
+use clifexp_render::code::{CodeRender, CodeStyle, HighlightPatch};
 use clifexp_render::doc::{DocKind, StyledDoc};
-use clifexp_render::text;
 use crossbeam_channel::Sender;
 
 use crate::event::{AppEvent, CancelToken, Effect, EffectHandler};
-use crate::state::ViewMode;
+use crate::state::{DocHint, ViewMode};
 
 pub const PDF_PENDING_MESSAGE: &str = "PDF documents are not rendered yet.";
+pub const FIRST_LINES: usize = 120;
+pub const CHUNK_LINES: usize = 500;
+pub const WINDOW_LINES: usize = 200;
+pub const WINDOW_LEAD: usize = 20;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RenderedDoc {
     pub doc: StyledDoc,
     pub source: Arc<[u8]>,
+    pub truncated: bool,
+}
+
+pub struct DocJob {
+    pub rendered: RenderedDoc,
+    pub code: Option<CodeRender>,
+    pub window: Option<usize>,
 }
 
 pub struct RenderDocHandler {
@@ -39,6 +50,8 @@ impl EffectHandler<Effect, AppEvent> for RenderDocHandler {
             width,
             mode,
             snapshot,
+            theme,
+            hint,
         } = effect
         else {
             return false;
@@ -46,29 +59,61 @@ impl EffectHandler<Effect, AppEvent> for RenderDocHandler {
         if cancel.is_cancelled() {
             return true;
         }
-        let result = render_doc(&self.vfs, path, *width, *mode, snapshot.as_ref(), cancel);
+        let request = RenderRequest {
+            width: *width,
+            mode: *mode,
+            snapshot: snapshot.as_ref(),
+            theme,
+            anchor: hint.get(),
+        };
+        let job = start_render(&self.vfs, path, &request, cancel);
         if cancel.is_cancelled() {
             return true;
         }
-        let _ = tx.send(AppEvent::DocRendered {
-            host: *host,
-            req: *req,
-            result,
-        });
+        let (result, code, window) = match job {
+            Ok(job) => (Ok(job.rendered), job.code, job.window),
+            Err(message) => (Err(message), None, None),
+        };
+        if tx
+            .send(AppEvent::DocRendered {
+                host: *host,
+                req: *req,
+                result,
+            })
+            .is_err()
+        {
+            return true;
+        }
+        if let Some(mut code) = code {
+            stream_highlights(&mut code, hint, window, cancel, |patch| {
+                tx.send(AppEvent::DocHighlighted {
+                    host: *host,
+                    req: *req,
+                    patch,
+                })
+                .is_ok()
+            });
+        }
         true
     }
 }
 
-pub fn render_doc(
+pub struct RenderRequest<'a> {
+    pub width: usize,
+    pub mode: ViewMode,
+    pub snapshot: Option<&'a Arc<[u8]>>,
+    pub theme: &'a str,
+    pub anchor: usize,
+}
+
+pub fn start_render(
     registry: &VfsRegistry,
     vpath: &VPath,
-    width: usize,
-    mode: ViewMode,
-    snapshot: Option<&Arc<[u8]>>,
+    request: &RenderRequest<'_>,
     cancel: &CancelToken,
-) -> Result<RenderedDoc, String> {
-    let source = match snapshot {
-        Some(bytes) => Arc::clone(bytes),
+) -> Result<DocJob, String> {
+    let (source, truncated) = match request.snapshot {
+        Some(bytes) => (Arc::clone(bytes), false),
         None => {
             let vfs = registry
                 .resolve(vpath)
@@ -79,37 +124,93 @@ pub fn render_doc(
     if cancel.is_cancelled() {
         return Err("cancelled".to_owned());
     }
-    let doc = render_bytes(&vpath.path, &source, width, mode);
-    Ok(RenderedDoc { doc, source })
+    let path = &vpath.path;
+    let title = path.file_name().map(|name| name.to_string_lossy().into_owned());
+    if matches!(classify_by_extension(path), Some(OpenTarget::Pdf)) {
+        let mut doc = StyledDoc::message(PDF_PENDING_MESSAGE);
+        doc.meta.kind = DocKind::Pdf;
+        doc.meta.wrap_width = request.width;
+        doc.meta.title = title;
+        return Ok(DocJob {
+            rendered: RenderedDoc {
+                doc,
+                source,
+                truncated,
+            },
+            code: None,
+            window: None,
+        });
+    }
+    let text = String::from_utf8_lossy(&source).into_owned();
+    let mut code = CodeRender::new(path, text, request.width, CodeStyle::named(request.theme));
+    let mut doc = code.plain_doc();
+    doc.meta.title = title;
+    let (first, window) = first_patch(&mut code, request.anchor);
+    if let Some(patch) = first {
+        let _ = patch.apply(&mut doc);
+    }
+    Ok(DocJob {
+        rendered: RenderedDoc {
+            doc,
+            source,
+            truncated,
+        },
+        code: (!code.is_done()).then_some(code),
+        window,
+    })
 }
 
-pub fn read_source(vfs: &dyn VirtualFs, path: &Path) -> Result<Arc<[u8]>, String> {
+fn first_patch(code: &mut CodeRender, anchor: usize) -> (Option<HighlightPatch>, Option<usize>) {
+    if anchor < FIRST_LINES {
+        (code.advance(FIRST_LINES), None)
+    } else {
+        (
+            code.window(anchor.saturating_sub(WINDOW_LEAD), WINDOW_LINES),
+            Some(anchor),
+        )
+    }
+}
+
+pub fn stream_highlights(
+    code: &mut CodeRender,
+    hint: &DocHint,
+    mut window: Option<usize>,
+    cancel: &CancelToken,
+    mut send: impl FnMut(HighlightPatch) -> bool,
+) {
+    while !code.is_done() && !cancel.is_cancelled() {
+        let wanted = hint.get();
+        let patch = if window != Some(wanted) && wanted >= code.frontier() + CHUNK_LINES {
+            window = Some(wanted);
+            code.window(wanted.saturating_sub(WINDOW_LEAD), WINDOW_LINES)
+        } else {
+            code.advance(CHUNK_LINES)
+        };
+        if let Some(patch) = patch
+            && !send(patch)
+        {
+            return;
+        }
+    }
+}
+
+pub fn read_source(vfs: &dyn VirtualFs, path: &Path) -> Result<(Arc<[u8]>, bool), String> {
     if matches!(classify_by_extension(path), Some(OpenTarget::Pdf)) {
-        return Ok(Arc::from(Vec::new()));
+        return Ok((Arc::from(Vec::new()), false));
     }
     let reader = vfs
         .open_read(path)
         .map_err(|err| format!("{}: {err}", path.display()))?;
     let mut buf = Vec::new();
     reader
-        .take(MAX_TEXT_BYTES)
+        .take(MAX_TEXT_BYTES + 1)
         .read_to_end(&mut buf)
         .map_err(|err| format!("{}: {err}", path.display()))?;
-    Ok(Arc::from(buf))
-}
-
-#[must_use]
-pub fn render_bytes(path: &Path, bytes: &[u8], width: usize, _mode: ViewMode) -> StyledDoc {
-    let mut doc = if matches!(classify_by_extension(path), Some(OpenTarget::Pdf)) {
-        let mut doc = StyledDoc::message(PDF_PENDING_MESSAGE);
-        doc.meta.kind = DocKind::Pdf;
-        doc.meta.wrap_width = width;
-        doc
-    } else {
-        text::render(&String::from_utf8_lossy(bytes), width)
-    };
-    doc.meta.title = path.file_name().map(|name| name.to_string_lossy().into_owned());
-    doc
+    let truncated = buf.len() as u64 > MAX_TEXT_BYTES;
+    if truncated {
+        buf.truncate(usize::try_from(MAX_TEXT_BYTES).unwrap_or(usize::MAX));
+    }
+    Ok((Arc::from(buf), truncated))
 }
 
 #[cfg(test)]
@@ -117,6 +218,7 @@ mod tests {
     use std::io::Write as _;
 
     use clifexp_platform::vfs::{LocalFs, MemFs, WriteOpts};
+    use clifexp_render::code::TERMINAL_THEME;
 
     use super::*;
 
@@ -130,25 +232,65 @@ mod tests {
         mem
     }
 
+    fn request(snapshot: Option<&Arc<[u8]>>, width: usize, anchor: usize) -> RenderRequest<'_> {
+        RenderRequest {
+            width,
+            mode: ViewMode::Formatted,
+            snapshot,
+            theme: TERMINAL_THEME,
+            anchor,
+        }
+    }
+
+    fn render_all(path: &str, bytes: &[u8], width: usize) -> StyledDoc {
+        let snapshot: Arc<[u8]> = Arc::from(bytes.to_vec());
+        let mut job = start_render(
+            &VfsRegistry::with_local(),
+            &VPath::local(path),
+            &request(Some(&snapshot), width, 0),
+            &CancelToken::new(),
+        )
+        .expect("render");
+        if let Some(mut code) = job.code.take() {
+            while let Some(patch) = code.advance(usize::MAX) {
+                assert!(patch.apply(&mut job.rendered.doc));
+            }
+        }
+        job.rendered.doc
+    }
+
     fn render(vfs: &dyn VirtualFs, path: &str, width: usize) -> Result<StyledDoc, String> {
-        let source = read_source(vfs, Path::new(path))?;
-        Ok(render_bytes(Path::new(path), &source, width, ViewMode::Formatted))
+        let (source, _) = read_source(vfs, Path::new(path))?;
+        Ok(render_all(path, &source, width))
+    }
+
+    fn rust_lines(count: usize) -> String {
+        (0..count).map(|n| format!("let v{n} = {n};\n")).collect()
+    }
+
+    fn colored(doc: &StyledDoc, source: usize) -> bool {
+        let line = &doc.lines[doc.display_line(source)];
+        line.spans.iter().any(|span| span.style.fg.is_some())
     }
 
     #[test]
-    fn text_files_render_wrapped_with_the_file_name_as_title() {
-        let mem = mem_with("/notes.md", b"# Title\n\n0123456789");
-        let doc = render(&mem, "/notes.md", 5).expect("render");
-        assert_eq!(doc.plain_text(), "# Tit\nle\n\n01234\n56789");
-        assert_eq!(doc.meta.title.as_deref(), Some("notes.md"));
+    fn text_files_render_with_line_numbers_wrapped_and_the_file_name_as_title() {
+        let mem = mem_with("/notes.txt", b"alpha\n\n0123456789");
+        let doc = render(&mem, "/notes.txt", 6).expect("render");
+        assert_eq!(
+            doc.plain_text(),
+            "1 alph\n\u{21aa} a\n2 \n3 0123\n\u{21aa} 4567\n\u{21aa} 89"
+        );
+        assert_eq!(doc.meta.title.as_deref(), Some("notes.txt"));
         assert_eq!(doc.meta.source_lines, 3);
+        assert_eq!(doc.meta.gutter, 2);
     }
 
     #[test]
     fn invalid_utf8_is_replaced_instead_of_failing() {
         let mem = mem_with("/data.txt", b"ok \xff end");
         let doc = render(&mem, "/data.txt", 0).expect("render");
-        assert_eq!(doc.plain_text(), "ok \u{fffd} end");
+        assert_eq!(doc.plain_text(), "1 ok \u{fffd} end");
     }
 
     #[test]
@@ -166,19 +308,17 @@ mod tests {
 
     #[test]
     fn a_snapshot_is_rendered_instead_of_reading_the_file_again() {
-        let registry = VfsRegistry::with_local();
         let snapshot: Arc<[u8]> = Arc::from(b"kept".to_vec());
-        let rendered = render_doc(
-            &registry,
+        let job = start_render(
+            &VfsRegistry::with_local(),
             &VPath::local("/nonexistent/a.txt"),
-            40,
-            ViewMode::Formatted,
-            Some(&snapshot),
+            &request(Some(&snapshot), 40, 0),
             &CancelToken::new(),
         )
         .expect("render");
-        assert_eq!(rendered.doc.plain_text(), "kept");
-        assert!(Arc::ptr_eq(&rendered.source, &snapshot));
+        assert_eq!(job.rendered.doc.plain_text(), "1 kept");
+        assert!(Arc::ptr_eq(&job.rendered.source, &snapshot));
+        assert!(!job.rendered.truncated);
     }
 
     #[test]
@@ -186,14 +326,113 @@ mod tests {
         let cancel = CancelToken::new();
         cancel.cancel();
         let snapshot: Arc<[u8]> = Arc::from(b"x".to_vec());
-        let result = render_doc(
+        let result = start_render(
             &VfsRegistry::with_local(),
             &VPath::local("/a.txt"),
-            40,
-            ViewMode::Formatted,
-            Some(&snapshot),
+            &request(Some(&snapshot), 40, 0),
             &cancel,
         );
-        assert_eq!(result, Err("cancelled".to_owned()));
+        assert_eq!(result.err(), Some("cancelled".to_owned()));
+    }
+
+    #[test]
+    fn files_over_twenty_megabytes_are_cut_and_flagged() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let big = dir.path().join("huge.log");
+        let exact = dir.path().join("exact.log");
+        std::fs::File::create(&big)
+            .and_then(|file| file.set_len(MAX_TEXT_BYTES + 10))
+            .expect("sparse file");
+        std::fs::File::create(&exact)
+            .and_then(|file| file.set_len(MAX_TEXT_BYTES))
+            .expect("sparse file");
+        let (bytes, truncated) = read_source(&LocalFs, &big).expect("read");
+        assert!(truncated);
+        assert_eq!(bytes.len() as u64, MAX_TEXT_BYTES);
+        let (_, truncated) = read_source(&LocalFs, &exact).expect("read");
+        assert!(!truncated);
+    }
+
+    #[test]
+    fn code_streams_patches_after_the_first_lines_and_ends_fully_highlighted() {
+        let text = rust_lines(2000);
+        let snapshot: Arc<[u8]> = Arc::from(text.clone().into_bytes());
+        let job = start_render(
+            &VfsRegistry::with_local(),
+            &VPath::local("/big.rs"),
+            &request(Some(&snapshot), 0, 0),
+            &CancelToken::new(),
+        )
+        .expect("render");
+        let mut doc = job.rendered.doc;
+        assert!(colored(&doc, 0));
+        assert!(colored(&doc, FIRST_LINES - 1));
+        assert!(!colored(&doc, FIRST_LINES));
+        assert_eq!(job.window, None);
+        let mut code = job.code.expect("more to highlight");
+        let mut patches = Vec::new();
+        stream_highlights(
+            &mut code,
+            &DocHint::default(),
+            None,
+            &CancelToken::new(),
+            |patch| {
+                patches.push((patch.start, patch.end));
+                patch.apply(&mut doc)
+            },
+        );
+        assert_eq!(patches.first(), Some(&(FIRST_LINES, FIRST_LINES + CHUNK_LINES)));
+        assert_eq!(patches.last().map(|range| range.1), Some(2000));
+        assert_eq!(doc, render_all("/big.rs", text.as_bytes(), 0));
+    }
+
+    #[test]
+    fn a_far_anchor_is_highlighted_first_and_a_jump_gets_a_window_before_the_pass_reaches_it() {
+        let snapshot: Arc<[u8]> = Arc::from(rust_lines(5000).into_bytes());
+        let job = start_render(
+            &VfsRegistry::with_local(),
+            &VPath::local("/big.rs"),
+            &request(Some(&snapshot), 0, 3000),
+            &CancelToken::new(),
+        )
+        .expect("render");
+        assert_eq!(job.window, Some(3000));
+        assert!(colored(&job.rendered.doc, 3000));
+        assert!(!colored(&job.rendered.doc, 0));
+        let hint = DocHint::default();
+        let mut code = job.code.expect("more to highlight");
+        let mut starts = Vec::new();
+        stream_highlights(&mut code, &hint, job.window, &CancelToken::new(), |patch| {
+            starts.push((patch.start, patch.exact));
+            if starts.len() == 1 {
+                hint.set(4500);
+            }
+            starts.len() < 3
+        });
+        assert_eq!(
+            starts,
+            [(0, true), (4500 - WINDOW_LEAD, false), (CHUNK_LINES, true)]
+        );
+    }
+
+    #[test]
+    fn cancelling_stops_the_stream() {
+        let snapshot: Arc<[u8]> = Arc::from(rust_lines(3000).into_bytes());
+        let cancel = CancelToken::new();
+        let job = start_render(
+            &VfsRegistry::with_local(),
+            &VPath::local("/big.rs"),
+            &request(Some(&snapshot), 0, 0),
+            &cancel,
+        )
+        .expect("render");
+        let mut code = job.code.expect("more to highlight");
+        let mut sent = 0;
+        stream_highlights(&mut code, &DocHint::default(), None, &cancel, |_| {
+            sent += 1;
+            cancel.cancel();
+            true
+        });
+        assert_eq!(sent, 1);
     }
 }

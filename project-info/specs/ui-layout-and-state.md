@@ -158,7 +158,7 @@ drop columns in this order: perms, mtime, size.
   - Header: icon, name, type and size (SI). `Alt+Return` / Properties pins the current folder here until the selection changes.
     For a document (not pinned) an **Open in new window** button at the right opens its document window (T074).
   - Directory: item count and child list.
-  - Text: the first lines in monospace with line numbers (no syntax highlighting yet), or `Empty file`.
+  - Text: the first lines in monospace with line numbers, highlighted like the code renderer (T053, `ui.theme`), or `Empty file`.
   - Image and other files: a large type icon and a metadata grid (format, dimensions, size, modified, permissions, link target).
   - Error: the message in red.
   - Until the preview for the selected entry arrives, a spinner is shown.

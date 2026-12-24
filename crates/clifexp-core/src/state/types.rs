@@ -290,8 +290,6 @@ pub struct DocTabState {
     pub source: Option<VPath>,
     /// Viewer state: rendered document, view mode, scroll, search and TOC.
     pub view: DocView,
-    /// Optional truncation notice when a text document exceeds the 20 MB guard.
-    pub truncated_banner: Option<String>,
 }
 
 /// State for the reusable command Output tab.
@@ -479,7 +477,6 @@ impl TabSet {
                     loading: true,
                     ..DocView::default()
                 },
-                truncated_banner: None,
             }),
         });
         self.active = self.tabs.len() - 1;
@@ -515,15 +512,6 @@ impl TabSet {
         });
         self.active = self.tabs.len() - 1;
         id
-    }
-
-    /// Sets the optional truncation banner on a document tab.
-    pub fn set_doc_truncated_banner(&mut self, id: TabId, banner: Option<String>) {
-        if let Some(tab) = self.get_mut(id)
-            && let TabKind::Document(doc) = &mut tab.kind
-        {
-            doc.truncated_banner = banner;
-        }
     }
 
     /// Updates the loading flag for the tab with `id`, returning `true` if changed.
@@ -657,7 +645,6 @@ impl TabSet {
                 canonical_path: PathBuf::from("Help"),
                 source: None,
                 view: DocView::with_doc(StyledDoc::message(HELP_PLACEHOLDER)),
-                truncated_banner: None,
             }),
         });
         self.active = self.tabs.len() - 1;
@@ -1382,6 +1369,13 @@ impl AppState {
         for warning in outcome.warnings {
             self.messages.push((MessageLevel::Warn, warning));
         }
+        let theme = &self.config.file.ui.theme;
+        if !clifexp_render::code::is_known_theme(theme) {
+            self.messages.push((
+                MessageLevel::Warn,
+                format!("unknown ui.theme \"{theme}\"; using terminal colors"),
+            ));
+        }
         if let Some(error) = outcome.error {
             self.messages.push((MessageLevel::Error, error.clone()));
             self.status.set_error(error);
@@ -1483,5 +1477,25 @@ mod tests {
             app.messages,
             vec![(MessageLevel::Warn, "unknown config key: foo".to_owned())]
         );
+    }
+
+    #[test]
+    fn an_unknown_code_theme_is_reported_and_known_ones_are_not() {
+        for (name, warned) in [("terminal", false), ("base16-ocean.dark", false), ("neon", true)] {
+            let mut app = AppState::new(PathBuf::from("/tmp"));
+            let mut config = FileConfig::default();
+            config.ui.theme = name.to_owned();
+            app.apply_loaded_config(LoadOutcome {
+                config,
+                ..LoadOutcome::default()
+            });
+            assert_eq!(
+                app.messages
+                    .iter()
+                    .any(|(level, text)| *level == MessageLevel::Warn && text.contains(name)),
+                warned,
+                "{name}"
+            );
+        }
     }
 }

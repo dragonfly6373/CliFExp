@@ -755,7 +755,7 @@ fn preview_pane_hidden_at_99_columns_and_when_disabled() {
     let mut state = base_state();
     state.explorer.preview.path = Some(VPath::local("/home/user/projects/clifexp/Cargo.toml"));
     state.explorer.preview.content = Some(PreviewContent::Text {
-        lines: vec!["PREVIEW_MARKER_LINE".to_owned()],
+        lines: vec![clifexp_render::doc::SLine::plain("PREVIEW_MARKER_LINE", 0)],
         truncated: false,
     });
 
@@ -828,12 +828,16 @@ fn preview_text_160x40() {
     state.explorer.cursor = 1;
     state.explorer.preview.path = Some(VPath::local("/home/user/projects/clifexp/Cargo.toml"));
     state.explorer.preview.content = Some(PreviewContent::Text {
-        lines: vec![
-            "[package]".to_owned(),
-            "name = \"clifexp\"".to_owned(),
-            "version = \"0.1.0\"".to_owned(),
-            "edition = \"2024\"".to_owned(),
-        ],
+        lines: [
+            "[package]",
+            "name = \"clifexp\"",
+            "version = \"0.1.0\"",
+            "edition = \"2024\"",
+        ]
+        .iter()
+        .enumerate()
+        .map(|(index, text)| clifexp_render::doc::SLine::plain(*text, index))
+        .collect(),
         truncated: false,
     });
     insta::assert_snapshot!(render_snapshot(&state, 160, 40));
@@ -1278,6 +1282,7 @@ fn synthetic_doc() -> clifexp_render::doc::StyledDoc {
             title: Some("guide.md".to_owned()),
             wrap_width: 100,
             source_lines: lines.len(),
+            gutter: 0,
         },
         lines,
         ..StyledDoc::default()
@@ -1306,6 +1311,7 @@ fn doc_tab_state() -> AppState {
             result: Ok(clifexp_core::doc::RenderedDoc {
                 doc: synthetic_doc(),
                 source: Arc::from(Vec::new()),
+                truncated: false,
             }),
         },
     );

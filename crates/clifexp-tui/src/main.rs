@@ -71,6 +71,7 @@ fn run_ui(
     let term_env = term_caps::TermEnv::from_env(app.config.no_color);
     app.config.ascii = term_env.ascii_rule();
     let color = term_env.color_depth();
+    ui::doc::set_color_depth(color);
     let (overrides, env_warning) =
         image::Overrides::from_env(app.config.file.image.protocol, app.config.ascii);
 

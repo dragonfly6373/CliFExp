@@ -6,9 +6,7 @@ use clifexp_platform::listing::is_dir_like;
 use clifexp_platform::meta::{Entry, EntryKind, format_size};
 use clifexp_platform::path::normalize_user_path;
 use clifexp_platform::vfs::VPath;
-use clifexp_render::classify::{
-    OpenTarget, check_image_size_guard, classify_by_extension, is_text_truncated,
-};
+use clifexp_render::classify::{OpenTarget, check_image_size_guard, classify_by_extension};
 
 use crate::event::{AppEvent, Effect};
 use crate::image::{THUMBNAIL_SIZE, zoom_in_step, zoom_out_step};
@@ -254,6 +252,7 @@ fn update_event(state: &mut AppState, event: AppEvent) -> Vec<Effect> {
             doc_hosts::open_doc_tab(state, VPath::local(path), &canonical_path).1
         }
         AppEvent::DocRendered { host, req, result } => doc_hosts::doc_rendered(state, host, req, result),
+        AppEvent::DocHighlighted { host, req, patch } => doc_hosts::doc_highlighted(state, host, req, &patch),
         AppEvent::DocWindowFocused(id) => {
             doc_hosts::window_focused(state, id);
             Vec::new()
@@ -391,6 +390,7 @@ fn handle_tick(state: &mut AppState) -> Vec<Effect> {
                 req,
                 path,
                 opts: state.explorer.list_options(),
+                theme: state.config.file.ui.theme.clone(),
             });
         }
     }
@@ -1061,7 +1061,6 @@ pub(super) fn dispatch_action(state: &mut AppState, action: Action) -> Vec<Effec
 }
 
 const ARCHIVE_V1_MESSAGE: &str = "archive peek available in v1.5; use `unzip -l` / `tar -tf`";
-const TEXT_TRUNCATED_BANNER: &str = "file exceeds 20 MB; showing first 20 MB";
 const BINARY_TAB_ERROR: &str = "cannot open binary in a tab";
 
 fn open_entry(state: &mut AppState, entry: &Entry, tab_only: bool) -> Vec<Effect> {
@@ -1176,20 +1175,10 @@ pub(super) fn dispatch_open_target(
             let home = state.config.home_dir.as_deref().unwrap_or_else(|| Path::new(""));
             let canonical_path =
                 normalize_user_path(&vpath.path.to_string_lossy(), &state.explorer.cwd.path, home);
-            let truncated = target.is_text_like() && size.is_some_and(is_text_truncated);
-            if truncated {
-                state.set_warn(TEXT_TRUNCATED_BANNER);
-            }
             if state.windows_supported {
                 return doc_hosts::open_doc_window(state, vpath.clone(), canonical_path);
             }
-            let (tab_id, effects) = doc_hosts::open_doc_tab(state, vpath.clone(), &canonical_path);
-            if truncated {
-                state
-                    .tabs
-                    .set_doc_truncated_banner(tab_id, Some(TEXT_TRUNCATED_BANNER.to_owned()));
-            }
-            effects
+            doc_hosts::open_doc_tab(state, vpath.clone(), &canonical_path).1
         }
         OpenTarget::Archive(_) => {
             state.set_info(ARCHIVE_V1_MESSAGE);
@@ -2966,6 +2955,8 @@ mod tests {
                 width: state.doc_width(),
                 mode: ViewMode::Formatted,
                 snapshot: None,
+                theme: "terminal".to_owned(),
+                hint: crate::state::DocHint::default(),
             }]
         );
         assert!(matches!(
@@ -3738,7 +3729,11 @@ mod tests {
 
     fn rendered(doc: clifexp_render::doc::StyledDoc) -> RenderedDoc {
         let source: Arc<[u8]> = Arc::from(doc.plain_text().into_bytes());
-        RenderedDoc { doc, source }
+        RenderedDoc {
+            doc,
+            source,
+            truncated: false,
+        }
     }
 
     fn error_text(state: &AppState) -> Option<&str> {
@@ -4140,6 +4135,103 @@ mod tests {
     }
 
     #[test]
+    fn highlight_patches_apply_to_the_current_render_and_scrolling_publishes_the_hint() {
+        use clifexp_render::code::{CodeRender, CodeStyle};
+
+        let mut state = new_state();
+        state.viewport_size = (100, 33);
+        let effects = update(
+            &mut state,
+            AppEvent::OpenTab {
+                path: PathBuf::from("/tmp/x.rs"),
+                canonical: None,
+            },
+        );
+        let [Effect::RenderDoc { hint, .. }] = effects.as_slice() else {
+            panic!("expected one RenderDoc: {effects:?}");
+        };
+        let hint = hint.clone();
+        let (tab_id, req, _) = render_effect(&effects);
+        let text: String = (0..300).map(|n| format!("let v{n} = {n};\n")).collect();
+        let mut code = CodeRender::new(Path::new("x.rs"), text, 0, CodeStyle::terminal());
+        let _ = update(
+            &mut state,
+            AppEvent::DocRendered {
+                host: DocHost::Tab(tab_id),
+                req,
+                result: Ok(rendered(code.plain_doc())),
+            },
+        );
+        let colored = |state: &AppState| match &state.tabs.active_tab().kind {
+            TabKind::Document(doc) => doc
+                .view
+                .doc
+                .as_ref()
+                .is_some_and(|doc| doc.lines[0].spans.iter().any(|span| span.style.fg.is_some())),
+            _ => false,
+        };
+        let patch = code.advance(10).expect("patch");
+        let mut other = ReqSlot::new();
+        let stale = [other.next(), other.next()]
+            .into_iter()
+            .find(|id| *id != req)
+            .expect("a stale id");
+        let _ = update(
+            &mut state,
+            AppEvent::DocHighlighted {
+                host: DocHost::Tab(tab_id),
+                req: stale,
+                patch: patch.clone(),
+            },
+        );
+        assert!(!colored(&state));
+        state.dirty = false;
+        let _ = update(
+            &mut state,
+            AppEvent::DocHighlighted {
+                host: DocHost::Tab(tab_id),
+                req,
+                patch,
+            },
+        );
+        assert!(colored(&state));
+        assert!(state.dirty);
+        assert_eq!(hint.get(), 0);
+        let _ = update(&mut state, key(KeyCode::Char('G')));
+        assert_eq!(hint.get(), 300 - state.doc_rows());
+    }
+
+    #[test]
+    fn a_size_banner_takes_one_row_from_document_tabs() {
+        let mut state = new_state();
+        state.viewport_size = (100, 33);
+        let effects = update(
+            &mut state,
+            AppEvent::OpenTab {
+                path: PathBuf::from("/tmp/a.log"),
+                canonical: None,
+            },
+        );
+        let (tab_id, req, _) = render_effect(&effects);
+        let mut huge = rendered(numbered_doc(100, 100));
+        huge.truncated = true;
+        let _ = update(
+            &mut state,
+            AppEvent::DocRendered {
+                host: DocHost::Tab(tab_id),
+                req,
+                result: Ok(huge),
+            },
+        );
+        let _ = update(&mut state, key(KeyCode::Char('G')));
+        let TabKind::Document(doc) = &state.tabs.active_tab().kind else {
+            panic!("expected a document tab");
+        };
+        assert_eq!(doc.view.scroll, 100 - (state.doc_rows() - 1));
+        assert!(doc.view.banner.is_some());
+    }
+
+    #[test]
     fn document_scroll_keys_clamp_to_the_last_full_page() {
         let mut state = new_state();
         state.viewport_size = (100, 33);
@@ -4315,20 +4407,33 @@ mod tests {
 
         state.explorer.cursor = 5;
         let effects = update(&mut state, key(KeyCode::Enter));
-        assert!(matches!(
-            effects.as_slice(),
-            [Effect::RenderDoc { path, .. }] if path.path == Path::new("/tmp/huge.txt")
-        ));
+        let [Effect::RenderDoc { host, req, path, .. }] = effects.as_slice() else {
+            panic!("expected one RenderDoc: {effects:?}");
+        };
+        assert_eq!(path.path, Path::new("/tmp/huge.txt"));
+        let mut huge = rendered(text::render("head", 80));
+        huge.truncated = true;
+        let _ = update(
+            &mut state,
+            AppEvent::DocRendered {
+                host: *host,
+                req: *req,
+                result: Ok(huge),
+            },
+        );
         match &state.tabs.active_tab().kind {
             TabKind::Document(doc) => {
-                assert!(
-                    doc.truncated_banner
-                        .as_deref()
-                        .is_some_and(|b| b.contains("20 MB"))
-                );
+                assert!(doc.view.banner.as_deref().is_some_and(|b| b.contains("20 MB")));
             }
             other => panic!("expected Document tab, got {other:?}"),
         }
+        assert!(
+            state
+                .status
+                .message
+                .as_ref()
+                .is_some_and(|m| m.text.contains("20 MB"))
+        );
 
         let _ = (DataKind::Csv, ArchiveKind::Zip);
     }
@@ -4802,7 +4907,7 @@ mod tests {
                 req: req1,
                 path: VPath::local("/tmp/b.txt"),
                 result: Ok(PreviewContent::Text {
-                    lines: vec!["stale".to_owned()],
+                    lines: vec![clifexp_render::doc::SLine::plain("stale", 0)],
                     truncated: false,
                 }),
             },
@@ -4815,7 +4920,7 @@ mod tests {
                 req: req2,
                 path: VPath::local("/tmp/a.txt"),
                 result: Ok(PreviewContent::Text {
-                    lines: vec!["fresh".to_owned()],
+                    lines: vec![clifexp_render::doc::SLine::plain("fresh", 0)],
                     truncated: false,
                 }),
             },
@@ -4823,7 +4928,7 @@ mod tests {
         assert_eq!(
             state.explorer.preview.content,
             Some(PreviewContent::Text {
-                lines: vec!["fresh".to_owned()],
+                lines: vec![clifexp_render::doc::SLine::plain("fresh", 0)],
                 truncated: false,
             })
         );

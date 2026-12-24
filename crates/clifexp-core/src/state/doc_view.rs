@@ -1,4 +1,5 @@
 use std::sync::Arc;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::{Duration, Instant};
 
 use clifexp_render::doc::StyledDoc;
@@ -27,6 +28,31 @@ pub struct PendingResize {
     pub deadline: Instant,
 }
 
+/// Source line a host shows on top, shared with its render worker so highlighting starts there.
+#[derive(Debug, Clone, Default)]
+pub struct DocHint(Arc<AtomicUsize>);
+
+impl DocHint {
+    /// Returns the source line last published by the host.
+    #[must_use]
+    pub fn get(&self) -> usize {
+        self.0.load(Ordering::Relaxed)
+    }
+
+    /// Publishes the source line now shown on top.
+    pub fn set(&self, line: usize) {
+        self.0.store(line, Ordering::Relaxed);
+    }
+}
+
+impl PartialEq for DocHint {
+    fn eq(&self, other: &Self) -> bool {
+        self.get() == other.get()
+    }
+}
+
+impl Eq for DocHint {}
+
 /// Viewer state of one document host: the preview pane, a document window or a TUI document tab.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct DocView {
@@ -52,6 +78,10 @@ pub struct DocView {
     pub req: ReqSlot,
     /// File bytes of the first render; later renders reuse them until a reload.
     pub source: Option<Arc<[u8]>>,
+    /// Warning shown above the document, such as the 20 MB size guard.
+    pub banner: Option<String>,
+    /// Top source line shared with the render worker; created by the first render.
+    pub hint: Option<DocHint>,
 }
 
 impl DocView {
@@ -70,6 +100,8 @@ impl DocView {
             error: None,
             req: ReqSlot::new(),
             source: None,
+            banner: None,
+            hint: None,
         }
     }
 
@@ -97,6 +129,8 @@ impl DocView {
 
     /// Starts a render at `width` and returns its request id.
     pub fn begin_render(&mut self, width: usize) -> ReqId {
+        let anchor = self.anchor();
+        self.hint.get_or_insert_with(DocHint::default).set(anchor);
         self.width = width;
         self.resize = None;
         self.loading = self.doc.is_none();
@@ -115,6 +149,7 @@ impl DocView {
                 let doc = Arc::new(doc);
                 self.scroll = if had_doc { doc.display_line(anchor) } else { 0 };
                 self.doc = Some(doc);
+                self.publish_hint();
                 self.error = None;
             }
             Err(message) => self.error = Some(message),
@@ -157,7 +192,19 @@ impl DocView {
             return false;
         }
         self.scroll = target;
+        self.publish_hint();
         true
+    }
+
+    /// Returns the hint shared with render workers, creating it on first use.
+    pub fn render_hint(&mut self) -> DocHint {
+        self.hint.get_or_insert_with(DocHint::default).clone()
+    }
+
+    fn publish_hint(&self) {
+        if let Some(hint) = &self.hint {
+            hint.set(self.anchor());
+        }
     }
 
     /// Scrolls by `delta` lines, clamped; returns `true` when the offset changed.

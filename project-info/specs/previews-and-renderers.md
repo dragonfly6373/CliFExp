@@ -142,13 +142,25 @@ All renderers run on a worker, take `(bytes, width)` and produce a `StyledDoc` (
 | Markdown | `pulldown-cmark` (tables, strikethrough, tasklists, footnotes enabled) | H1 bold+underline+accent, H2 bold+accent, H3+ bold. Emphasis → italic, strong → bold, inline code → reverse/dim bg. Lists with `•`/numbers and nested indent of 2. Tasklist items `☐`/`☑`. Block quotes with `│ ` gutter. Code fences highlighted by `syntect` using the fence language. Tables drawn with box characters, columns shrunk proportionally, cells wrapped. Links shown as `text` underlined and collected in `links` (`:links` lists them in v1.5). Images → `[image: alt]`. Headings → `outline`. |
 | HTML | `html2text` (rich mode → tagged spans) | Map the tags to the same styles as Markdown. Strip `<script>`/`<style>`. Headings → `outline`. Links collected. Never fetch remote resources. |
 | PDF | `pdf-extract` (see adr/0010) | Text per page. A form-feed or page boundary becomes `pages[]` start lines with a dim `── page n ──` separator. `:page n` jumps there. `:export txt [path]` writes the plain text (default `<name>.txt` next to the source; confirm on overwrite). Encrypted or failed PDFs → an error tab body with the reason. |
-| Code/Text | `syntect` (`default-fancy`, bundled syntaxes + themes, `two-face` for extra syntaxes optional) | Gutter of line numbers (width = digits of max + 1, dim). Highlighting is incremental per visible window plus a cache for large files: highlighting state is checkpointed every 1,000 lines. Lines longer than the width are soft-wrapped with a `↪` gutter. Tabs expand to 4. |
+| Code/Text | `syntect` (`default-fancy`, bundled syntaxes + themes, `two-face` for extra syntaxes optional) | Gutter of line numbers (width = digits of max + 1, dim). Highlighting streams from the worker (T053, architecture.md §7): the lines around the anchor first, then 500-line patches; a jump past the highlighted part gets a 200-line window with 200 lines of lookback. Lines longer than the width are soft-wrapped with a `↪` gutter. Tabs expand to 4 after highlighting (Makefile recipes keep their tab). |
+
+Code renderer as built (T053, `clifexp_render::code`): the syntax comes from the file name (`Makefile`), then the extension (any
+case), then the first line (shebangs), else Plain Text, which is laid out without highlighting. `ui.theme = "terminal"` (the default)
+maps scopes to the 16 ANSI colors: comments 8 italic, strings 2, escapes 6, numbers and constants 3, keywords and storage 5,
+functions 4, types 6, tags 4, attributes 3, keys 4, headings 4 bold, inserted/deleted/changed 2/1/3. Any other value names a bundled
+truecolor theme (`base16-ocean.dark`, `base16-eighties.dark`, `base16-mocha.dark`, `base16-ocean.light`, `InspiredGitHub`,
+`Solarized (dark)`, `Solarized (light)`); its default foreground maps to the host's text color, and an unknown name falls back to
+`terminal` with a `:messages` warning. Lines over 16 KB are shown plain. The desktop maps the ANSI colors to a light or dark palette
+that follows the window theme. Until T054/T055 Markdown and HTML documents render through this renderer as highlighted source.
+The preview pane highlights its first lines the same way (no gutter). CSV and TSV have no bundled syntax and show as numbered text.
+Measured (`cargo bench -p clifexp-render --bench code_render`, 200k-line Rust file, release): first screen 78 ms, a window at the
+end 30 ms, about 12k lines/s for the exact pass.
 
 Plain text (T051, `clifexp_render::text`): `render(text, width)` / `render_lines(lines, width)` expand tabs to stops of 4, replace
 other control characters with `U+FFFD`, and hard-wrap at `width` terminal cells (wide characters never split; 0 = no wrap). Every display
-line keeps its `source_line`. The Output tab renders its lines with width 0. Until the format renderers land (T053–T056) the document
-worker renders Markdown, HTML, code, text and data files with it: it reads at most 20 MB, replaces invalid UTF-8, sets the file name as
-`meta.title`, and gives PDF a one-line `PDF documents are not rendered yet.` body.
+line keeps its `source_line`. The Output tab renders its lines with width 0. The document worker reads at most 20 MB (flagging larger
+files for the size banner), replaces invalid UTF-8, sets the file name as `meta.title`, renders every non-PDF file with the code
+renderer (T053), and gives PDF a one-line `PDF documents are not rendered yet.` body until T056.
 
 Search (`/query` in a doc tab): smart-case literal search over the line texts. Matches are highlighted (reverse) and the current match uses the accent style. Status shows `match i/n`.
 

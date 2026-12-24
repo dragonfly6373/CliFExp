@@ -1,0 +1,20 @@
+---
+source: crates/clifexp-render/tests/code_golden.rs
+expression: "golden(\"script.py\", SCRIPT_PY)"
+---
+meta kind=Code width=40 source_lines=12 title=-
+   0 @0   |[dim] 1 [/][i fg=8]#!/usr/bin/env python3[/]
+   1 @1   |[dim] 2 [/][i fg=8]"""Count words in a file."""[/]
+   2 @2   |[dim] 3 [/][fg=5]import[/] sys
+   3 @3   |[dim] 4 [/]
+   4 @4   |[dim] 5 [/]
+   5 @5   |[dim] 6 [/][fg=5]def[/] [fg=4]count[/](path: [fg=6]str[/]) -> [fg=6]int[/]:
+   6 @6   |[dim] 7 [/]    [fg=5]with[/] [fg=4]open[/](path, encoding=[fg=2]"utf-8"[/])
+   7 @6   |[dim] ↪ [/] [fg=5]as[/] handle:
+   8 @7   |[dim] 8 [/]        [fg=5]return[/] [fg=4]sum[/]([fg=4]len[/](line.[fg=4]split[/]()) 
+   9 @7   |[dim] ↪ [/][fg=5]for[/] line [fg=5]in[/] handle)
+  10 @8   |[dim] 9 [/]
+  11 @9   |[dim]10 [/]
+  12 @10  |[dim]11 [/][fg=5]if[/] __name__ == [fg=2]"__main__"[/]:
+  13 @11  |[dim]12 [/]    [fg=4]print[/]([fg=4]count[/](sys.argv[[fg=3]1[/]]))  [i fg=8]# tota[/]
+  14 @11  |[dim] ↪ [/][i fg=8]l[/]

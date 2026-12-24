@@ -30,7 +30,8 @@ modal_percent = 80
 
 [ui]
 icons = false                 # nerd-font icons (off by default)
-theme = "terminal"            # terminal (16-color) | truecolor theme name for syntect
+theme = "terminal"            # code colors: terminal (16-color) | a bundled syntect theme: base16-ocean.dark, base16-eighties.dark,
+                              # base16-mocha.dark, base16-ocean.light, InspiredGitHub, Solarized (dark), Solarized (light) (T053; unknown → warning, terminal)
 date_format = "%Y-%m-%d %H:%M"
 # Desktop only (adr/0022):
 tab_bar = "auto"              # auto (hidden while only the Explorer tab is open) | always

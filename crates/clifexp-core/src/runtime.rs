@@ -62,6 +62,9 @@ impl EffectRuntime {
         registry.register(RunCommandHandler::new(Arc::clone(vfs)));
         registry.register(RenderDocHandler::new(Arc::clone(vfs)));
         registry.register(images);
+        let _ = std::thread::Builder::new()
+            .name("syntax-warmup".to_owned())
+            .spawn(clifexp_render::code::warm_up);
         let pool = WorkerPool::new(event::default_worker_count(), registry, event_tx, |message| {
             AppEvent::WorkerError { message }
         })?;
@@ -267,6 +270,8 @@ mod tests {
             width: 4,
             mode: crate::state::ViewMode::Formatted,
             snapshot: None,
+            theme: "terminal".to_owned(),
+            hint: crate::state::DocHint::default(),
         });
         let event = rx.recv_timeout(Duration::from_secs(5)).expect("render event");
         let AppEvent::DocRendered {
@@ -279,7 +284,10 @@ mod tests {
         };
         assert_eq!((h, r), (host, req));
         let rendered = result.expect("rendered");
-        assert_eq!(rendered.doc.plain_text(), "# Ti\ntle\nbody");
+        assert_eq!(
+            rendered.doc.plain_text(),
+            "1 # \n\u{21aa} Ti\n\u{21aa} tl\n\u{21aa} e\n2 bo\n\u{21aa} dy"
+        );
         assert_eq!(&*rendered.source, b"# Title\nbody");
         runtime.shutdown();
     }

@@ -17,6 +17,7 @@ use clifexp_platform::listing::{self, ListOptions};
 use clifexp_platform::meta::{Entry, EntryKind};
 use clifexp_platform::vfs::{VPath, VfsCaps, VfsRegistry};
 use clifexp_render::classify::{self, OpenTarget};
+use clifexp_render::code::HighlightPatch;
 use crossbeam_channel::{Receiver, RecvTimeoutError, Sender};
 
 use clifexp_engine::exec::{CommandOutcome, PromptRequest};
@@ -26,7 +27,7 @@ use crate::doc::RenderedDoc;
 use crate::image::DecodedImage;
 use crate::input::KeyInput;
 use crate::preview::PreviewContent;
-use crate::state::{Action, DocHost, DocWindowId, ReqId, TabId, ViewMode};
+use crate::state::{Action, DocHint, DocHost, DocWindowId, ReqId, TabId, ViewMode};
 
 pub const TICK_INTERVAL: Duration = Duration::from_millis(250);
 pub const SHORT_TICK_INTERVAL: Duration = Duration::from_millis(20);
@@ -131,6 +132,11 @@ pub enum AppEvent {
         host: DocHost,
         req: ReqId,
         result: Result<RenderedDoc, String>,
+    },
+    DocHighlighted {
+        host: DocHost,
+        req: ReqId,
+        patch: HighlightPatch,
     },
     DocWindowFocused(DocWindowId),
     DocWindowClosed(DocWindowId),
@@ -239,6 +245,7 @@ pub enum Effect {
         req: ReqId,
         path: VPath,
         opts: ListOptions,
+        theme: String,
     },
     ClassifyOpen {
         req: ReqId,
@@ -282,6 +289,8 @@ pub enum Effect {
         width: usize,
         mode: ViewMode,
         snapshot: Option<Arc<[u8]>>,
+        theme: String,
+        hint: DocHint,
     },
     RunCommand(CommandRequest),
     CancelCommands,

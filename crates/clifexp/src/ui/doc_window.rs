@@ -1,7 +1,7 @@
 use std::collections::HashMap;
 
 use clifexp_core::event::AppEvent;
-use clifexp_core::state::{Action, AppState, DocWindow, DocWindowId};
+use clifexp_core::state::{Action, AppState, DocWindow, DocWindowId, MessageLevel};
 use clifexp_render::doc::StyledDoc;
 use egui::{
     Align, Button, CentralPanel, Color32, Context, CornerRadius, Frame, Key, Label, Layout, Margin, Panel,
@@ -126,6 +126,21 @@ fn window_contents(ui: &mut Ui, window: &DocWindow, window_ui: &mut WindowUi, in
             .show(ui, |ui| find_bar(ui, window, window_ui, intents));
     }
     window_ui.find_was_open = window.find_open;
+    if let Some(banner) = &window.view.banner {
+        let _ = Panel::top(("doc-window-banner", id.raw()))
+            .frame(
+                Frame::new()
+                    .fill(palette.header)
+                    .inner_margin(Margin::symmetric(16, 6)),
+            )
+            .show(ui, |ui| {
+                let _ = ui.label(
+                    RichText::new(banner)
+                        .color(theme::message_color(MessageLevel::Warn))
+                        .small(),
+                );
+            });
+    }
     let _ = Panel::bottom(("doc-window-footer", id.raw()))
         .frame(
             Frame::new()

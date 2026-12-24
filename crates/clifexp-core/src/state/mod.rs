@@ -23,7 +23,7 @@ pub use crate::event::{AppEvent, Effect};
 pub use cli::{CliErrorCaret, CliState, CompletionItem, CompletionView, HistoryMatch, relative_age};
 pub use clifexp_engine::complete::CandidateKind;
 pub use clock::{Clock, FakeClock, SystemClock};
-pub use doc_view::{DOC_RESIZE_DEBOUNCE, DocView, PendingResize, ViewMode};
+pub use doc_view::{DOC_RESIZE_DEBOUNCE, DocHint, DocView, PendingResize, ViewMode};
 pub use doc_windows::{
     DEFAULT_DOC_WINDOW_SIZE, DocHost, DocWindow, DocWindowId, DocWindows, MAX_DOC_WINDOWS, NO_DOC_WINDOW,
     TOO_MANY_DOC_WINDOWS,

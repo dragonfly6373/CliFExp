@@ -1,0 +1,8 @@
+---
+source: crates/clifexp-render/tests/code_golden.rs
+expression: "golden(\"notes.unknownext\", NOTES)"
+---
+meta kind=Text width=40 source_lines=2 title=-
+   0 @0   |[dim]1 [/]Plain notes without a known syntax.
+   1 @1   |[dim]2 [/]A line long enough to wrap at forty ce
+   2 @1   |[dim]↪ [/]lls of width, with    tab.

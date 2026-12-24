@@ -1,6 +1,8 @@
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
 use clifexp_platform::vfs::VPath;
+use clifexp_render::code::HighlightPatch;
 
 use crate::doc::RenderedDoc;
 use crate::event::Effect;
@@ -13,6 +15,8 @@ use crate::state::keymap::{
 use crate::state::req::ReqId;
 use crate::state::types::{AppState, TabId, TabKind};
 
+pub(super) const TEXT_TRUNCATED_BANNER: &str = "file exceeds 20 MB; showing the first 20 MB";
+
 pub(super) fn page_step(rows: usize, half: bool) -> isize {
     let step = if half { rows / 2 } else { rows };
     isize::try_from(step.max(1)).unwrap_or(isize::MAX)
@@ -20,7 +24,13 @@ pub(super) fn page_step(rows: usize, half: bool) -> isize {
 
 fn host_rows(state: &AppState, host: DocHost) -> usize {
     match host {
-        DocHost::Tab(_) => state.doc_rows(),
+        DocHost::Tab(id) => {
+            let banner = state
+                .tabs
+                .get(id)
+                .is_some_and(|tab| matches!(&tab.kind, TabKind::Document(doc) if doc.view.banner.is_some()));
+            state.doc_rows().saturating_sub(usize::from(banner)).max(1)
+        }
         DocHost::Window(id) => state.windows.get(id).map_or(1, |w| w.rows.max(1)),
     }
 }
@@ -44,15 +54,21 @@ pub(super) fn render_host(state: &mut AppState, host: DocHost, width: usize, rel
     };
     if reload {
         view.source = None;
+        view.banner = None;
     }
     let req = view.begin_render(width);
+    let hint = view.render_hint();
+    let mode = view.mode;
+    let snapshot = view.source.clone();
     vec![Effect::RenderDoc {
         host,
         req,
         path,
         width,
-        mode: view.mode,
-        snapshot: view.source.clone(),
+        mode,
+        snapshot,
+        theme: state.config.file.ui.theme.clone(),
+        hint,
     }]
 }
 
@@ -91,9 +107,9 @@ pub(super) fn doc_rendered(
     result: Result<RenderedDoc, String>,
 ) -> Vec<Effect> {
     let rows = host_rows(state, host);
-    let (result, source) = match result {
-        Ok(rendered) => (Ok(rendered.doc), Some(rendered.source)),
-        Err(message) => (Err(message), None),
+    let (result, source, truncated) = match result {
+        Ok(rendered) => (Ok(rendered.doc), Some(rendered.source), rendered.truncated),
+        Err(message) => (Err(message), None, false),
     };
     let error = result.as_ref().err().cloned();
     let Some((view, _)) = host_parts(state, host) else {
@@ -103,10 +119,37 @@ pub(super) fn doc_rendered(
         if let Some(source) = source {
             view.source = Some(source);
         }
+        if truncated {
+            view.banner = Some(TEXT_TRUNCATED_BANNER.to_owned());
+        }
         let _ = view.scroll_to(view.scroll, rows);
         if let Some(message) = error {
             state.status.set_error(message);
+        } else if truncated {
+            state.set_warn(TEXT_TRUNCATED_BANNER);
         }
+        state.dirty = true;
+    }
+    Vec::new()
+}
+
+pub(super) fn doc_highlighted(
+    state: &mut AppState,
+    host: DocHost,
+    req: ReqId,
+    patch: &HighlightPatch,
+) -> Vec<Effect> {
+    let Some((view, _)) = host_parts(state, host) else {
+        return Vec::new();
+    };
+    if !view.req.is_current(req) {
+        return Vec::new();
+    }
+    let applied = view
+        .doc
+        .as_mut()
+        .is_some_and(|doc| patch.apply(Arc::make_mut(doc)));
+    if applied {
         state.dirty = true;
     }
     Vec::new()
@@ -307,7 +350,7 @@ pub(super) fn scroll_active_doc(
     state: &mut AppState,
     apply: impl FnOnce(&mut DocView, usize) -> bool,
 ) -> bool {
-    let rows = state.doc_rows();
+    let rows = host_rows(state, DocHost::Tab(state.tabs.active_id()));
     let TabKind::Document(doc) = &mut state.tabs.active_tab_mut().kind else {
         return false;
     };

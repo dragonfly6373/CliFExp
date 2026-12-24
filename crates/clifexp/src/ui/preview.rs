@@ -6,8 +6,8 @@ use clifexp_render::classify::classify_by_extension;
 use egui::{Align, Grid, Layout, RichText, ScrollArea, Spinner, Ui};
 use egui_material_icons::icons::ICON_OPEN_IN_NEW;
 
-use super::UiState;
 use super::header::{flat_icon, icon};
+use super::{UiState, doc_viewer};
 use crate::explorer::{self, FileIcon};
 use crate::theme;
 use crate::view;
@@ -126,6 +126,8 @@ fn body(ui: &mut Ui, content: &PreviewContent, ui_state: &mut UiState, file_icon
         }
         PreviewContent::Text { lines, truncated } => {
             let gutter = lines.len().to_string().len();
+            let font = egui::TextStyle::Monospace.resolve(ui.style());
+            let visuals = ui.visuals().clone();
             ScrollArea::both()
                 .id_salt("preview-text")
                 .auto_shrink([false, false])
@@ -140,7 +142,7 @@ fn body(ui: &mut Ui, content: &PreviewContent, ui_state: &mut UiState, file_icon
                                     .color(weak),
                             );
                             ui.add_space(6.0);
-                            ui.label(RichText::new(line).monospace());
+                            ui.label(doc_viewer::layout_line(line, &font, &visuals));
                         });
                     }
                     if *truncated {

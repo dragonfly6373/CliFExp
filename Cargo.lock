@@ -948,6 +948,7 @@ dependencies = [
  "clifexp-render",
  "crossbeam-channel",
  "nucleo-matcher",
+ "tempfile",
  "unicode-segmentation",
  "unicode-width",
 ]
@@ -999,6 +1000,7 @@ dependencies = [
  "criterion",
  "image",
  "infer",
+ "insta",
  "syntect",
  "tempfile",
  "unicode-width",
