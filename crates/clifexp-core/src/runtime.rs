@@ -10,6 +10,7 @@ use crate::event::{
     self, AppEvent, CancelToken, ClassifyOpenHandler, CountChildrenHandler, Effect, EffectRegistry,
     ListCompletionsHandler, LoadDirHandler, LoadGitStatusHandler, WorkerPool,
 };
+use crate::image::DecodeImageHandler;
 use crate::preview::LoadPreviewHandler;
 
 /// Worker pool with the default effect handlers and the per-kind cancellation shared by every frontend.
@@ -21,6 +22,8 @@ pub struct EffectRuntime {
     open_cancel: Option<CancelToken>,
     completion_cancel: Option<CancelToken>,
     count_cancel: Option<CancelToken>,
+    image_cancel: Option<CancelToken>,
+    prefetch_cancel: Option<CancelToken>,
     command_cancels: Vec<CancelToken>,
 }
 
@@ -40,6 +43,7 @@ impl EffectRuntime {
         registry.register(ListCompletionsHandler::new(Arc::clone(vfs)));
         registry.register(CountChildrenHandler::new(Arc::clone(vfs)));
         registry.register(RunCommandHandler::new(Arc::clone(vfs)));
+        registry.register(DecodeImageHandler::new());
         let pool = WorkerPool::new(event::default_worker_count(), registry, event_tx, |message| {
             AppEvent::WorkerError { message }
         })?;
@@ -51,6 +55,8 @@ impl EffectRuntime {
             open_cancel: None,
             completion_cancel: None,
             count_cancel: None,
+            image_cancel: None,
+            prefetch_cancel: None,
             command_cancels: Vec::new(),
         })
     }
@@ -58,7 +64,13 @@ impl EffectRuntime {
     /// Submits `effect`, cancelling the previous request of the same kind for previews, git status and open.
     pub fn dispatch(&mut self, effect: Effect) {
         match effect {
-            Effect::DecodeImage { .. } | Effect::RenderDoc { .. } | Effect::Quit => {}
+            Effect::RenderDoc { .. } | Effect::Quit => {}
+            Effect::DecodeImage { .. } => {
+                replace_token(&mut self.image_cancel, self.pool.submit(effect));
+            }
+            Effect::PrefetchImages { .. } => {
+                replace_token(&mut self.prefetch_cancel, self.pool.submit(effect));
+            }
             Effect::LoadPreview { .. } => {
                 replace_token(&mut self.preview_cancel, self.pool.submit(effect));
             }

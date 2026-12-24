@@ -91,7 +91,8 @@ pub enum AppEvent {
     CommandDone { req: ReqId, line: String, outcome: CommandOutcome },
     ConfirmRequest { req: ReqId, request: PromptRequest, reply: ReplyTx },   // T033 prompt round-trip
     DocRendered { tab_id: TabId, result: Result<StyledDoc, RenderError> },
-    ImageDecoded { req: ReqId, result: Result<DecodedImage, ImageError> },
+    ImageDecoded { req: ReqId, result: Result<Arc<DecodedImage>, String> },   // T046
+    ImageViewport { width: u32, height: u32 },                                 // T046: frontend image pixel box
 }
 
 pub enum Effect {
@@ -100,7 +101,8 @@ pub enum Effect {
     RunCommand(CommandRequest),                // T033: { req, line, cwd, home, show_hidden, config }
     CancelCommands,
     RenderDoc { tab_id: TabId, path: PathBuf, kind: DocKind, width: u16 },
-    DecodeImage { req: ReqId, path: PathBuf },
+    DecodeImage { req: ReqId, path: PathBuf, target: (u32, u32) },   // T046
+    PrefetchImages { paths: Vec<PathBuf>, target: (u32, u32) },
     Quit,
 }
 ```

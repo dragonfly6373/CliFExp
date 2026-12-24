@@ -11,6 +11,7 @@ use clifexp_render::classify::{
 };
 
 use crate::event::{AppEvent, Effect};
+use crate::image::fit_within;
 use crate::preview::PreviewContent;
 use clifexp_engine::exec::Choice;
 
@@ -199,21 +200,25 @@ pub fn update(state: &mut AppState, event: AppEvent) -> Vec<Effect> {
             ui_commands::open_resolved(state, &path, &display, mode, resolved)
         }
         AppEvent::ImageDecoded { req, result } => {
-            if let Overlay::Image(modal) = &mut state.overlay {
-                let applied = modal.decode_req.accept(req, result, |res| match res {
-                    Ok(size) => {
-                        modal.decoded_size = Some(size);
+            if let Overlay::Image(modal) = &mut state.overlay
+                && modal.decode_req.is_current(req)
+            {
+                match result {
+                    Ok(image) => {
+                        modal.decoded_size = Some((image.source_width, image.source_height));
+                        modal.decoded = Some(image);
+                        modal.error = None;
                     }
                     Err(err) => {
-                        state.status.set_error(err);
+                        modal.decoded = None;
+                        modal.error = Some(err);
                     }
-                });
-                if applied {
-                    state.dirty = true;
                 }
+                state.dirty = true;
             }
             Vec::new()
         }
+        AppEvent::ImageViewport { width, height } => set_image_viewport(state, width, height),
         AppEvent::OpenTab { path, canonical } => {
             if matches!(state.overlay, Overlay::Image(_)) {
                 state.overlay = Overlay::None;
@@ -998,11 +1003,10 @@ pub(super) fn dispatch_open_target(
             }
             let (gallery, index) = build_image_gallery(&state.explorer, &vpath.path);
             let mut modal = ImageModalState::new(gallery, index);
-            let req = modal.decode_req.next();
-            let path = modal.current_path().unwrap_or(&vpath.path).to_path_buf();
+            let effects = request_image(&mut modal, state.image_target, true);
             state.overlay = Overlay::Image(modal);
             state.dirty = true;
-            vec![Effect::DecodeImage { req, path }]
+            effects
         }
         OpenTarget::Markdown
         | OpenTarget::Html
@@ -1083,13 +1087,49 @@ fn cycle_image(state: &mut AppState, forward: bool) -> Vec<Effect> {
     if !moved {
         return Vec::new();
     }
-    modal.decoded_size = None;
-    let req = modal.decode_req.next();
+    let effects = request_image(modal, state.image_target, true);
+    state.dirty = true;
+    effects
+}
+
+pub(super) fn request_image(modal: &mut ImageModalState, target: (u32, u32), clear: bool) -> Vec<Effect> {
     let Some(path) = modal.current_path().map(ToOwned::to_owned) else {
         return Vec::new();
     };
-    state.dirty = true;
-    vec![Effect::DecodeImage { req, path }]
+    if clear {
+        modal.decoded_size = None;
+        modal.decoded = None;
+        modal.error = None;
+    }
+    let req = modal.decode_req.next();
+    let mut effects = vec![Effect::DecodeImage { req, path, target }];
+    let paths = modal.neighbor_paths();
+    if !paths.is_empty() {
+        effects.push(Effect::PrefetchImages { paths, target });
+    }
+    effects
+}
+
+fn set_image_viewport(state: &mut AppState, width: u32, height: u32) -> Vec<Effect> {
+    let target = (width.max(1), height.max(1));
+    if state.image_target == target {
+        return Vec::new();
+    }
+    state.image_target = target;
+    let Overlay::Image(modal) = &mut state.overlay else {
+        return Vec::new();
+    };
+    let refit = match &modal.decoded {
+        Some(image) => {
+            fit_within((image.source_width, image.source_height), target) != (image.width, image.height)
+        }
+        None => modal.error.is_none(),
+    };
+    if refit {
+        request_image(modal, target, false)
+    } else {
+        Vec::new()
+    }
 }
 
 fn select_row(state: &mut AppState, row: usize) -> bool {
@@ -1202,6 +1242,7 @@ mod tests {
     use clifexp_platform::meta::{Entry, EntryKind};
 
     use super::*;
+    use crate::image::DecodedImage;
     use crate::state::clock::{Clock, FakeClock};
     use crate::state::req::{ReqId, ReqSlot};
     use crate::state::types::ImageModalState;
@@ -1480,7 +1521,7 @@ mod tests {
         ));
 
         let eff = update(&mut state, key(KeyCode::Char('n')));
-        assert_eq!(eff.len(), 1);
+        assert_eq!(eff.len(), 2);
         assert!(matches!(
             &state.overlay,
             Overlay::Image(m) if m.index == 1
@@ -1612,6 +1653,30 @@ mod tests {
         assert_eq!(state.explorer.entries[0].name, "new.txt");
     }
 
+    fn decoded(width: u32, height: u32, source: (u32, u32)) -> Arc<DecodedImage> {
+        Arc::new(DecodedImage {
+            width,
+            height,
+            source_width: source.0,
+            source_height: source.1,
+            rgba: vec![0; (width * height * 4) as usize],
+        })
+    }
+
+    fn image_modal(state: &AppState) -> &ImageModalState {
+        match &state.overlay {
+            Overlay::Image(modal) => modal,
+            other => panic!("expected image modal, got {other:?}"),
+        }
+    }
+
+    fn gallery_state(names: &[&str], index: usize) -> AppState {
+        let mut state = new_state();
+        let gallery = names.iter().map(|n| PathBuf::from("/pics").join(n)).collect();
+        state.overlay = Overlay::Image(ImageModalState::new(gallery, index));
+        state
+    }
+
     #[test]
     fn image_decoded_drops_stale_request_and_applies_latest() {
         let mut state = new_state();
@@ -1624,27 +1689,159 @@ mod tests {
             &mut state,
             AppEvent::ImageDecoded {
                 req: stale_req,
-                result: Ok((100, 100)),
+                result: Ok(decoded(10, 10, (100, 100))),
             },
         );
         assert!(!state.dirty);
-        assert!(matches!(
-            &state.overlay,
-            Overlay::Image(m) if m.decoded_size.is_none()
-        ));
+        assert!(image_modal(&state).decoded_size.is_none());
+        assert!(image_modal(&state).is_loading());
 
+        let image = decoded(400, 300, (800, 600));
         let _ = update(
             &mut state,
             AppEvent::ImageDecoded {
                 req: latest_req,
-                result: Ok((800, 600)),
+                result: Ok(Arc::clone(&image)),
             },
         );
         assert!(state.dirty);
+        let modal = image_modal(&state);
+        assert_eq!(modal.decoded_size, Some((800, 600)));
+        assert_eq!(modal.decoded.as_ref(), Some(&image));
+        assert!(!modal.is_loading());
+    }
+
+    #[test]
+    fn image_decode_error_becomes_the_modal_body() {
+        let mut state = new_state();
+        let mut modal = ImageModalState::new(vec![PathBuf::from("bad.png")], 0);
+        let req = modal.decode_req.next();
+        state.overlay = Overlay::Image(modal);
+        let _ = update(
+            &mut state,
+            AppEvent::ImageDecoded {
+                req,
+                result: Err("cannot decode image: corrupt".to_owned()),
+            },
+        );
+        let modal = image_modal(&state);
+        assert_eq!(modal.error.as_deref(), Some("cannot decode image: corrupt"));
+        assert!(modal.decoded.is_none());
+        assert!(!modal.is_loading());
+        assert!(state.status.message.is_none());
+    }
+
+    #[test]
+    fn request_image_decodes_current_and_prefetches_neighbors() {
+        let mut state = gallery_state(&["a.png", "b.png", "c.png"], 0);
+        state.image_target = (640, 480);
+        let Overlay::Image(modal) = &mut state.overlay else {
+            unreachable!()
+        };
+        let effects = request_image(modal, (640, 480), true);
+        assert_eq!(
+            effects,
+            vec![
+                Effect::DecodeImage {
+                    req: modal.decode_req.latest(),
+                    path: PathBuf::from("/pics/a.png"),
+                    target: (640, 480),
+                },
+                Effect::PrefetchImages {
+                    paths: vec![PathBuf::from("/pics/b.png"), PathBuf::from("/pics/c.png")],
+                    target: (640, 480),
+                },
+            ]
+        );
+    }
+
+    #[test]
+    fn neighbors_skip_duplicates_and_single_images() {
+        let two = ImageModalState::new(vec![PathBuf::from("a"), PathBuf::from("b")], 0);
+        assert_eq!(two.neighbor_paths(), vec![PathBuf::from("b")]);
+        let one = ImageModalState::new(vec![PathBuf::from("a")], 0);
+        assert!(one.neighbor_paths().is_empty());
+        let mut modal = one;
+        assert_eq!(request_image(&mut modal, (10, 10), true).len(), 1);
+    }
+
+    #[test]
+    fn cycling_clears_the_previous_image_and_requests_the_next() {
+        let mut state = gallery_state(&["a.png", "b.png"], 0);
+        if let Overlay::Image(modal) = &mut state.overlay {
+            modal.decoded = Some(decoded(1, 1, (1, 1)));
+            modal.decoded_size = Some((1, 1));
+        }
+        let effects = cycle_image(&mut state, true);
+        let modal = image_modal(&state);
+        assert_eq!(modal.index, 1);
+        assert!(modal.is_loading());
+        assert!(modal.decoded_size.is_none());
         assert!(matches!(
-            &state.overlay,
-            Overlay::Image(m) if m.decoded_size == Some((800, 600))
+            effects.as_slice(),
+            [Effect::DecodeImage { path, .. }, Effect::PrefetchImages { paths, .. }]
+                if path == Path::new("/pics/b.png") && paths == &vec![PathBuf::from("/pics/a.png")]
         ));
+    }
+
+    #[test]
+    fn viewport_change_refits_only_when_the_fitted_size_changes() {
+        let mut state = gallery_state(&["a.png"], 0);
+        if let Overlay::Image(modal) = &mut state.overlay {
+            modal.decoded = Some(decoded(1350, 900, (6000, 4000)));
+            modal.decoded_size = Some((6000, 4000));
+        }
+        let effects = update(
+            &mut state,
+            AppEvent::ImageViewport {
+                width: 1600,
+                height: 900,
+            },
+        );
+        assert!(effects.is_empty());
+
+        let effects = update(
+            &mut state,
+            AppEvent::ImageViewport {
+                width: 800,
+                height: 600,
+            },
+        );
+        assert_eq!(state.image_target, (800, 600));
+        assert!(matches!(
+            effects.as_slice(),
+            [Effect::DecodeImage {
+                target: (800, 600),
+                ..
+            }]
+        ));
+        assert!(image_modal(&state).decoded.is_some());
+
+        if let Overlay::Image(modal) = &mut state.overlay {
+            modal.decoded = Some(decoded(100, 50, (100, 50)));
+        }
+        let effects = update(
+            &mut state,
+            AppEvent::ImageViewport {
+                width: 2000,
+                height: 1500,
+            },
+        );
+        assert!(effects.is_empty());
+    }
+
+    #[test]
+    fn viewport_change_without_modal_only_stores_the_target() {
+        let mut state = new_state();
+        let effects = update(
+            &mut state,
+            AppEvent::ImageViewport {
+                width: 0,
+                height: 300,
+            },
+        );
+        assert!(effects.is_empty());
+        assert_eq!(state.image_target, (1, 300));
     }
 
     #[test]
@@ -2790,7 +2987,7 @@ mod tests {
         );
         assert!(matches!(
             img_effects.as_slice(),
-            [Effect::DecodeImage { path, .. }] if path == Path::new("/tmp/a.png")
+            [Effect::DecodeImage { path, .. }, ..] if path == Path::new("/tmp/a.png")
         ));
         match &state.overlay {
             Overlay::Image(modal) => {

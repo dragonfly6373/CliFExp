@@ -17,6 +17,7 @@ use clifexp_engine::journal::Journal;
 
 use crate::command::ReplyTx;
 use crate::event::Effect;
+use crate::image::{DEFAULT_IMAGE_TARGET, DecodedImage};
 use crate::preview::PreviewContent;
 
 use crate::state::cli::CliState;
@@ -74,6 +75,10 @@ pub struct ImageModalState {
     pub decoded_size: Option<(u32, u32)>,
     /// Request tracker for async image decoding.
     pub decode_req: ReqSlot,
+    /// Decoded RGBA pixels of the active image, fitted to `AppState::image_target`.
+    pub decoded: Option<Arc<DecodedImage>>,
+    /// Decode error of the active image, shown as the modal body.
+    pub error: Option<String>,
 }
 
 impl ImageModalState {
@@ -90,7 +95,31 @@ impl ImageModalState {
             index: clamped,
             decoded_size: None,
             decode_req: ReqSlot::new(),
+            decoded: None,
+            error: None,
         }
+    }
+
+    /// Returns `true` while the active image has neither pixels nor an error.
+    #[must_use]
+    pub const fn is_loading(&self) -> bool {
+        self.decoded.is_none() && self.error.is_none()
+    }
+
+    /// Paths of the next and previous images (wrapping, without duplicates) to prefetch.
+    #[must_use]
+    pub fn neighbor_paths(&self) -> Vec<PathBuf> {
+        let len = self.gallery.len();
+        if len < 2 {
+            return Vec::new();
+        }
+        let next = (self.index + 1) % len;
+        let prev = (self.index + len - 1) % len;
+        let mut paths = vec![self.gallery[next].clone()];
+        if prev != next {
+            paths.push(self.gallery[prev].clone());
+        }
+        paths
     }
 
     /// Advances to the next image, wrapping at the end of the gallery.
@@ -1172,6 +1201,8 @@ pub struct AppState {
     pub explorer: ExplorerState,
     /// Active modal overlay.
     pub overlay: Overlay,
+    /// Largest pixel size the frontend can show an image at; decodes are downscaled to fit it.
+    pub image_target: (u32, u32),
     /// Bottom CLI line state.
     pub cli: CliState,
     /// Status line state.
@@ -1215,6 +1246,7 @@ impl AppState {
             tabs: TabSet::new(),
             explorer: ExplorerState::new(VPath::local(start_dir)),
             overlay: Overlay::None,
+            image_target: DEFAULT_IMAGE_TARGET,
             cli: CliState::default(),
             status: StatusLine::default(),
             config: Config::default(),

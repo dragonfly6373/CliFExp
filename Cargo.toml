@@ -47,6 +47,8 @@ git2 = { version = "0.21", default-features = false, features = ["vendored-libgi
 # `.gitignore` matching for `find --gitignore` (T037). Only the gitignore matcher is used; files are read through VirtualFs.
 ignore = "0.4.35"
 infer = "0.19"
+# Image modal decoding (T046). Only these decoders, no rayon (adr/0011, adr/0019 §1).
+image = { version = "0.25", default-features = false, features = ["png", "jpeg", "gif", "webp", "bmp"] }
 # Pinned with `static` so libz-sys never links system libz.so (adr/0019).
 libz-sys = { version = "1.1", default-features = false, features = ["libc", "stock-zlib", "static"] }
 nucleo-matcher = "0.3.1"
@@ -70,6 +72,8 @@ unicode-segmentation = "1.14.0"
 unicode-width = "0.2.3"
 # Reads XSETTINGS (Gdk/WindowScalingFactor) for the desktop scale on X11. Already in the graph through winit.
 x11rb = { version = "0.13.2", default-features = false }
+# Reduced-size JPEG decoding for the image modal (T046). Already in the graph through `image`.
+zune-jpeg = "0.5.17"
 
 # Test and bench tooling (adr/0013). Used as dev-dependencies, except `tempfile` (also behind
 # clifexp-platform's `test-support` feature).

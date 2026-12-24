@@ -737,7 +737,7 @@ mod tests {
         let mut state = in_context(Ctx::Modal);
         let effects = ui(&mut state, ":n");
         assert_eq!(modal_image(&state), Some(PathBuf::from("/tmp/b.png")));
-        assert!(matches!(effects.as_slice(), [Effect::DecodeImage { .. }]));
+        assert!(matches!(effects.as_slice(), [Effect::DecodeImage { .. }, ..]));
         assert_eq!(state.explorer.cursor, 0);
     }
 
@@ -810,7 +810,7 @@ mod tests {
         let effects = ui(&mut state, ":open b.png");
         let effects = resolve(&mut state, &effects, file(OpenTarget::Image));
         assert_eq!(modal_image(&state), Some(PathBuf::from("/tmp/b.png")));
-        assert!(matches!(effects.as_slice(), [Effect::DecodeImage { .. }]));
+        assert!(matches!(effects.as_slice(), [Effect::DecodeImage { .. }, ..]));
 
         let effects = ui(&mut state, ":open notes.md");
         let _ = resolve(&mut state, &effects, file(OpenTarget::Markdown));

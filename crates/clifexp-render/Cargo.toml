@@ -12,12 +12,22 @@ repository.workspace = true
 
 [dependencies]
 clifexp-platform.workspace = true
+image.workspace = true
 infer.workspace = true
 syntect.workspace = true
+zune-jpeg.workspace = true
 
 [dev-dependencies]
 clifexp-platform = { path = "../clifexp-platform", version = "0.1.0", features = ["test-support"] }
+criterion.workspace = true
 tempfile.workspace = true
+
+[lib]
+bench = false
+
+[[bench]]
+name = "image_decode"
+harness = false
 
 [lints]
 workspace = true

@@ -31,6 +31,21 @@ Size guards: text > 20 MB → only the first 20 MB is loaded, and a banner says 
 - **Desktop GUI (`clifexp`, primary — adr/0020):**
   - Images are decoded on a worker thread (`image` crate with features for `png`, `jpeg`, `gif` (first frame), `webp`, and `bmp` only) into RGBA pixel buffers (`egui::ColorImage`), optionally downscaled when larger than the display target, and uploaded as GPU textures (`egui::TextureHandle`) on the UI thread.
   - Decoded textures are cached per `(path, target_size)` with neighbor prefetch (`i±1`).
+- **Shared decode pipeline (T046, both frontends):**
+  - `clifexp_render::image_decode::decode_file(path, target)` reads the file and returns `DecodedImage { width, height, source_width, source_height, rgba }`
+    (RGBA8, fitted inside `target` with the aspect ratio kept, never upscaled). The 50 MP guard runs on the header dimensions before any pixel is decoded.
+  - JPEG takes a fast path through `zune-jpeg` scaled IDCT (1/8, 1/4 or 1/2, the strongest that still covers the target), then an area-average
+    `thumbnail` to the exact size. Other formats (and a JPEG the fast path can't handle) go through `image` (png/jpeg/gif first frame/webp/bmp only).
+    Bench: a 24 MP JPEG to fit 1600×900 takes about 183 ms in release (`cargo bench -p clifexp-render --bench image_decode`). The `image`-only path took about 400 ms.
+  - `clifexp_core::image::DecodeImageHandler` serves `Effect::DecodeImage { req, path, target }` (answered with
+    `AppEvent::ImageDecoded { req, result: Result<Arc<DecodedImage>, String> }`) and `Effect::PrefetchImages { paths, target }` (fills the cache, sends nothing).
+    An LRU of 8 entries keyed by `(path, mtime, target)` is shared by both effects. Errors are not cached. `EffectRuntime` cancels the previous
+    decode and the previous prefetch when a new one is dispatched (a running decode finishes but its result is dropped by `ReqSlot`).
+  - `AppState::image_target` (default 1600×900) is the pixel box the frontend can show. Frontends report it with `AppEvent::ImageViewport { width, height }`,
+    and an open modal re-requests the image only when the fitted size changes. Opening or cycling the modal requests the current image and prefetches
+    the next and previous ones (without duplicates, nothing for a single image).
+  - `ImageModalState` holds `decoded` (pixels), `error` (decode error shown as the modal body, not the status line) and `decoded_size` (the source size, for the status line).
+    Turning the pixels into an `egui` texture or a `ratatui-image` protocol is the frontend's job (T047).
   - No terminal graphics protocol detection or escape-sequence cleanup is needed.
 - **Companion TUI (`clifexp-tui` only — adr/0008, adr/0014):**
   - `Picker::from_query_stdio()` runs at startup (after entering the alt screen) and detects Kitty, Sixel and iTerm2 support plus the cell size.

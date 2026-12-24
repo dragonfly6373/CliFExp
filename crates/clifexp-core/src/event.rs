@@ -22,6 +22,7 @@ use crossbeam_channel::{Receiver, RecvTimeoutError, Sender};
 use clifexp_engine::exec::{CommandOutcome, PromptRequest};
 
 use crate::command::{CommandRequest, ReplyTx};
+use crate::image::DecodedImage;
 use crate::input::KeyInput;
 use crate::preview::PreviewContent;
 use crate::state::{Action, ReqId, TabId};
@@ -106,10 +107,13 @@ pub enum AppEvent {
         mode: OpenMode,
         resolved: Result<ResolvedOpen, String>,
     },
-    #[allow(dead_code)]
     ImageDecoded {
         req: ReqId,
-        result: Result<(u32, u32), String>,
+        result: Result<Arc<DecodedImage>, String>,
+    },
+    ImageViewport {
+        width: u32,
+        height: u32,
     },
     #[allow(dead_code)]
     OpenTab {
@@ -224,6 +228,11 @@ pub enum Effect {
     DecodeImage {
         req: ReqId,
         path: PathBuf,
+        target: (u32, u32),
+    },
+    PrefetchImages {
+        paths: Vec<PathBuf>,
+        target: (u32, u32),
     },
     #[allow(dead_code)]
     RenderDoc {
