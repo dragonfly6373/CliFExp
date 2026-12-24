@@ -1,6 +1,6 @@
 # ADR 0023: Document preview in the preview pane and in document windows, with Formatted / Source view modes
 
-- **Status:** Accepted (PO decisions 2026-12-24). One point is still open for PO confirmation: the TUI behaviour in §Decision 6.
+- **Status:** Accepted (PO decisions 2026-12-24, including the TUI behaviour in §Decision 6).
 - **Date:** 2026-12-24
 - **Amends:** adr/0009 (the one `DocViewer` is hosted by the preview pane and by document windows), FR-1.2 / FR-1.2b / FR-4.1
   on the desktop (documents do not open in tabs there; see §Decision 5), `product-scope.md`, `previews-and-renderers.md` §1/§3,
@@ -78,9 +78,9 @@ Before Phase 5 the PO asked for an evaluation of the preview pane against a floa
    desktop, `:tab <file>` and `:tabnew <file>` open a document window like `:open <file>`; images still go to the image modal,
    and their error cases (bare forms, unsupported types) are unchanged. `t open in tab` disappears from the design.
 
-6. **TUI (pending PO confirmation).** A terminal has one screen and cannot open a second window. The TUI keeps document tabs as
+6. **TUI (PO confirmed 2026-12-24).** A terminal has one screen and cannot open a second window. The TUI keeps document tabs as
    built (FR-4.1 as written), with the same view modes (`v`, `:view`), and its preview pane gets the same formatted, capped peek.
-   The alternative is a full-screen document view with `q` back to the Explorer and no tabs.
+   A full-screen document view without tabs was considered and not chosen.
 
 7. **Keys and commands** (additions only; adr/0022 §9 still holds, and the T068 catalogue picks them up):
 
@@ -121,5 +121,4 @@ Before Phase 5 the PO asked for an evaluation of the preview pane against a floa
   a double-click, from the context menu and from `Enter`, reloads, and closes with the main window.
 
 ## Open Questions (PO)
-1. TUI (§Decision 6): keep **document tabs** in the terminal (recommended; already built) or replace them with a **full-screen
-   document view** to match the desktop's "no tabs"?
+None. The TUI question was answered on 2026-12-24: the TUI keeps document tabs.
