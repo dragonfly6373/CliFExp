@@ -7,7 +7,7 @@
   `ui-layout-and-state.md` §1/§2/§4/§6, `command-language.md` §5, `configuration.md` §1; tasks T051–T058.
 
 ## Context
-Phase 5 planned two ways to read a document: a floating document preview over the Explorer (`ui-design/png/4_document_preview.png`,
+Phase 5 planned two ways to read a document: a floating document preview over the Explorer (the former Pencil page 4, `4_document_preview.png`, removed 2026-12-24,
 with `t open in tab`) and document tabs (FR-4.1). The desktop also has a right-hand **preview pane** (T044), which today shows the
 first lines of a text file in monospace.
 
@@ -58,7 +58,7 @@ Before Phase 5 the PO asked for an evaluation of the preview pane against a floa
    - Built with `egui::Context::show_viewport_immediate`: one native viewport per document, rendered on the main thread with
      the app state. eframe's glow backend supports several native viewports on Linux X11/Wayland, macOS and Windows. Immediate
      viewports repaint together with the main window, which is acceptable because idle repaint stays at zero.
-   - Content follows `4_document_preview.png` without the backdrop: rich body, right-hand `CONTENTS` TOC when the window is at
+   - Content follows `ui-design/png/6_document_window.png` and `7_document_window_source_view_and_menu.png`: rich body, right-hand `CONTENTS` TOC when the window is at
      least 720 px wide, search highlights, footer hints `j / k scroll · / find · n / N match · t contents · v view · q close`,
      and `Line l / total · pct%`.
    - Keys (new key context `DocumentWindow`, replacing `DocumentTab` on the desktop): the scrolling keys, `/` opens a find bar
@@ -94,6 +94,12 @@ Before Phase 5 the PO asked for an evaluation of the preview pane against a floa
 
    `Space` stays reserved for v1.5 selection (T070). A coverage test asserts that none of these keys collides with another
    binding in the same `KeyContext`.
+
+## UI Design
+Pencil pages 4–7 of `ui-design/PencilDesign.epgz` (exported to `ui-design/png/` and `ui-design/prototype/`) show this
+decision: `4_document_in_preview_pane.png` (pane peek, Formatted), `5_source_view_and_file_menu.png` (entry context menu,
+pane in Source), `6_document_window.png` (window with find bar and TOC) and `7_document_window_source_view_and_menu.png`
+(Source view, `⋮` menu). Page 1 no longer shows document tabs.
 
 ## Alternatives Considered
 - **Floating document preview (the earlier Phase 5 plan):** best surface for a quick, full-width read, but it hides the list.

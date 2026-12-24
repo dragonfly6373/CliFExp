@@ -146,7 +146,7 @@ All renderers run on a worker, take `(bytes, width)` and produce a `StyledDoc` (
 
 Search (`/query` in a doc tab): smart-case literal search over the line texts. Matches are highlighted (reverse) and the current match uses the accent style. Status shows `match i/n`.
 
-TOC (`:toc` / `t`): in Desktop GUI (ref: `project-info/ui-design/png/4_document_preview.png`), a right-hand `CONTENTS` side panel listing `outline` with indentation by level and active section highlight; in `clifexp-tui`, a left side panel (30% width, max 40 columns). Pressing `t` in the floating document preview overlay promotes the document into a dedicated tab. While TOC is open, `j/k` or clicks jump to sections, and `Tab` swaps focus between TOC and content.
+TOC (`:toc` / `t`): in Desktop GUI document windows (ref: `project-info/ui-design/png/6_document_window.png`), a right-hand `CONTENTS` side panel listing `outline` with indentation by level and active section highlight; the preview pane has no TOC; in `clifexp-tui` document tabs, a left side panel (30% width, max 40 columns). While TOC is open, `j/k` or clicks jump to sections, and `Tab` swaps focus between TOC and content.
 
 ## 4. Archive Peek (v1.5, FR-3.5)
 

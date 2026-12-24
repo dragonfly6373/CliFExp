@@ -6,7 +6,7 @@
 - **Parent Plan:** [project-info/plans/v1.0-mvp.md] (Phase 5: Document Viewer, Preview Pane & Windows)
 - **Canonical KB Docs:** EvolusKB: none applicable. Upstream: egui 0.38 `Context::show_viewport_immediate`, `ViewportBuilder`, `ViewportInfo::close_requested`, `ViewportCommand::Focus`, `Response::context_menu`; eframe 0.38 multi-viewport (glow); egui `multiple_viewports` example
 - **Local Specs & ADRs:** project-info/specs/ui-layout-and-state.md §1, §2, §3, §4, §6; project-info/specs/command-language.md §5; project-info/specs/product-scope.md (FR-1.2, FR-1.2b, FR-4.1); project-info/adr/0020-desktop-gui-egui-eframe.md, project-info/adr/0023-document-preview-surfaces-and-view-modes.md
-- **UI Design Reference:** project-info/ui-design/png/4_document_preview.png (window content, without the backdrop and `t open in tab`)
+- **UI Design Reference:** project-info/ui-design/png/6_document_window.png and 7_document_window_source_view_and_menu.png (window, find bar, `⋮` menu), 5_source_view_and_file_menu.png (entry context menu)
 - **Depends on:** T051
 - **Status:** Backlog (added at the user's request, 2026-12-24)
 - **Touches:** `crates/clifexp-core/src/**`, `crates/clifexp/src/**`, `project-info/specs/**`

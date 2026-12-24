@@ -6,7 +6,7 @@
 - **Parent Plan:** [project-info/plans/v1.0-mvp.md] (Phase 5: Document Viewer, Preview Pane & Windows)
 - **Canonical KB Docs:** EvolusKB: none applicable. Upstream: docs.rs/pulldown-cmark (source offsets), docs.rs/syntect, egui 0.38 `Button::selectable`
 - **Local Specs & ADRs:** project-info/specs/previews-and-renderers.md §1, §3; project-info/specs/ui-layout-and-state.md §1, §6; project-info/specs/configuration.md §1; project-info/adr/0009-document-render-pipeline-styleddoc.md, project-info/adr/0023-document-preview-surfaces-and-view-modes.md
-- **UI Design Reference:** project-info/ui-design/png/4_document_preview.png (viewer header); adr/0023 §Decision 2 and 3
+- **UI Design Reference:** project-info/ui-design/png/4_document_in_preview_pane.png and 5_source_view_and_file_menu.png (pane, both modes), 6_document_window.png and 7_document_window_source_view_and_menu.png (window switch); adr/0023 §Decision 2 and 3
 - **Depends on:** T051, T074, T053, T054, T055
 - **Status:** Backlog (added at the user's request, 2026-12-24)
 - **Touches:** `crates/clifexp-render/src/**`, `crates/clifexp-core/src/**`, `crates/clifexp-platform/src/config.rs`, `crates/clifexp/src/**`, `crates/clifexp-tui/src/**`, `project-info/specs/**`

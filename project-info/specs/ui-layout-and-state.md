@@ -1,11 +1,11 @@
 # Spec: UI Layout, Modes & Keymap
 
-- **Status:** Living — Desktop UI visual source: `project-info/ui-design/` (`PencilDesign.epgz`, `png/1_explorer.png`–`4_document_preview.png`, `prototype/index.html`); TUI source: `input/wireframe.md` §1–4
+- **Status:** Living — Desktop UI visual source: `project-info/ui-design/` (`PencilDesign.epgz`, `png/1_explorer.png`–`7_document_window_source_view_and_menu.png`, `prototype/index.html`); TUI source: `input/wireframe.md` §1–4
 - **ADRs:** 0004 (state machine), 0006 (output routing), 0020 (Desktop GUI `egui`/`eframe` + `clifexp-tui`), 0008 (TUI images), 0022 (GNOME Files–style desktop refresh)
 
 ## 1. Screen Layout
 
-### Desktop GUI (`clifexp`, `eframe`/`egui` — ref: `project-info/ui-design/png/1_explorer.png`–`4_document_preview.png`)
+### Desktop GUI (`clifexp`, `eframe`/`egui` — ref: `project-info/ui-design/png/1_explorer.png`–`7_document_window_source_view_and_menu.png`)
 Native OS window with docked panels in the GNOME Files style of adr/0022 (T066): a full-height sidebar
 with its own header strip on the left, a full-width status bar at the bottom, and the header bar, search
 entry, tab bar, main viewport and command panel stacked to the right of the sidebar.
@@ -69,8 +69,7 @@ in `crates/clifexp/src/shell.rs`.
 - Full mouse support (click to select, double-click to open/enter dir, scroll wheel, click breadcrumbs/sidebar/tabs/TOC/links) alongside all keyboard shortcuts in §6.
 - Floating overlays dim the Explorer viewport while keeping sidebar, header, tab bar, status bar, and CLI bar visible:
   - **Image preview modal** (`2_image_preview.png`): centered image with `<`/`>` arrows, floating zoom/fit/rotate/fullscreen pill toolbar, and bottom thumbnail filmstrip dock.
-  - **Document preview overlay** (`4_document_preview.png`): centered rich document card with right-hand `CONTENTS` TOC sidebar, search highlights, `t open in tab` promotion, and `Esc close preview`.
-  - **Superseded by adr/0023 (PO decisions 2026-12-24; built by T051/T069/T074):** no floating document overlay and no document tabs on the desktop. Focusing a document previews it in the preview pane (formatted, capped, with a `Formatted | Source` switch and **Open in new window**). A double-click, right-click → Open (new Explorer entry context menu), `Enter`, `:open <file>` and `:tab <file>` open the document in its own window, which carries the content of `4_document_preview.png` without the backdrop and `t open in tab` (keys in adr/0023 §Decision 4). Markdown and HTML switch view mode with `v` or `:view`. The TUI keeps document tabs (PO, 2026-12-24).
+  - **Documents (adr/0023, PO decisions 2026-12-24; built by T051/T069/T074; design pages 4–7 `4_document_in_preview_pane.png`, `5_source_view_and_file_menu.png`, `6_document_window.png`, `7_document_window_source_view_and_menu.png`):** no floating document overlay and no document tabs on the desktop. Focusing a document previews it in the preview pane (formatted, capped, with a `Formatted | Source` switch and **Open in new window**). A double-click, right-click → Open (new Explorer entry context menu), `Enter`, `:open <file>` and `:tab <file>` open the document in its own window, with a header bar (Formatted | Source, title, find, `⋮` menu), a find bar, the `CONTENTS` panel and a hints footer (keys in adr/0023 §Decision 4). Markdown and HTML switch view mode with `v` or `:view`. The TUI keeps document tabs (PO, 2026-12-24).
   - **Confirm dialog** (and in v1.5 command palette & archive peek).
 
 ### Companion TUI (`clifexp-tui`, `ratatui`/`crossterm`)
