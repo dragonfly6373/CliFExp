@@ -24,6 +24,10 @@ and document the known limitations. Windows Command Prompt (conhost) is a **requ
   - a scale change when the window moves between monitors of different DPI;
   - Windows 125%/150% and macOS Retina;
   - `MIN_WINDOW` (720x480 logical) clamped to the monitor at high scale on small screens.
+- [ ] Manual checks carried from Phase 4 (2026-12-24, only GNOME Terminal and no Windows machine were available):
+  - T045: Kitty, iTerm2, WezTerm, Windows Terminal and a plain xterm report the expected protocol in `:messages`;
+  - T047: per graphics protocol (Kitty, WezTerm/iTerm2, Windows Terminal sixel) open → close leaves no residue, and open → resize re-fits;
+  - T049: Windows Command Prompt with code page 437/1252 shows ascii (glyphs and image), with `chcp 65001` and a TrueType font halfblocks.
 
 ## Implementation Steps
 - [ ] Prepare the checklist script and fixtures bundle
