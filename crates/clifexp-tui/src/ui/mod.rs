@@ -183,7 +183,7 @@ pub fn no_color_from_env() -> bool {
     is_no_color_env(std::env::var_os("NO_COLOR").as_deref())
 }
 
-pub fn draw(state: &AppState, frame: &mut Frame<'_>) {
+pub fn draw(state: &AppState, frame: &mut Frame<'_>, image_protocol: &str) {
     let theme = Theme::for_config(&state.config);
     let area = frame.area();
     if layout::is_too_small(area) {
@@ -205,7 +205,7 @@ pub fn draw(state: &AppState, frame: &mut Frame<'_>) {
         TabKind::Output(out) => render_output_viewport(out, frame, areas.viewport),
         TabKind::Document(_) => {}
     }
-    status::render(state, frame, areas.status, &theme);
+    status::render(state, frame, areas.status, &theme, image_protocol);
     cli::render(state, frame, areas.cli, &theme);
 }
 

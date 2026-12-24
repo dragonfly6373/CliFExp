@@ -14,7 +14,9 @@ use ratatui::style::{Color, Modifier, Style};
 
 use crate::ui::{draw, is_no_color_env, layout};
 use clifexp_core::event::AppEvent;
-use clifexp_core::state::{AppState, CliMode, Clock, FakeClock, Focus, TabKind, update};
+use clifexp_core::state::{
+    AppState, CliMode, Clock, FakeClock, Focus, ImageModalState, Overlay, TabKind, update,
+};
 
 fn base_state() -> AppState {
     let mut state = AppState::new(PathBuf::from("/home/user/projects/clifexp"));
@@ -65,9 +67,20 @@ fn five_tab_overflow_state() -> AppState {
 }
 
 fn render_frame(state: &AppState, width: u16, height: u16) -> (Buffer, Option<Position>) {
+    render_frame_with_protocol(state, width, height, "halfblocks")
+}
+
+fn render_frame_with_protocol(
+    state: &AppState,
+    width: u16,
+    height: u16,
+    image_protocol: &str,
+) -> (Buffer, Option<Position>) {
     let backend = TestBackend::new(width, height);
     let mut terminal = Terminal::new(backend).expect("create test terminal");
-    let _ = terminal.draw(|frame| draw(state, frame)).expect("draw frame");
+    let _ = terminal
+        .draw(|frame| draw(state, frame, image_protocol))
+        .expect("draw frame");
     let cursor = terminal
         .get_cursor_position()
         .ok()
@@ -541,6 +554,24 @@ fn explorer_row_cache_only_formats_visible_rows_and_invalidates_on_key_change() 
         assert_eq!(cache.key.filter_gen, 1);
         assert_eq!(cache.rows.len(), 16);
     }
+}
+
+#[test]
+fn image_modal_status_shows_the_chosen_protocol() {
+    let mut state = base_state();
+    let dir = PathBuf::from("/home/user/pics");
+    let mut modal = ImageModalState::new(vec![dir.join("a.png"), dir.join("b.png")], 1);
+    modal.decoded_size = Some((640, 480));
+    state.overlay = Overlay::Image(modal);
+    let (buffer, _) = render_frame_with_protocol(&state, 120, 20, "kitty");
+    let status_row: String = (0..120).map(|x| buffer[(x, 18)].symbol()).collect();
+    assert!(status_row.contains("b.png (2/2)"), "{status_row}");
+    assert!(status_row.contains("640×480"), "{status_row}");
+    assert!(status_row.contains("kitty"), "{status_row}");
+    assert!(
+        status_row.find("kitty") < status_row.find("n/p: Next/Prev"),
+        "{status_row}"
+    );
 }
 
 #[test]

@@ -48,7 +48,7 @@ fn bench_render_explorer(c: &mut Criterion) {
     c.bench_function("bench_render_explorer", |b| {
         b.iter(|| {
             terminal
-                .draw(|frame| ui::draw(black_box(&state), frame))
+                .draw(|frame| ui::draw(black_box(&state), frame, "halfblocks"))
                 .expect("draw frame");
         });
     });

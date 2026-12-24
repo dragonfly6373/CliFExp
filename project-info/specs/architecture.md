@@ -166,8 +166,8 @@ in the relevant sub-state. This is what keeps fast typing and navigation race-fr
    while the guard is alive.
 4. Raw mode turns Ctrl+C into a key event, which maps to "cancel / clear CLI", not quit. SIGTERM/SIGHUP on Unix
    and console close on Windows go through `signal-hook` / `ctrlc` and set `should_quit`, which leads to a normal teardown.
-5. Graphics protocol detection (`ratatui_image::picker::Picker::from_query_stdio`) runs after step 1 and
-   before the input thread starts, because it reads stdin.
+5. Graphics protocol detection (`ratatui_image::picker::Picker::from_query_stdio_with_options`, 200 ms cap) runs after step 1 and
+   before the input thread starts, because it reads stdin. Since T045 it runs right after the first frame is drawn, so it does not delay the first frame.
 6. Verified behavior (T010, `crates/clifexp-tui/src/terminal.rs` since T042):
    - `enter()` refuses to start when stdout is not a terminal, before any terminal I/O (exit code 1, message on stderr).
    - Raw mode and the alternate screen are required: if either fails, the steps already applied are undone and the error is returned.

@@ -37,6 +37,19 @@ Size guards: text > 20 MB → only the first 20 MB is loaded, and a banner says 
   - Overrides: config `image.protocol = "auto|kitty|sixel|iterm2|halfblocks|ascii|none"` and env `CLIFEXP_IMAGE_PROTOCOL`.
   - **ASCII fallback** (adr/0014): luminance-ramp renderer for legacy Windows conhost or `TERM=dumb`/non-UTF-8 locales. Precedence: env > config > tmux rule > ASCII auto rule > picker detection.
   - tmux: if `$TMUX` is set, force `halfblocks` unless config overrides.
+  - Verified behavior (T045, `crates/clifexp-tui/src/image.rs`):
+    - `image::resolve` is the pure precedence function. An env value of `auto` (or empty) falls through to the config. An unknown env value is
+      ignored with a `:messages` warning (`CLIFEXP_IMAGE_PROTOCOL="x" ignored: expected …`), and parsing is case-insensitive.
+    - The query runs only when it is needed: for auto detection, and for a forced `kitty`/`sixel`/`iterm2` (to get the cell size). A forced
+      `halfblocks` (config, env or the tmux rule) uses `Picker::halfblocks()` (10×20 px cells). `ascii` and `none` keep no picker.
+    - It runs after the first frame is drawn and before the input thread starts, through `Picker::from_query_stdio_with_options` with
+      `timeout_ms = 200`. A terminal that never answers costs 199–200 ms, and the picker falls back to halfblocks with the ioctl cell size.
+      A query error (I/O) keeps a forced protocol, or uses halfblocks under auto, and adds a warning.
+    - `:messages` gets one info line: `image protocol: <name> (<source>[, cell WxH px][, query N ms][, no capabilities reported])`, where
+      the source is `detected`, `env CLIFEXP_IMAGE_PROTOCOL`, `config image.protocol`, `tmux`, `ascii auto rule` or `detection failed`.
+    - The image-modal status line shows the protocol name after the `W×H` segment (ui-layout-and-state.md).
+    - The ASCII auto rule is an input of `resolve` but is passed as `false` until T049 implements its detection.
+    - Known limit: a terminal that answers after the 200 ms cap leaves its reply in stdin, and the input thread reads it as keys. Watch for it over slow SSH links in T062.
   - Overlay cleanup: clear graphics on modal close/change (including Kitty delete-image escape).
 
 ### 2.3 Gallery

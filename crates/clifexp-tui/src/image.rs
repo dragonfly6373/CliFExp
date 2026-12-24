@@ -1,3 +1,526 @@
-//! Image modal: graphics protocol detection, decode worker, gallery (adr/0008, adr/0014).
-//!
-//! Spec: previews-and-renderers.md §2. Implemented in T045–T049.
+use std::ffi::OsStr;
+use std::time::{Duration, Instant};
+
+use clifexp_core::state::MessageLevel;
+use clifexp_platform::config::ImageProtocol;
+use ratatui_image::FontSize;
+use ratatui_image::picker::cap_parser::QueryStdioOptions;
+use ratatui_image::picker::{Picker, ProtocolType};
+
+pub const ENV_PROTOCOL: &str = "CLIFEXP_IMAGE_PROTOCOL";
+pub const QUERY_TIMEOUT: Duration = Duration::from_millis(200);
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Protocol {
+    Kitty,
+    Sixel,
+    Iterm2,
+    Halfblocks,
+    Ascii,
+    None,
+}
+
+impl Protocol {
+    #[must_use]
+    pub const fn name(self) -> &'static str {
+        match self {
+            Self::Kitty => "kitty",
+            Self::Sixel => "sixel",
+            Self::Iterm2 => "iterm2",
+            Self::Halfblocks => "halfblocks",
+            Self::Ascii => "ascii",
+            Self::None => "none",
+        }
+    }
+
+    const fn from_picker(protocol: ProtocolType) -> Self {
+        match protocol {
+            ProtocolType::Kitty => Self::Kitty,
+            ProtocolType::Sixel => Self::Sixel,
+            ProtocolType::Iterm2 => Self::Iterm2,
+            ProtocolType::Halfblocks => Self::Halfblocks,
+        }
+    }
+
+    const fn picker_type(self) -> Option<ProtocolType> {
+        match self {
+            Self::Kitty => Some(ProtocolType::Kitty),
+            Self::Sixel => Some(ProtocolType::Sixel),
+            Self::Iterm2 => Some(ProtocolType::Iterm2),
+            Self::Halfblocks => Some(ProtocolType::Halfblocks),
+            Self::Ascii | Self::None => None,
+        }
+    }
+
+    const fn from_setting(setting: ImageProtocol) -> Option<Self> {
+        match setting {
+            ImageProtocol::Auto => None,
+            ImageProtocol::Kitty => Some(Self::Kitty),
+            ImageProtocol::Sixel => Some(Self::Sixel),
+            ImageProtocol::Iterm2 => Some(Self::Iterm2),
+            ImageProtocol::Halfblocks => Some(Self::Halfblocks),
+            ImageProtocol::Ascii => Some(Self::Ascii),
+            ImageProtocol::None => Some(Self::None),
+        }
+    }
+
+    const fn needs_query(self) -> bool {
+        matches!(self, Self::Kitty | Self::Sixel | Self::Iterm2)
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Source {
+    Env,
+    Config,
+    Tmux,
+    AsciiAuto,
+    Detected,
+    Fallback,
+}
+
+impl Source {
+    #[must_use]
+    pub const fn label(self) -> &'static str {
+        match self {
+            Self::Env => "env CLIFEXP_IMAGE_PROTOCOL",
+            Self::Config => "config image.protocol",
+            Self::Tmux => "tmux",
+            Self::AsciiAuto => "ascii auto rule",
+            Self::Detected => "detected",
+            Self::Fallback => "detection failed",
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Resolution {
+    Forced(Protocol, Source),
+    Detect,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct Overrides {
+    pub env: Option<ImageProtocol>,
+    pub config: ImageProtocol,
+    pub tmux: bool,
+    pub ascii_auto: bool,
+}
+
+impl Overrides {
+    #[must_use]
+    pub fn from_env(config: ImageProtocol) -> (Self, Option<String>) {
+        let env_value = std::env::var_os(ENV_PROTOCOL);
+        let tmux = std::env::var_os("TMUX").is_some_and(|v| !v.is_empty());
+        Self::from_parts(config, env_value.as_deref(), tmux, false)
+    }
+
+    #[must_use]
+    pub fn from_parts(
+        config: ImageProtocol,
+        env_value: Option<&OsStr>,
+        tmux: bool,
+        ascii_auto: bool,
+    ) -> (Self, Option<String>) {
+        let (env, warning) = match env_value.map(parse_env) {
+            None => (None, None),
+            Some(Ok(protocol)) => (Some(protocol), None),
+            Some(Err(warning)) => (None, Some(warning)),
+        };
+        let overrides = Self {
+            env,
+            config,
+            tmux,
+            ascii_auto,
+        };
+        (overrides, warning)
+    }
+}
+
+fn parse_env(value: &OsStr) -> Result<ImageProtocol, String> {
+    let text = value.to_string_lossy();
+    let protocol = match text.trim().to_ascii_lowercase().as_str() {
+        "" | "auto" => ImageProtocol::Auto,
+        "kitty" => ImageProtocol::Kitty,
+        "sixel" => ImageProtocol::Sixel,
+        "iterm2" => ImageProtocol::Iterm2,
+        "halfblocks" => ImageProtocol::Halfblocks,
+        "ascii" => ImageProtocol::Ascii,
+        "none" => ImageProtocol::None,
+        _ => {
+            return Err(format!(
+                "{ENV_PROTOCOL}={text:?} ignored: expected auto|kitty|sixel|iterm2|halfblocks|ascii|none"
+            ));
+        }
+    };
+    Ok(protocol)
+}
+
+#[must_use]
+pub fn resolve(overrides: &Overrides) -> Resolution {
+    if let Some(protocol) = overrides.env.and_then(Protocol::from_setting) {
+        return Resolution::Forced(protocol, Source::Env);
+    }
+    if let Some(protocol) = Protocol::from_setting(overrides.config) {
+        return Resolution::Forced(protocol, Source::Config);
+    }
+    if overrides.tmux {
+        return Resolution::Forced(Protocol::Halfblocks, Source::Tmux);
+    }
+    if overrides.ascii_auto {
+        return Resolution::Forced(Protocol::Ascii, Source::AsciiAuto);
+    }
+    Resolution::Detect
+}
+
+#[derive(Debug, Clone)]
+pub struct ImageSupport {
+    pub protocol: Protocol,
+    pub source: Source,
+    pub picker: Option<Picker>,
+    pub query_time: Option<Duration>,
+    pub warning: Option<String>,
+}
+
+impl ImageSupport {
+    #[must_use]
+    pub fn font_size(&self) -> Option<FontSize> {
+        self.picker.as_ref().map(Picker::font_size)
+    }
+
+    #[must_use]
+    pub fn messages(&self) -> Vec<(MessageLevel, String)> {
+        let mut details = vec![self.source.label().to_owned()];
+        if let Some(size) = self.font_size() {
+            details.push(format!("cell {}x{} px", size.width, size.height));
+        }
+        if let Some(elapsed) = self.query_time {
+            details.push(format!("query {} ms", elapsed.as_millis()));
+        }
+        if self.source == Source::Detected
+            && self.picker.as_ref().is_some_and(|p| p.capabilities().is_empty())
+        {
+            details.push("no capabilities reported".to_owned());
+        }
+        let mut out = vec![(
+            MessageLevel::Info,
+            format!(
+                "image protocol: {} ({})",
+                self.protocol.name(),
+                details.join(", ")
+            ),
+        )];
+        if let Some(warning) = &self.warning {
+            out.push((MessageLevel::Warn, warning.clone()));
+        }
+        out
+    }
+}
+
+impl Default for ImageSupport {
+    fn default() -> Self {
+        Self {
+            protocol: Protocol::Halfblocks,
+            source: Source::Fallback,
+            picker: None,
+            query_time: None,
+            warning: None,
+        }
+    }
+}
+
+#[must_use]
+pub fn detect(overrides: &Overrides) -> ImageSupport {
+    detect_with(overrides, query_stdio, Picker::halfblocks)
+}
+
+fn query_stdio() -> Result<Picker, String> {
+    let options = QueryStdioOptions {
+        timeout_ms: i32::try_from(QUERY_TIMEOUT.as_millis()).unwrap_or(i32::MAX),
+        ..QueryStdioOptions::default()
+    };
+    Picker::from_query_stdio_with_options(options).map_err(|err| err.to_string())
+}
+
+pub fn detect_with(
+    overrides: &Overrides,
+    query: impl FnOnce() -> Result<Picker, String>,
+    halfblocks: impl FnOnce() -> Picker,
+) -> ImageSupport {
+    let forced = match resolve(overrides) {
+        Resolution::Forced(protocol, source) if !protocol.needs_query() => {
+            let picker = protocol.picker_type().map(|_| halfblocks());
+            return ImageSupport {
+                protocol,
+                source,
+                picker,
+                ..ImageSupport::default()
+            };
+        }
+        Resolution::Forced(protocol, source) => Some((protocol, source)),
+        Resolution::Detect => None,
+    };
+
+    let started = Instant::now();
+    let queried = query();
+    let query_time = Some(started.elapsed());
+
+    match (queried, forced) {
+        (Ok(mut picker), Some((protocol, source))) => {
+            if let Some(kind) = protocol.picker_type() {
+                picker.set_protocol_type(kind);
+            }
+            ImageSupport {
+                protocol,
+                source,
+                picker: Some(picker),
+                query_time,
+                warning: None,
+            }
+        }
+        (Ok(picker), None) => ImageSupport {
+            protocol: Protocol::from_picker(picker.protocol_type()),
+            source: Source::Detected,
+            picker: Some(picker),
+            query_time,
+            warning: None,
+        },
+        (Err(err), Some((protocol, source))) => {
+            let mut picker = halfblocks();
+            if let Some(kind) = protocol.picker_type() {
+                picker.set_protocol_type(kind);
+            }
+            ImageSupport {
+                protocol,
+                source,
+                picker: Some(picker),
+                query_time,
+                warning: Some(format!(
+                    "terminal graphics query failed ({err}); using {} with a default cell size",
+                    protocol.name()
+                )),
+            }
+        }
+        (Err(err), None) => ImageSupport {
+            protocol: Protocol::Halfblocks,
+            source: Source::Fallback,
+            picker: Some(halfblocks()),
+            query_time,
+            warning: Some(format!(
+                "terminal graphics query failed ({err}); using halfblocks"
+            )),
+        },
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::cell::Cell;
+    use std::ffi::OsString;
+
+    use super::*;
+
+    fn overrides(
+        env: Option<ImageProtocol>,
+        config: ImageProtocol,
+        tmux: bool,
+        ascii_auto: bool,
+    ) -> Overrides {
+        Overrides {
+            env,
+            config,
+            tmux,
+            ascii_auto,
+        }
+    }
+
+    fn picker(protocol: ProtocolType) -> Picker {
+        let mut picker = Picker::halfblocks();
+        picker.set_protocol_type(protocol);
+        picker
+    }
+
+    #[test]
+    fn env_beats_config_tmux_and_ascii() {
+        let o = overrides(Some(ImageProtocol::Sixel), ImageProtocol::Kitty, true, true);
+        assert_eq!(resolve(&o), Resolution::Forced(Protocol::Sixel, Source::Env));
+    }
+
+    #[test]
+    fn config_beats_tmux_and_ascii() {
+        let o = overrides(None, ImageProtocol::Kitty, true, true);
+        assert_eq!(resolve(&o), Resolution::Forced(Protocol::Kitty, Source::Config));
+    }
+
+    #[test]
+    fn env_auto_falls_through_to_config() {
+        let o = overrides(Some(ImageProtocol::Auto), ImageProtocol::Iterm2, false, false);
+        assert_eq!(resolve(&o), Resolution::Forced(Protocol::Iterm2, Source::Config));
+    }
+
+    #[test]
+    fn tmux_beats_ascii_rule() {
+        let o = overrides(None, ImageProtocol::Auto, true, true);
+        assert_eq!(
+            resolve(&o),
+            Resolution::Forced(Protocol::Halfblocks, Source::Tmux)
+        );
+    }
+
+    #[test]
+    fn ascii_rule_beats_detection() {
+        let o = overrides(None, ImageProtocol::Auto, false, true);
+        assert_eq!(
+            resolve(&o),
+            Resolution::Forced(Protocol::Ascii, Source::AsciiAuto)
+        );
+    }
+
+    #[test]
+    fn detection_when_nothing_overrides() {
+        assert_eq!(resolve(&Overrides::default()), Resolution::Detect);
+    }
+
+    #[test]
+    fn config_none_and_ascii_are_explicit() {
+        let none = overrides(None, ImageProtocol::None, true, false);
+        assert_eq!(resolve(&none), Resolution::Forced(Protocol::None, Source::Config));
+        let ascii = overrides(Some(ImageProtocol::Ascii), ImageProtocol::Auto, false, false);
+        assert_eq!(resolve(&ascii), Resolution::Forced(Protocol::Ascii, Source::Env));
+    }
+
+    #[test]
+    fn env_value_parses_case_insensitively() {
+        let value = OsString::from("  KiTTy ");
+        let (o, warning) = Overrides::from_parts(ImageProtocol::Auto, Some(&value), false, false);
+        assert_eq!(o.env, Some(ImageProtocol::Kitty));
+        assert_eq!(warning, None);
+    }
+
+    #[test]
+    fn invalid_env_value_is_ignored_with_warning() {
+        let value = OsString::from("png");
+        let (o, warning) = Overrides::from_parts(ImageProtocol::Sixel, Some(&value), false, false);
+        assert_eq!(o.env, None);
+        assert!(
+            warning
+                .expect("warning")
+                .contains("CLIFEXP_IMAGE_PROTOCOL=\"png\" ignored")
+        );
+        assert_eq!(resolve(&o), Resolution::Forced(Protocol::Sixel, Source::Config));
+    }
+
+    #[test]
+    fn forced_halfblocks_ascii_and_none_skip_the_query() {
+        for (config, expected, has_picker) in [
+            (ImageProtocol::Halfblocks, Protocol::Halfblocks, true),
+            (ImageProtocol::Ascii, Protocol::Ascii, false),
+            (ImageProtocol::None, Protocol::None, false),
+        ] {
+            let o = overrides(None, config, false, false);
+            let support = detect_with(&o, || panic!("query must not run"), Picker::halfblocks);
+            assert_eq!(support.protocol, expected);
+            assert_eq!(support.source, Source::Config);
+            assert_eq!(support.picker.is_some(), has_picker);
+            assert_eq!(support.query_time, None);
+        }
+    }
+
+    #[test]
+    fn tmux_skips_the_query() {
+        let o = overrides(None, ImageProtocol::Auto, true, false);
+        let support = detect_with(&o, || panic!("query must not run"), Picker::halfblocks);
+        assert_eq!(support.protocol, Protocol::Halfblocks);
+        assert_eq!(support.source, Source::Tmux);
+    }
+
+    #[test]
+    fn detection_uses_the_picker_protocol() {
+        let support = detect_with(
+            &Overrides::default(),
+            || Ok(picker(ProtocolType::Kitty)),
+            || panic!("fallback must not run"),
+        );
+        assert_eq!(support.protocol, Protocol::Kitty);
+        assert_eq!(support.source, Source::Detected);
+        assert!(support.query_time.is_some());
+        assert_eq!(support.warning, None);
+    }
+
+    #[test]
+    fn forced_graphics_protocol_queries_for_cell_size_and_overrides_detection() {
+        let queried = Cell::new(false);
+        let o = overrides(Some(ImageProtocol::Iterm2), ImageProtocol::Auto, true, false);
+        let support = detect_with(
+            &o,
+            || {
+                queried.set(true);
+                Ok(picker(ProtocolType::Halfblocks))
+            },
+            || panic!("fallback must not run"),
+        );
+        assert!(queried.get());
+        assert_eq!(support.protocol, Protocol::Iterm2);
+        assert_eq!(support.source, Source::Env);
+        assert_eq!(
+            support.picker.as_ref().map(Picker::protocol_type),
+            Some(ProtocolType::Iterm2)
+        );
+    }
+
+    #[test]
+    fn query_error_falls_back_to_halfblocks_with_warning() {
+        let support = detect_with(
+            &Overrides::default(),
+            || Err("No response from stdin".to_owned()),
+            Picker::halfblocks,
+        );
+        assert_eq!(support.protocol, Protocol::Halfblocks);
+        assert_eq!(support.source, Source::Fallback);
+        assert!(
+            support
+                .warning
+                .as_deref()
+                .is_some_and(|w| w.contains("No response"))
+        );
+    }
+
+    #[test]
+    fn query_error_keeps_an_explicit_protocol() {
+        let o = overrides(None, ImageProtocol::Sixel, false, false);
+        let support = detect_with(&o, || Err("io".to_owned()), Picker::halfblocks);
+        assert_eq!(support.protocol, Protocol::Sixel);
+        assert_eq!(
+            support.picker.as_ref().map(Picker::protocol_type),
+            Some(ProtocolType::Sixel)
+        );
+        assert!(support.warning.is_some());
+    }
+
+    #[test]
+    fn messages_report_protocol_source_and_cell_size() {
+        let support = ImageSupport {
+            protocol: Protocol::Kitty,
+            source: Source::Detected,
+            picker: Some(picker(ProtocolType::Kitty)),
+            query_time: Some(Duration::from_millis(12)),
+            warning: Some("careful".to_owned()),
+        };
+        assert_eq!(
+            support.messages(),
+            vec![
+                (
+                    MessageLevel::Info,
+                    "image protocol: kitty (detected, cell 10x20 px, query 12 ms, no capabilities reported)"
+                        .to_owned()
+                ),
+                (MessageLevel::Warn, "careful".to_owned()),
+            ]
+        );
+    }
+
+    #[test]
+    fn query_timeout_is_capped_at_200_ms() {
+        assert_eq!(QUERY_TIMEOUT, Duration::from_millis(200));
+    }
+}

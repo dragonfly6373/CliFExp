@@ -1,5 +1,4 @@
 mod cli;
-mod image;
 
 use std::io::{self, Write as _};
 use std::mem::ManuallyDrop;
@@ -10,12 +9,12 @@ use std::sync::Arc;
 use clap::Parser;
 use clifexp_core::event::{self, AppEvent, TickThread};
 use clifexp_core::runtime::EffectRuntime;
-use clifexp_core::state::{self, AppState};
+use clifexp_core::state::{self, AppState, MessageLevel};
 use clifexp_engine as _;
 use clifexp_platform::config::{self, LoadOutcome};
 use clifexp_platform::vfs::VfsRegistry;
 use clifexp_render as _;
-use clifexp_tui::{input, terminal, ui};
+use clifexp_tui::{image, input, terminal, ui};
 use ratatui::Terminal;
 use ratatui::backend::CrosstermBackend;
 
@@ -68,12 +67,20 @@ fn run_ui(
     app.apply_loaded_config(loaded_config);
     app.config.no_color = ui::no_color_from_env();
     app.config.home_dir = home_dir_from_env();
+    let (overrides, env_warning) = image::Overrides::from_env(app.config.file.image.protocol);
 
     let mut term = ManuallyDrop::new(Terminal::new(CrosstermBackend::new(io::stdout()))?);
     if let Ok(size) = term.size() {
         app.viewport_size = (size.width, size.height);
     }
-    term.draw(|frame| ui::draw(&app, frame))?;
+    term.draw(|frame| ui::draw(&app, frame, image::Protocol::Halfblocks.name()))?;
+
+    let images = image::detect(&overrides);
+    if let Some(warning) = env_warning {
+        app.messages.push((MessageLevel::Warn, warning));
+    }
+    app.messages.extend(images.messages());
+    let protocol_label = images.protocol.name();
     panic_if_requested();
 
     input::spawn_input_thread(event_tx.clone())?;
@@ -95,7 +102,7 @@ fn run_ui(
         |effect| runtime.dispatch(effect),
         |s| s.dirty,
         |s| {
-            term.draw(|frame| ui::draw(s, frame))?;
+            term.draw(|frame| ui::draw(s, frame, protocol_label))?;
             s.dirty = false;
             Ok(())
         },

@@ -15,7 +15,7 @@ const SPINNER_ASCII: [&str; 4] = ["|", "/", "-", "\\"];
 const STATUS_CWD_MAX: usize = 40;
 pub(crate) const MAX_CANDIDATES: usize = 8;
 
-pub fn render(state: &AppState, frame: &mut Frame<'_>, area: Rect, theme: &Theme) {
+pub fn render(state: &AppState, frame: &mut Frame<'_>, area: Rect, theme: &Theme, image_protocol: &str) {
     if area.width == 0 || area.height == 0 {
         return;
     }
@@ -38,7 +38,7 @@ pub fn render(state: &AppState, frame: &mut Frame<'_>, area: Rect, theme: &Theme
         return;
     }
 
-    let segments = build_segments(state, theme);
+    let segments = build_segments(state, theme, image_protocol);
     let mut spans: Vec<Span<'_>> = Vec::with_capacity(segments.len().saturating_mul(2));
     for (idx, seg) in segments.into_iter().enumerate() {
         if idx > 0 {
@@ -98,7 +98,7 @@ fn candidate_spans<'a>(view: &'a CompletionView, theme: &Theme) -> Vec<Span<'a>>
     spans
 }
 
-fn build_segments(state: &AppState, theme: &Theme) -> Vec<String> {
+fn build_segments(state: &AppState, theme: &Theme, image_protocol: &str) -> Vec<String> {
     if let Overlay::Image(modal) = &state.overlay {
         let mut segs = Vec::new();
         let file = modal
@@ -109,6 +109,7 @@ fn build_segments(state: &AppState, theme: &Theme) -> Vec<String> {
         if let Some((w, h)) = modal.decoded_size {
             segs.push(format!("{w}{}{h}", theme.symbols.cross));
         }
+        segs.push(image_protocol.to_owned());
         segs.push("n/p: Next/Prev  Esc: Close".to_owned());
         return segs;
     }
