@@ -51,6 +51,11 @@ pub fn render(state: &AppState, frame: &mut Frame<'_>, area: Rect, theme: &Theme
                     }
                 }
             };
+            let raw = if theme.ascii {
+                crate::ui::ascii_text(&raw).into_owned()
+            } else {
+                raw
+            };
             let active = idx == state.tabs.active;
             let text = if active { format!("[{raw}]") } else { raw };
             let width = text.chars().count();

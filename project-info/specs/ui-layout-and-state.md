@@ -216,3 +216,7 @@ drop columns in this order: perms, mtime, size.
 - Borders: `BorderType::Rounded` for the modal, plain for the preview divider.
 - `NO_COLOR` is honored (styles drop to bold/underline/reverse only).
 - **ASCII mode** (adr/0014): when the charset isn't UTF-8 (a legacy Windows code page, `TERM=dumb`, or a non-UTF-8 locale), borders use `+ - |`, and `↪ • ☐ ☑ │ ‹ ›` become `> * [ ] [x] | < >`. Snapshot variants are required for the main views.
+  - Verified (T049, `crates/clifexp-tui/src/term_caps.rs`, `ui/mod.rs`): `TermEnv::ascii_rule()` sets `Config.ascii` at startup, and the same value is the
+    image protocol's ASCII auto rule. `ui::ASCII_BORDER` (`+ - |`) draws the modal and the preview divider; `Symbols::ASCII` gives ` | `, `< `/` >`, `...` and `x`;
+    `ui::ascii_text` rewrites `… ✓ — – ‹ › × │ • ↪ ☐ ☑ → ←` in status messages, status segments and tab labels (shortened paths included). Other non-ASCII text
+    (file names) is shown as is. Snapshots: `explorer_ascii_glyphs_80x12`, `doc_tab_ascii_glyphs_80x12`, `image_modal_ascii_{16_colors,mono}_60x20`.

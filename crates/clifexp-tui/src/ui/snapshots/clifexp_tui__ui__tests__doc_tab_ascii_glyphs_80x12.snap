@@ -1,0 +1,41 @@
+---
+source: crates/clifexp-tui/src/ui/tests.rs
+expression: "render_snapshot(&state, 80, 12)"
+---
+┌────────────────────────────────────────────────────────────────────────────────┐
+│< [3: quarterly-financial-summary-report-2026.pdf] >                            │
+│                                                                                │
+│                                                                                │
+│                                                                                │
+│                                                                                │
+│                                                                                │
+│                                                                                │
+│                                                                                │
+│                                                                                │
+│                                                                                │
+│TAB 3/5 | PDF | Line 1 | Ctrl+Tab: Next Tab  :q Close Tab                       │
+│Press : for commands, / to filter                                               │
+└────────────────────────────────────────────────────────────────────────────────┘
+styles:
+  row 0 [0..2]: fg=Yellow bg=DarkGray mod=BOLD
+  row 0 [2..50]: fg=Cyan bg=DarkGray mod=BOLD|REVERSED
+  row 0 [50..52]: fg=Yellow bg=DarkGray mod=BOLD
+  row 0 [52..80]: fg=White bg=DarkGray
+  row 1 [0..80]: default
+  row 2 [0..80]: default
+  row 3 [0..80]: default
+  row 4 [0..80]: default
+  row 5 [0..80]: default
+  row 6 [0..80]: default
+  row 7 [0..80]: default
+  row 8 [0..80]: default
+  row 9 [0..80]: default
+  row 10 [0..7]: fg=White bg=DarkGray
+  row 10 [7..10]: fg=Gray bg=DarkGray
+  row 10 [10..13]: fg=White bg=DarkGray
+  row 10 [13..16]: fg=Gray bg=DarkGray
+  row 10 [16..22]: fg=White bg=DarkGray
+  row 10 [22..25]: fg=Gray bg=DarkGray
+  row 10 [25..80]: fg=White bg=DarkGray
+  row 11 [0..33]: fg=DarkGray
+  row 11 [33..80]: default

@@ -3,11 +3,12 @@ use std::path::Path;
 use clifexp_core::state::{AppState, ImageModalState, Overlay};
 use ratatui::Frame;
 use ratatui::layout::{Alignment, Constraint, Flex, Layout, Rect};
+use ratatui::symbols;
 use ratatui::text::Line;
-use ratatui::widgets::{Block, BorderType, Clear, Paragraph, Wrap};
+use ratatui::widgets::{Block, Clear, Paragraph, Wrap};
 
 use crate::image::{ImageView, Protocol};
-use crate::ui::Theme;
+use crate::ui::{ASCII_BORDER, Theme};
 
 pub const MIN_WIDTH: u16 = 20;
 pub const MIN_HEIGHT: u16 = 8;
@@ -57,10 +58,10 @@ pub fn render(
         return;
     }
     let block = Block::bordered()
-        .border_type(if theme.ascii {
-            BorderType::Plain
+        .border_set(if theme.ascii {
+            ASCII_BORDER
         } else {
-            BorderType::Rounded
+            symbols::border::ROUNDED
         })
         .border_style(theme.modal_border)
         .title(Line::from(format!(" {} ", file_name(modal))).style(theme.modal_title))
@@ -79,23 +80,19 @@ pub fn render(
     } else if let Some(err) = &modal.error {
         message(frame, inner, err, theme.msg_error);
     } else if let Some(image) = &modal.decoded {
-        if images.support.picker.is_some() {
-            images.render(modal, image, inner, frame.buffer_mut());
-        } else {
-            message(
-                frame,
-                inner,
-                "ascii image rendering is not available yet",
-                theme.modal_hint,
-            );
-        }
+        images.render(modal, image, inner, frame.buffer_mut());
     } else {
         let spinner = if theme.ascii {
             SPINNER_ASCII[usize::from(state.status.spinner_tick) % SPINNER_ASCII.len()]
         } else {
             SPINNER_UTF8[usize::from(state.status.spinner_tick) % SPINNER_UTF8.len()]
         };
-        message(frame, inner, &format!("{spinner} Loading…"), theme.modal_hint);
+        message(
+            frame,
+            inner,
+            &format!("{spinner} Loading{}", theme.symbols.ellipsis),
+            theme.modal_hint,
+        );
     }
 }
 

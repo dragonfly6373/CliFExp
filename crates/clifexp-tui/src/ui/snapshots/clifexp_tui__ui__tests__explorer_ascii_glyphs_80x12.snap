@@ -1,0 +1,34 @@
+---
+source: crates/clifexp-tui/src/ui/tests.rs
+expression: snapshot
+---
+┌────────────────────────────────────────────────────────────────────────────────┐
+│[1: Explorer ~/projects/clifexp] >                                              │
+│  Name                                                     Size Modified        │
+│  src/                                                        - -               │
+│  Cargo.toml                                                128 -               │
+│  .gitignore                                                128 -               │
+│                                                                                │
+│                                                                                │
+│                                                                                │
+│                                                                                │
+│                                                                                │
+│ok cp a.txt b.txt - done...                                                     │
+│Press : for commands, / to filter                                               │
+└────────────────────────────────────────────────────────────────────────────────┘
+styles:
+  row 0 [0..32]: fg=Cyan bg=DarkGray mod=BOLD|REVERSED
+  row 0 [32..34]: fg=Yellow bg=DarkGray mod=BOLD
+  row 0 [34..80]: fg=White bg=DarkGray
+  row 1 [0..80]: fg=DarkGray mod=BOLD
+  row 2 [0..80]: fg=Blue mod=BOLD|REVERSED
+  row 3 [0..80]: default
+  row 4 [0..80]: fg=DarkGray
+  row 5 [0..80]: default
+  row 6 [0..80]: default
+  row 7 [0..80]: default
+  row 8 [0..80]: default
+  row 9 [0..80]: default
+  row 10 [0..80]: fg=Cyan bg=DarkGray mod=BOLD
+  row 11 [0..33]: fg=DarkGray
+  row 11 [33..80]: default

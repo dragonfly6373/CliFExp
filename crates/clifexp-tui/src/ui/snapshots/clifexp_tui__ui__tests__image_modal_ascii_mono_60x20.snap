@@ -1,0 +1,52 @@
+---
+source: crates/clifexp-tui/src/ui/tests.rs
+expression: "ascii_modal_snapshot(ColorDepth::Mono, true)"
+---
+┌────────────────────────────────────────────────────────────┐
+│[1: Explorer ~/projects/clifexp]                            │
+│  Name                                                  Size│
+│  src/                                                     -│
+│  Carg+ sunset.jpg ----------------------------------+   128│
+│  .git|                                              |   128│
+│      |             ..........::::::::::---------=   |      │
+│      |             ..........::::::::::---------=   |      │
+│      |             ..........::::::::::---------=   |      │
+│      |             ..........::::::::::---------=   |      │
+│      |       ....::::----====++++****####%%%%@@@@   |      │
+│      |       ....::::----====++++****####%%%%@@@@   |      │
+│      |       ....::::----====++++****####%%%%@@@@   |      │
+│      |       ....::::----====++++****####%%%%@@@@   |      │
+│      |                                              |      │
+│      |                                              |      │
+│      +----- < Prev (h/p)   2/3   Next (l/n) > ------+      │
+│                                                            │
+│                                                            │
+│sunset.jpg (2/3) | 40x16 | ascii | n/p: Next/Prev  Esc: Clos│
+│Press : for commands, / to filter                           │
+└────────────────────────────────────────────────────────────┘
+styles:
+  row 0 [0..32]: mod=REVERSED
+  row 0 [32..60]: default
+  row 1 [0..60]: mod=BOLD|UNDERLINED
+  row 2 [0..60]: mod=BOLD|REVERSED
+  row 3 [0..7]: default
+  row 3 [7..19]: mod=BOLD
+  row 3 [19..60]: default
+  row 4 [0..6]: mod=DIM
+  row 4 [6..54]: default
+  row 4 [54..60]: mod=DIM
+  row 5 [0..60]: default
+  row 6 [0..60]: default
+  row 7 [0..60]: default
+  row 8 [0..60]: default
+  row 9 [0..60]: default
+  row 10 [0..60]: default
+  row 11 [0..60]: default
+  row 12 [0..60]: default
+  row 13 [0..60]: default
+  row 14 [0..60]: default
+  row 15 [0..60]: default
+  row 16 [0..60]: default
+  row 17 [0..60]: default
+  row 18 [0..60]: mod=REVERSED
+  row 19 [0..60]: default

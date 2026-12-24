@@ -47,5 +47,9 @@ insta.workspace = true
 name = "explorer"
 harness = false
 
+[[bench]]
+name = "ascii"
+harness = false
+
 [lints]
 workspace = true

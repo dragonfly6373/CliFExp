@@ -19,6 +19,9 @@ use ratatui_image::protocol::StatefulProtocol;
 use ratatui_image::thread::{ResizeRequest, ResizeResponse, ThreadProtocol};
 use ratatui_image::{FontSize, Resize, StatefulImage};
 
+use crate::ascii::AsciiArt;
+use crate::term_caps::ColorDepth;
+
 pub const KITTY_DELETE_ALL: &str = "\x1b_Ga=d,d=A,q=2\x1b\\";
 
 pub const ENV_PROTOCOL: &str = "CLIFEXP_IMAGE_PROTOCOL";
@@ -123,10 +126,10 @@ pub struct Overrides {
 
 impl Overrides {
     #[must_use]
-    pub fn from_env(config: ImageProtocol) -> (Self, Option<String>) {
+    pub fn from_env(config: ImageProtocol, ascii_auto: bool) -> (Self, Option<String>) {
         let env_value = std::env::var_os(ENV_PROTOCOL);
         let tmux = std::env::var_os("TMUX").is_some_and(|v| !v.is_empty());
-        Self::from_parts(config, env_value.as_deref(), tmux, false)
+        Self::from_parts(config, env_value.as_deref(), tmux, ascii_auto)
     }
 
     #[must_use]
@@ -338,6 +341,7 @@ pub struct ShownKey {
 enum Proto {
     Sync(StatefulProtocol),
     Threaded(ThreadProtocol),
+    Ascii(AsciiArt),
 }
 
 struct Shown {
@@ -353,6 +357,7 @@ struct ResizeWorker {
 
 pub struct ImageView {
     pub support: ImageSupport,
+    pub color: ColorDepth,
     worker: Option<ResizeWorker>,
     shown: Option<Shown>,
     drawn: Option<ShownKey>,
@@ -364,6 +369,7 @@ impl ImageView {
     pub const fn new(support: ImageSupport) -> Self {
         Self {
             support,
+            color: ColorDepth::TrueColor,
             worker: None,
             shown: None,
             drawn: None,
@@ -477,7 +483,18 @@ impl ImageView {
             zoom: modal.zoom,
             area,
         };
-        if self.shown.as_ref().is_none_or(|shown| shown.key != key) {
+        if self.support.protocol == Protocol::Ascii {
+            if self.shown.as_ref().is_none_or(|shown| shown.key != key) {
+                let prepared = prepare(image, modal, self.pixel_box(area)).into_rgba8();
+                let art = AsciiArt::new(&prepared, self.color, area.as_size());
+                let size = Some(art.size());
+                self.shown = Some(Shown {
+                    key,
+                    proto: Proto::Ascii(art),
+                    size,
+                });
+            }
+        } else if self.shown.as_ref().is_none_or(|shown| shown.key != key) {
             let Some(picker) = self.support.picker.as_ref() else {
                 return;
             };
@@ -496,6 +513,7 @@ impl ImageView {
         let size = match &shown.proto {
             Proto::Sync(proto) => Some(proto.size_for(Resize::Fit(None), area.as_size())),
             Proto::Threaded(proto) => proto.size_for(Resize::Fit(None), area.as_size()),
+            Proto::Ascii(art) => Some(art.size()),
         };
         if size.is_some() {
             shown.size = size;
@@ -504,6 +522,7 @@ impl ImageView {
         match &mut shown.proto {
             Proto::Sync(proto) => StatefulImage::default().render(target, buf, proto),
             Proto::Threaded(proto) => StatefulImage::default().render(target, buf, proto),
+            Proto::Ascii(art) => art.render(target, buf),
         }
         self.drawn = Some(key);
     }

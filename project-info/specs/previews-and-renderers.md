@@ -43,7 +43,7 @@ Size guards: text > 20 MB → only the first 20 MB is loaded, and a banner says 
 - **TUI verified layout (T047, `crates/clifexp-tui/src/ui/modal.rs`):**
   - The modal covers `image.modal_percent` of the frame (clamped 10–100, at least 20×8 cells), or the whole frame in fullscreen. A rounded border (plain when ASCII glyphs are on).
   - Body: the image centered in the inner area, `⠋ Loading…` while decoding, the decode error in the error color, `image preview is off (image.protocol = none)`
-    for `none`. Until T049 the `ascii` protocol shows `ascii image rendering is not available yet`.
+    for `none`. The `ascii` protocol draws the luminance-ramp renderer (T049).
   - The inner area in pixels (cells × font size) is sent as `AppEvent::ImageViewport` from the draw loop when it changes.
 
 ### 2.2 Rendering & Protocol Selection
@@ -71,6 +71,19 @@ Size guards: text > 20 MB → only the first 20 MB is loaded, and a banner says 
   - `Picker::from_query_stdio()` runs at startup (after entering the alt screen) and detects Kitty, Sixel and iTerm2 support plus the cell size.
   - Overrides: config `image.protocol = "auto|kitty|sixel|iterm2|halfblocks|ascii|none"` and env `CLIFEXP_IMAGE_PROTOCOL`.
   - **ASCII fallback** (adr/0014): luminance-ramp renderer for legacy Windows conhost or `TERM=dumb`/non-UTF-8 locales. Precedence: env > config > tmux rule > ASCII auto rule > picker detection.
+  - Verified ASCII behavior (T049):
+    - Auto rule (`term_caps::TermEnv::ascii_rule`, pure and tested): `TERM=dumb` always; on Windows, a console whose output code page isn't 65001, or a
+      legacy conhost (no `WT_SESSION`, no `TERM_PROGRAM`) whose font isn't TrueType; on Unix, the first non-empty of `LC_ALL`/`LC_CTYPE`/`LANG` without a
+      `.UTF-8`/`.utf8` charset (an unset locale counts as `C`, so ASCII). Without a Windows console (mintty, redirected output) only `TERM=dumb` applies.
+      The console facts come from `clifexp_platform::console::console_info()` (`GetConsoleOutputCP`, `GetCurrentConsoleFontEx`; the Win32 shim of adr/0002).
+    - Color depth (`TermEnv::color_depth`): `NO_COLOR` or `TERM=dumb` → mono; `COLORTERM=truecolor|24bit` or Windows Terminal → truecolor;
+      `TERM=*256color*` → 256; otherwise 16. `:messages` gets `terminal: <ascii|unicode> glyphs, <depth>` at startup.
+    - Renderer (`crates/clifexp-tui/src/ascii.rs`): one cell per 1×2 pixels (the view box is cells × (1, 2)), alpha blended over black, luminance
+      `(54r + 183g + 19b) / 256` mapped to ` .:-=+*#%@`, the foreground quantized to truecolor, the xterm 256 palette (6×6×6 cube or gray ramp,
+      whichever is nearer), the 16 ANSI colors without black, or no color. Blank cells keep the background. Rotation and zoom cropping are applied first, and
+      the cell grid is cached until the image, zoom, rotation or area changes.
+    - Bench (`cargo bench -p clifexp-tui --bench ascii`): building and drawing a 200×60 frame from a 200×120 image takes 0.23 ms (truecolor),
+      0.40 ms (256) and 0.63 ms (16); a full 200×60 frame with the fullscreen modal takes 1.0 ms. Budget: 4 ms.
   - tmux: if `$TMUX` is set, force `halfblocks` unless config overrides.
   - Verified behavior (T045, `crates/clifexp-tui/src/image.rs`):
     - `image::resolve` is the pure precedence function. An env value of `auto` (or empty) falls through to the config. An unknown env value is
@@ -83,7 +96,7 @@ Size guards: text > 20 MB → only the first 20 MB is loaded, and a banner says 
     - `:messages` gets one info line: `image protocol: <name> (<source>[, cell WxH px][, query N ms][, no capabilities reported])`, where
       the source is `detected`, `env CLIFEXP_IMAGE_PROTOCOL`, `config image.protocol`, `tmux`, `ascii auto rule` or `detection failed`.
     - The image-modal status line shows the protocol name after the `W×H` segment (ui-layout-and-state.md).
-    - The ASCII auto rule is an input of `resolve` but is passed as `false` until T049 implements its detection.
+    - The ASCII auto rule is an input of `resolve`, computed by `term_caps::TermEnv::ascii_rule` (T049).
     - Known limit: a terminal that answers after the 200 ms cap leaves its reply in stdin, and the input thread reads it as keys. Watch for it over slow SSH links in T062.
   - Overlay cleanup (T047): `ImageView` (`crates/clifexp-tui/src/image.rs`) remembers what it drew. When a graphics protocol (kitty, sixel, iterm2)
     image goes away or changes (close, next/previous, resize, zoom, rotate), the draw loop writes `\x1b_Ga=d,d=A,q=2\x1b\\` for Kitty, clears the terminal and redraws.

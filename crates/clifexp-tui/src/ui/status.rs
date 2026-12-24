@@ -34,6 +34,11 @@ pub fn render(state: &AppState, frame: &mut Frame<'_>, area: Rect, theme: &Theme
             MessageLevel::Warn => (theme.msg_warn, format!("WARN: {}", msg.text)),
             MessageLevel::Error => (theme.msg_error, format!("ERROR: {}", msg.text)),
         };
+        let text = if theme.ascii {
+            crate::ui::ascii_text(&text).into_owned()
+        } else {
+            text
+        };
         frame.render_widget(Paragraph::new(Line::from(text)).style(style), area);
         return;
     }
@@ -44,6 +49,11 @@ pub fn render(state: &AppState, frame: &mut Frame<'_>, area: Rect, theme: &Theme
         if idx > 0 {
             spans.push(Span::styled(theme.symbols.sep, theme.status_sep));
         }
+        let seg = if theme.ascii {
+            crate::ui::ascii_text(&seg).into_owned()
+        } else {
+            seg
+        };
         spans.push(Span::styled(seg, theme.status_bar));
     }
     frame.render_widget(Paragraph::new(Line::from(spans)).style(theme.status_bar), area);

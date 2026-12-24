@@ -13,7 +13,10 @@ use std::ffi::OsStr;
 
 use ratatui::Frame;
 use ratatui::layout::Rect;
+use std::borrow::Cow;
+
 use ratatui::style::{Color, Modifier, Style};
+use ratatui::symbols;
 use ratatui::text::Line;
 use ratatui::widgets::Paragraph;
 
@@ -46,6 +49,52 @@ impl Symbols {
         ellipsis: "...",
         cross: "x",
     };
+}
+
+pub const ASCII_BORDER: symbols::border::Set<'static> = symbols::border::Set {
+    top_left: "+",
+    top_right: "+",
+    bottom_left: "+",
+    bottom_right: "+",
+    vertical_left: "|",
+    vertical_right: "|",
+    horizontal_top: "-",
+    horizontal_bottom: "-",
+};
+
+const ASCII_REPLACEMENTS: [(char, &str); 14] = [
+    ('…', "..."),
+    ('✓', "ok"),
+    ('—', "-"),
+    ('–', "-"),
+    ('‹', "<"),
+    ('›', ">"),
+    ('×', "x"),
+    ('│', "|"),
+    ('•', "*"),
+    ('↪', ">"),
+    ('☐', "[ ]"),
+    ('☑', "[x]"),
+    ('→', "->"),
+    ('←', "<-"),
+];
+
+#[must_use]
+pub fn ascii_text(text: &str) -> Cow<'_, str> {
+    if !text
+        .chars()
+        .any(|ch| ASCII_REPLACEMENTS.iter().any(|(glyph, _)| *glyph == ch))
+    {
+        return Cow::Borrowed(text);
+    }
+    let mut out = String::with_capacity(text.len());
+    for ch in text.chars() {
+        match ASCII_REPLACEMENTS.iter().find(|(glyph, _)| *glyph == ch) {
+            Some((_, replacement)) => out.push_str(replacement),
+            None => out.push(ch),
+        }
+    }
+    Cow::Owned(out)
 }
 
 #[derive(Debug, Clone, Copy)]

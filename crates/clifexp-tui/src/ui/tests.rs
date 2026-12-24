@@ -14,7 +14,8 @@ use ratatui::buffer::Buffer;
 use ratatui::layout::{Position, Rect};
 use ratatui::style::{Color, Modifier, Style};
 
-use crate::image::{ImageView, Protocol};
+use crate::image::{ImageSupport, ImageView, Protocol, Source};
+use crate::term_caps::ColorDepth;
 use crate::ui::{draw, is_no_color_env, layout};
 use clifexp_core::event::AppEvent;
 use clifexp_core::state::{
@@ -1085,4 +1086,147 @@ fn completion_status_line_shows_at_most_eight_candidates() {
         "{:?}",
         row_text(&buffer, 29)
     );
+}
+
+fn gradient(width: u32, height: u32) -> Arc<DecodedImage> {
+    let mut rgba = Vec::new();
+    for y in 0..height {
+        for x in 0..width {
+            let value = u8::try_from(x * 255 / (width - 1)).unwrap_or(u8::MAX);
+            if y < height / 2 {
+                rgba.extend_from_slice(&[value, value / 4, value / 4, 255]);
+            } else {
+                rgba.extend_from_slice(&[value, value, value, 255]);
+            }
+        }
+    }
+    Arc::new(DecodedImage {
+        width,
+        height,
+        source_width: width,
+        source_height: height,
+        rgba,
+    })
+}
+
+fn ascii_view(color: ColorDepth) -> ImageView {
+    let mut images = ImageView::new(ImageSupport {
+        protocol: Protocol::Ascii,
+        source: Source::AsciiAuto,
+        picker: None,
+        query_time: None,
+        warning: None,
+    });
+    images.color = color;
+    images
+}
+
+fn ascii_modal_snapshot(color: ColorDepth, no_color: bool) -> String {
+    let mut state = modal_state(1);
+    state.config.ascii = true;
+    state.config.no_color = no_color;
+    if let Overlay::Image(modal) = &mut state.overlay {
+        modal.decoded = Some(gradient(40, 16));
+        modal.decoded_size = Some((40, 16));
+    }
+    let mut images = ascii_view(color);
+    let (buffer, cursor) = render_with_view(&state, 60, 20, &mut images);
+    format_snapshot(&buffer, cursor)
+}
+
+#[test]
+fn image_modal_ascii_16_colors_60x20() {
+    insta::assert_snapshot!(ascii_modal_snapshot(ColorDepth::Ansi16, false));
+}
+
+#[test]
+fn image_modal_ascii_mono_60x20() {
+    insta::assert_snapshot!(ascii_modal_snapshot(ColorDepth::Mono, true));
+}
+
+#[test]
+fn ascii_modal_view_box_uses_one_by_two_pixel_cells() {
+    let state = modal_state(1);
+    let images = ascii_view(ColorDepth::Ansi16);
+    let view_box = crate::ui::image_view_box(&state, Rect::new(0, 0, 60, 20), &images);
+    let inner = crate::ui::modal::inner_area(crate::ui::modal::outer_area(
+        &state,
+        match &state.overlay {
+            Overlay::Image(modal) => modal,
+            _ => unreachable!(),
+        },
+        Rect::new(0, 0, 60, 20),
+        layout::split(Rect::new(0, 0, 60, 20)).viewport,
+    ));
+    assert_eq!(
+        view_box,
+        Some((u32::from(inner.width), u32::from(inner.height) * 2))
+    );
+}
+
+#[test]
+fn ascii_loading_and_error_bodies_use_ascii_glyphs() {
+    let mut state = modal_state(1);
+    state.config.ascii = true;
+    let mut images = ascii_view(ColorDepth::Ansi16);
+    let (buffer, _) = render_with_view(&state, 60, 20, &mut images);
+    let text: String = (0..20u16)
+        .flat_map(|y| (0..60u16).map(move |x| (x, y)))
+        .map(|(x, y)| buffer[(x, y)].symbol().to_owned())
+        .collect();
+    assert!(text.contains("| Loading..."), "{text}");
+    assert!(text.is_ascii(), "{text}");
+}
+
+#[test]
+fn explorer_ascii_glyphs_80x12() {
+    let mut state = five_tab_overflow_state();
+    state.config.ascii = true;
+    let _ = state.tabs.select(0);
+    state.set_info("✓ cp a.txt b.txt — done…");
+    let (buffer, _) = render_frame(&state, 80, 12);
+    let snapshot = format_snapshot(&buffer, None);
+    let body: String = snapshot.lines().skip(1).take(12).collect();
+    assert!(
+        body.chars()
+            .filter(|ch| !matches!(ch, '│'))
+            .all(|ch| ch.is_ascii()),
+        "{snapshot}"
+    );
+    insta::assert_snapshot!(snapshot);
+}
+
+#[test]
+fn doc_tab_ascii_glyphs_80x12() {
+    let mut state = five_tab_overflow_state();
+    state.config.ascii = true;
+    insta::assert_snapshot!(render_snapshot(&state, 80, 12));
+}
+
+#[test]
+fn ascii_text_replaces_known_glyphs_only() {
+    assert_eq!(
+        crate::ui::ascii_text("✓ done… 3×4 ‹a› — ☐"),
+        "ok done... 3x4 <a> - [ ]"
+    );
+    assert!(matches!(
+        crate::ui::ascii_text("plain"),
+        std::borrow::Cow::Borrowed("plain")
+    ));
+    assert_eq!(crate::ui::ascii_text("日本"), "日本");
+}
+
+#[test]
+fn shortened_paths_use_ascii_in_ascii_mode() {
+    let mut state = base_state();
+    state.config.ascii = true;
+    state.explorer.cwd.path =
+        PathBuf::from("/srv/very/long/directory/structure/that/needs/shortening/in/the/tab/bar/pics");
+    let (buffer, _) = render_frame(&state, 60, 12);
+    let text: String = (0..12u16)
+        .flat_map(|y| (0..60u16).map(move |x| (x, y)))
+        .map(|(x, y)| buffer[(x, y)].symbol().to_owned())
+        .collect();
+    assert!(text.contains("..."), "{text}");
+    assert!(text.is_ascii(), "{text}");
 }

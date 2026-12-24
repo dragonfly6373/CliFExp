@@ -14,7 +14,7 @@ use clifexp_engine as _;
 use clifexp_platform::config::{self, LoadOutcome};
 use clifexp_platform::vfs::VfsRegistry;
 use clifexp_render as _;
-use clifexp_tui::{image, input, terminal, ui};
+use clifexp_tui::{image, input, term_caps, terminal, ui};
 use ratatui::Terminal;
 use ratatui::backend::CrosstermBackend;
 use ratatui::layout::Rect;
@@ -68,7 +68,11 @@ fn run_ui(
     app.apply_loaded_config(loaded_config);
     app.config.no_color = ui::no_color_from_env();
     app.config.home_dir = home_dir_from_env();
-    let (overrides, env_warning) = image::Overrides::from_env(app.config.file.image.protocol);
+    let term_env = term_caps::TermEnv::from_env(app.config.no_color);
+    app.config.ascii = term_env.ascii_rule();
+    let color = term_env.color_depth();
+    let (overrides, env_warning) =
+        image::Overrides::from_env(app.config.file.image.protocol, app.config.ascii);
 
     let mut term = ManuallyDrop::new(Terminal::new(CrosstermBackend::new(io::stdout()))?);
     if let Ok(size) = term.size() {
@@ -82,7 +86,16 @@ fn run_ui(
         app.messages.push((MessageLevel::Warn, warning));
     }
     app.messages.extend(support.messages());
+    app.messages.push((
+        MessageLevel::Info,
+        format!(
+            "terminal: {} glyphs, {}",
+            if app.config.ascii { "ascii" } else { "unicode" },
+            color.name()
+        ),
+    ));
     let mut images = image::ImageView::new(support);
+    images.color = color;
     images.spawn_worker({
         let tx = event_tx.clone();
         move || {
