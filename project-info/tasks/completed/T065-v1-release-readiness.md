@@ -7,7 +7,7 @@
 - **Canonical KB Docs:** EvolusKB: none applicable (no Rust/TUI coverage, searched 2026-12-18). Upstream: —
 - **Local Specs & ADRs:** project-info/specs/product-scope.md, project-info/specs/quality-and-nfr.md; —
 - **Depends on:** T060, T061, T062, T063, T064
-- **Status:** In progress (waiting for the first CI/Bench/Release runs, which need a push, and the user's tag approval)
+- **Status:** Completed
 - **Builder:** auto
 - **Reviewer:** auto
 
