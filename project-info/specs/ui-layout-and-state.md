@@ -78,7 +78,7 @@ in `crates/clifexp/src/shell.rs`.
     least 720 px wide), the body (monospace rows with 16 px margins and a thin scrollbar; the wheel scrolls) and a footer with key
     hints and `Line l / total · pct%`. A window keeps the bytes it rendered, so a resize re-wraps the same text and only `r`
     re-reads the file. Closing the main window closes every document window without an extra prompt.
-  - **Image windows (adr/0023 §Amendment 2026-12-25, T123, `crates/clifexp/src/ui/image_window.rs`):** an image can also open in
+  - **Image windows (adr/0023 §Amendment 2026-12-25, T123, `crates/clifexp/src/ui/image_window.rs`; screenshots `8_image_window.png`, `9_image_window_light.png`):** an image can also open in
     its own OS window, 1024×768 logical px by default (minimum 360×280), titled `<file> (<i>/<n>) — clifexp`. It hosts the modal's
     viewer (canvas, `<`/`>` arrows, zoom/fit/rotate/fullscreen pill, filmstrip shown by default and the dock hints) under a header
     (title, parent folder, `⋮` menu with Copy Path, Show in Explorer, Close `q`). A window opens from right-click → **Open in New

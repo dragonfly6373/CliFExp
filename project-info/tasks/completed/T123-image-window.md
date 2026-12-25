@@ -43,7 +43,7 @@ replacement. The TUI is unchanged, because a terminal has no OS windows.
 - [x] The TUI is unchanged: `:window <image>` reports `windows need the desktop app` (wording changed, see Deviations)
 - [x] Tests: `update()` tests for the window registry with image windows (open, dedup, shared limit, focus, close, close all), the modal-to-window hand-off (gallery position kept), `:window` with and without `windows_supported`, `Enter`/`:open <image>` under both `image.open_in` values, config parsing of `image.open_in` (unknown value → parse error, like the other enum keys; see Deviations), and the shortcut catalogue coverage test with the new key context
 - [x] Real-window screenshots of an image window beside the main window in dark and light themes; checks on Wayland, macOS and Windows are added to T062's carried list
-- [ ] Pencil design: an image window page, exported to `ui-design/png/` after PO review (deferred: Pencil-MCP refused the connection this session; see Next)
+- [x] Design reference: the real-window screenshots `ui-design/png/8_image_window.png` (dark) and `9_image_window_light.png` (light) replace a Pencil page (PO, 2026-12-25)
 
 ## Implementation Steps
 - [x] PO decisions and adr/0023 amendment (2026-12-25)
@@ -106,5 +106,4 @@ replacement. The TUI is unchanged, because a terminal has no OS windows.
   - An unknown `image.open_in` is a parse error like `doc_view` and `density`, not a warning.
   - Not exercised with the mouse here (the checks avoid moving the user's mouse): the context menu item, the pane and pill buttons,
     arrows, filmstrip clicks and the `⋮` menu; covered by unit tests where possible and carried to T062.
-- **Next:** Pencil design page for the image window after PO review (Pencil-MCP refused the connection this session; the
-  screenshots above stand in). Phase 6 (T060–T065) stays next in v1.0.
+- **Next:** Phase 6 (T060–T065). The PO kept the screenshots as the design reference instead of a Pencil page (2026-12-25).
