@@ -1,6 +1,6 @@
 # ADR 0021: Command output shows in an expandable CLI output panel with result actions
 
-- **Status:** Accepted (2026-12-25, T050). OS service control: the PO answered yes on 2026-12-25; see adr/0025 (proposed)
+- **Status:** Accepted (2026-12-25, T050). OS service control: the PO answered yes on 2026-12-25; see adr/0025 (accepted)
 - **Date:** 2026-12-23
 - **Supersedes (in part, once accepted):** adr/0006. The status-line rule for 0–1 lines and the sticky errors stay. The
   reusable Output *tab* stops being the default destination for multi-line command output.
@@ -36,4 +36,4 @@ actions such as copy, open a link or path, and start/stop.
   the link first, `o` the web address, so a grep line that quotes an address can reach both.
 - The TUI takes the panel rows from the view (`AppState::view_size`), the desktop reports its central area without them.
 - Stop and re-run cover CliFExp commands only. The product owner answered on 2026-12-25 that "start/stop service" also means OS
-  services such as systemd units; adr/0025 (proposed) and backlog T121/T122 cover that without a shell.
+  services such as systemd units; adr/0025 (accepted: Linux and Windows, macOS unsupported, never elevate) and backlog T121/T122 cover that without a shell.

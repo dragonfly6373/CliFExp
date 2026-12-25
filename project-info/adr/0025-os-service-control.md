@@ -1,8 +1,8 @@
 # ADR 0025: OS service control (systemd units, Windows services) from the CLI and the output panel, without a shell
 
-- **Status:** Proposed (PO answer 2026-12-25; becomes Accepted when the PO decides the open points in §Open questions)
+- **Status:** Accepted (PO decisions 2026-12-25, see §PO decisions)
 - **Date:** 2026-12-25
-- **Follows:** adr/0021 §Decision ("start/stop service"). It amends, on acceptance, `product-scope.md` (new FR-5.4),
+- **Follows:** adr/0021 §Decision ("start/stop service"). T121 amends `product-scope.md` (new FR-5.4),
   `command-language.md` (new builtin `service`, §10 result items), `filesystem-platform.md` (new platform module),
   `ui-layout-and-state.md` §6 (output panel keys) and `plans/v1.5-power-cli.md`.
 
@@ -33,7 +33,7 @@ Options that were considered:
   no editing unit files, no logs (journal) in this ADR. Remote hosts (v2.5) are excluded.
 - Supported service managers: **systemd** on Linux and the **Windows Service Control Manager (SCM)**. Linux without systemd
   (OpenRC, runit, s6, many containers, WSL without systemd) reports `service control needs systemd` and changes nothing.
-  macOS is open (§Open questions 1).
+  macOS is unsupported (§PO decisions 1) and reports `service control is not available on macOS`.
 
 ### 2. Mechanism, per OS (no shell, no child process)
 - **Linux:** the systemd Manager D-Bus API (`org.freedesktop.systemd1`) through `zbus` (pure Rust; already in the dependency
@@ -50,7 +50,7 @@ Options that were considered:
 - **No elevation by CliFExp.** On Linux the D-Bus calls set the "allow interactive authorization" flag, so a running polkit agent
   (normal on desktop sessions) asks the user; without an agent (plain TTY, SSH) the call fails with
   `service: <name>: not authorized (polkit)`. On Windows a non-elevated process gets
-  `service: <name>: access denied; run CliFExp as administrator`. Elevation policy is open (§Open questions 3).
+  `service: <name>: access denied; run CliFExp as administrator`. CliFExp never elevates (§PO decisions 3).
 - **Every start, stop and restart asks for confirmation** through the existing confirm dialog, naming the service, its scope
   (system or user) and its current state, for example `Stop system service nginx.service (active, running)? (y/n)`. List and status
   never ask. There is no `--yes` flag in the first version.
@@ -81,11 +81,9 @@ Options that were considered:
 - Tests use a fake service manager; real start/stop is checked by hand on a test service (a user unit on Linux, a harmless
   demo service on Windows) and goes to T062's carried checks.
 
-## Open questions (for the product owner)
-1. **macOS.** launchd has no public API to start or stop arbitrary jobs (`SMAppService` manages only the app's own helpers).
-   Either leave macOS unsupported, or allow running `/bin/launchctl` by absolute path with an argument list (a child process,
-   not a shell), which needs a narrow exception to the no-spawning rule.
-2. **Release.** Proposed: v1.5, Phase 10 (Developer & Cross-Platform Utilities), after the v1.0 release gate. The alternative is
-   adding it to v1.0, which widens the MVP after Phase 5.
-3. **Elevation.** Proposed: never elevate (rely on polkit agents; on Windows the user starts CliFExp as administrator). The
-   alternative is a Windows "restart as administrator" prompt for service actions.
+## PO decisions (2026-12-25)
+1. **macOS is unsupported.** `service` reports `service control is not available on macOS` and changes nothing. CliFExp does not
+   run `/bin/launchctl`; the no-spawning rule keeps no exception.
+2. **Release: v1.5**, Phase 10 (Developer & Cross-Platform Utilities), after the v1.0 release gate (T121, T122).
+3. **Never elevate.** CliFExp never asks for, or restarts itself with, higher privileges: polkit agents decide on Linux, and on
+   Windows system services need CliFExp to be started as administrator by the user.

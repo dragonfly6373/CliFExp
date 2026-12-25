@@ -3,11 +3,11 @@
 ## Metadata
 - **Owner:** nguyen.dang@evolus.vn and Claude Code (Opus 5.5)
 - **Branch:** dev/init_app
-- **Parent Plan:** [project-info/plans/v1.5-power-cli.md] (Phase 10: Developer & Cross-Platform Utilities; release proposed in adr/0025, PO to confirm)
+- **Parent Plan:** [project-info/plans/v1.5-power-cli.md] (Phase 10: Developer & Cross-Platform Utilities)
 - **Canonical KB Docs:** EvolusKB: none applicable. Upstream: systemd `org.freedesktop.systemd1(5)` D-Bus API, polkit `org.freedesktop.systemd1.manage-units`, docs.rs/zbus
 - **Local Specs & ADRs:** project-info/specs/command-language.md, project-info/specs/filesystem-platform.md, project-info/specs/ui-layout-and-state.md, project-info/specs/product-scope.md; project-info/adr/0025-os-service-control.md, project-info/adr/0021-expandable-cli-output-panel.md, project-info/adr/0011-static-binary-dependency-policy.md
-- **Depends on:** T050 (output panel and typed result items); adr/0025 accepted
-- **Status:** Backlog (provisional: adr/0025 proposed 2026-12-25; the PO decides macOS, release and elevation first)
+- **Depends on:** T050 (output panel and typed result items)
+- **Status:** Backlog (adr/0025 accepted 2026-12-25: macOS unsupported, v1.5, never elevate; re-assess at the v1.0 release gate)
 - **Touches:** `crates/clifexp-platform/src/services/**`, `crates/clifexp-engine/src/builtins/**`, `crates/clifexp-core/src/state/**`, both frontends' output panels, `project-info/specs/**`
 - **Builder:** auto
 - **Reviewer:** auto
@@ -24,7 +24,7 @@ shell and no child process: the systemd Manager D-Bus API through `zbus`. Build 
       systemd implementation over `zbus` and a fake for tests; no `std::process::Command` anywhere in the module (test or lint).
 - [ ] `service list [PATTERN] [--user] [--all]`, `service status NAME [--user]`, `service start|stop|restart NAME [--user]`
       with clap help; patterns only for `list`; unit names validated before any call; Linux without systemd reports
-      `service control needs systemd`.
+      `service control needs systemd`, macOS reports `service control is not available on macOS` (no `launchctl`).
 - [ ] Every start/stop/restart asks for confirmation naming the unit, scope and current state; `n`/`Esc` changes nothing (update() tests).
 - [ ] Authorization: interactive polkit authorization is allowed; a refusal reports `service: <name>: not authorized (polkit)`;
       no password prompt, no `sudo` (test with the fake manager returning the polkit error).

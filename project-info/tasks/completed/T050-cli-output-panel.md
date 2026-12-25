@@ -7,7 +7,7 @@
 - **Canonical KB Docs:** EvolusKB: none applicable. Upstream: egui `Resize`/`TopBottomPanel::resizable`, `egui::Context::copy_text`, `open::that` (URLs)
 - **Local Specs & ADRs:** project-info/specs/command-language.md §10, project-info/specs/ui-layout-and-state.md §1; project-info/adr/0006-command-output-routing.md, project-info/adr/0021-expandable-cli-output-panel.md
 - **Depends on:** T033, T037 (`OutputLink`), T041 (CLI bar layout and popup)
-- **Status:** Done (2026-12-25); OS service control follows in adr/0025 (proposed), T121, T122
+- **Status:** Done (2026-12-25); OS service control follows in adr/0025 (accepted), T121, T122
 - **Builder:** auto
 - **Reviewer:** auto
 
@@ -22,7 +22,7 @@ a tab at the line, a directory is revealed in the Explorer, a URL opens in the b
 - [x] update() tests: routing of 0/1/≥ 2 lines and `--help` to status line or panel; "open in tab" moves the result to the Output tab
 - [x] Line actions: copy line or selection, open `OutputLink` (file:line → tab at the line, directory → Explorer), open URLs
 - [x] A running command shows stop (Ctrl+C semantics), and a finished one shows re-run
-- [x] Confirm with the product owner whether "start/stop service" includes OS services. If yes, write a new ADR and a follow-up task (no shell spawning). PO answered yes on 2026-12-25 (systemd units and similar): adr/0025 proposed, backlog T121 (systemd, builtin, panel actions) and T122 (Windows SCM)
+- [x] Confirm with the product owner whether "start/stop service" includes OS services. If yes, write a new ADR and a follow-up task (no shell spawning). PO answered yes on 2026-12-25 (systemd units and similar): adr/0025 accepted the same day (macOS unsupported, v1.5, never elevate), backlog T121 (systemd, builtin, panel actions) and T122 (Windows SCM)
 - [x] Desktop + TUI snapshots of the collapsed and expanded states
 
 ## Implementation Steps
@@ -86,4 +86,4 @@ a tab at the line, a directory is revealed in the Explorer, a URL opens in the b
     `$BROWSER` would draw over the TUI.
   - OS service start/stop is not part of T050. The PO answered on 2026-12-25 that it does mean OS services (systemd units):
     adr/0025 (proposed) with backlog T121 and T122 covers it.
-- **Next:** Phase 5 is complete. adr/0025 waits for the PO's decisions (macOS, release, elevation); T062 lists the manual checks.
+- **Next:** Phase 5 is complete. adr/0025 is accepted (T121, T122 in v1.5); T062 lists the manual checks.
