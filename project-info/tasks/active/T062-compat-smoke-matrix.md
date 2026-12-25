@@ -2,12 +2,12 @@
 
 ## Metadata
 - **Owner:** nguyen.dang@evolus.vn and Claude Code (Opus 5.5)
-- **Branch:** task/T062-compat-smoke-matrix
+- **Branch:** dev/init_app
 - **Parent Plan:** [project-info/plans/v1.0-mvp.md] (Phase 6: Hardening & Release)
 - **Canonical KB Docs:** EvolusKB: none applicable (no Rust/TUI coverage, searched 2026-12-18). Upstream: —
 - **Local Specs & ADRs:** project-info/specs/quality-and-nfr.md, project-info/specs/ui-layout-and-state.md, project-info/specs/previews-and-renderers.md; project-info/adr/0001-rust-ratatui-crossterm-stack.md, project-info/adr/0008-image-rendering-ratatui-image.md
 - **Depends on:** T048, T049, T056, T058
-- **Status:** Backlog
+- **Status:** In progress (2026-12-25): the Linux part is done; waiting for macOS and Windows machines
 - **Builder:** auto
 - **Reviewer:** auto
 
@@ -69,9 +69,39 @@ and document the known limitations. Windows Command Prompt (conhost) is a **requ
     once and `system` follows an OS light/dark switch live. Not clicked on Linux either: the ☰ menu Style row (System | Dark | Light).
 
 ## Implementation Steps
-- [ ] Prepare the checklist script and fixtures bundle
+- [x] Prepare the checklist script and fixtures bundle
 - [ ] Ask the user for access to/time on macOS and Windows machines
 - [ ] Execute, fix, document
 
 ## Session Notes & Progress Ledger
-_No sessions yet._
+### 2026-12-25 — Claude Code (Opus 5.5), Linux part
+- **Verified (Linux x86_64, Fedora 42, X11, tmux 3.5a; `scripts/smoke-tui.py`, 26 checks each: launch, 10k dir with G/gg,
+  filter, cp/mv/rm on screen and on disk, Markdown/HTML/PDF/code tabs, image modal n/p with wrap, resize to 80×24 and back,
+  quit with exit code 0):**
+
+  | Binary | Terminal setup | Result |
+  |---|---|---|
+  | release gnu | TERM=xterm-256color 120×40 (×4 runs) | 26/26 |
+  | release gnu | TERM=tmux-256color | 26/26 |
+  | release gnu | TERM=screen | 26/26 |
+  | release gnu | TERM=linux | 26/26 |
+  | release gnu | NO_COLOR=1 | 26/26 |
+  | release gnu | COLORTERM=truecolor | 26/26 |
+  | release gnu | LANG=C LC_ALL=C (ASCII glyphs) | 26/26 |
+  | release gnu | TERM=xterm, started at 80×24 | 26/26 |
+  | static musl (zigbuild, zig 0.15.2) | clean env (PATH, TERM, HOME only), xterm-256color | 26/26 |
+  | static musl | clean env, TERM=linux, 80×24 | 26/26 |
+  | static musl | full env, xterm-256color | 26/26 |
+  | static musl | bwrap with an empty root (no /usr, no libc), clear env | launch, Markdown tab, `:q` exit 0 |
+
+  Panic restore on Linux: `scripts/check-terminal-restore.py` ALL PASS (normal quit, panic hook, SIGTERM/SIGHUP/SIGINT, hang-up,
+  with and without the kitty keyboard protocol). Static check: `check-static.sh` "static ELF", 10.4 MB (< 15 MB).
+- **Defects:** none found. The first run of the script had a wrong HTML needle, the PDF needle is below the fold at 80×24, and
+  the gallery sorts `sample.jpg` before `sample.png`; the script was fixed. One capture looked like the modal title and status
+  line disagreed (`sample.png` vs `sample.jpg (1/2)`); the output was truncated, and 13 runs plus a manual try did not show
+  it again.
+- **Changes:** `scripts/smoke-tui.py`; quality-and-nfr.md §2 names it.
+- **Open:** every terminal in the matrix other than tmux on Linux (Alacritty, Kitty, GNOME Terminal by hand, WezTerm, iTerm2,
+  Terminal.app, Windows Terminal, conhost), the panic restore on macOS and Windows, all desktop HiDPI items, and the carried
+  lists above. They need the user's macOS and Windows machines (and a Wayland/KDE session).
+- **Next:** the user arranges macOS/Windows time; meanwhile T063.

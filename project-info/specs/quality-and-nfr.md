@@ -54,6 +54,9 @@ entries, which gave 1.77 ms instead of 2.08 ms sequential at 1,000 entries on 12
 
 Smoke checklist: launch, navigate 10k dir, filter, `cp/mv/rm` round-trip, open md/pdf/code tabs, the image modal with n/p,
 resize the terminal, kill via panic test flag (`CLIFEXP_TEST_PANIC=1` → panics after the first frame; the terminal must be restored. Debug builds only, T010), quit.
+`scripts/smoke-tui.py BINARY [--term T] [--env K=V] [--size WxH] [--clean-env]` runs the TUI part of the checklist in a private tmux
+server (Linux, macOS) and checks the screen and the files; the panic step is `scripts/check-terminal-restore.py`. Terminals
+without tmux (Windows, the desktop app) are checked by hand.
 
 ## 3. Test Strategy (adr/0013)
 
