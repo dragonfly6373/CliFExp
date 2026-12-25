@@ -77,11 +77,24 @@ Coverage target: engine and platform crates ≥ 80% line coverage (`cargo llvm-c
 - `[profile.release]`: `lto = "fat"`, `codegen-units = 1`, `strip = true`, `panic = "unwind"` (keeps the panic hook restore reliable), `opt-level = 3`.
 - Build matrix of six targets (filesystem-platform.md §1). Linux musl via `cargo zigbuild` (zig provides the musl C compiler for vendored libgit2/zlib). Windows MSVC with `+crt-static` on both arches, from windows-latest runners or `cargo xwin`. All six were proven in the T005 spike except macOS (adr/0019).
 - Release automation (adr/0018, Q5):
-  - GitHub Releases (primary) via GitHub Actions + `cargo-dist`: static archives and SHA256 checksums for the 6 targets.
-  - `crates.io` publish of all workspace crates on tagged releases (`cargo install clifexp`).
+  - GitHub Releases (primary) via `.github/workflows/release.yml` (T063), a hand-written matrix rather than `cargo-dist`, so that
+    zigbuild, `+crt-static` and the linkage check stay explicit. Every target builds on a native runner (musl with `cargo zigbuild`
+    on Linux; Apple and Windows targets on macos-latest and windows-latest). Archives (`scripts/package-release.py`) hold the
+    binaries, README, both licenses and THIRD-PARTY-NOTICES.md, as `.tar.gz` (`.zip` on Windows) with a `.sha256` each:
+    `clifexp-tui-<v>-{x86_64,aarch64}-unknown-linux-musl` (static TUI), `clifexp-<v>-{x86_64,aarch64}-unknown-linux-gnu`
+    (desktop, built on Ubuntu 22.04 for its glibc floor), and `clifexp-<v>-<target>` with both binaries for
+    `{x86_64,aarch64}-apple-darwin` and `{x86_64,aarch64}-pc-windows-msvc`. `workflow_dispatch` is a dry run. A pushed `v*`
+    tag (an explicit user action) must match the workspace version; it creates a **draft** release with `SHA256SUMS` that a person
+    publishes.
+  - `crates.io` publish of all workspace crates on tagged releases (`cargo publish --workspace`, after the draft release, in the
+    `release` environment, only when the `CARGO_REGISTRY_TOKEN` secret exists); every run does `cargo publish --workspace --dry-run`.
   - Post-v1.0: Homebrew tap, Scoop, Winget (T095).
 - License: `MIT OR Apache-2.0` (`LICENSE-MIT`, `LICENSE-APACHE`). `cargo deny` enforces a compatible dependency allowlist.
-- Binary size target: < 15 MB stripped (syntect's bundled dumps are the largest contributor). The T005 spike with every risky dependency measured 6.0–7.0 MiB.
+- Binary size target: < 15 MB stripped for `clifexp-tui` (syntect's bundled dumps are the largest contributor); the release job fails
+  at 15 MiB. Measured in T063: x86_64-musl 10.4 MiB, aarch64-musl 9.4 MiB. **Exception:** the desktop `clifexp` is 23.8 MiB
+  (x86_64 Linux glibc: egui/eframe with glow, winit, the embedded fonts and icon font, and the image codecs); it has no size
+  limit in the release job.
 - Verification: on Linux, `ldd clifexp` → "not a dynamic executable". On Windows, `dumpbin /dependents` shows only system DLLs. On macOS, `otool -L` shows only `/usr/lib` and `/System`.
-  `check-static.sh` (T005, promoted to `scripts/` in T063) automates all three from any host: ELF without `PT_INTERP`/`NEEDED`, PE imports limited to OS DLLs with no CRT DLL (`llvm-readobj --coff-imports`), Mach-O dylibs under `/usr/lib` and `/System`.
+  `scripts/check-static.sh` (T005, promoted in T063; `--gui` lets the Linux desktop binary link the glibc family only, since
+  the GUI libraries are loaded at run time; `--max-mb N` adds the size limit) automates all three from any host: ELF without `PT_INTERP`/`NEEDED`, PE imports limited to OS DLLs with no CRT DLL (`llvm-readobj --coff-imports`), Mach-O dylibs under `/usr/lib` and `/System`.
 - Dependency feature pins that keep the binary static are listed in adr/0019 §1. Default features of `ratatui-image` (`chafa-dyn`) and a `libz-sys` without `static` both break NFR-4.

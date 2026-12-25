@@ -29,3 +29,6 @@ project-info/tasks/runs/
 
 # Spikes are standalone packages with their own build output (T005)
 /spikes/*/target/
+
+# Release archives (scripts/package-release.py)
+/dist/
