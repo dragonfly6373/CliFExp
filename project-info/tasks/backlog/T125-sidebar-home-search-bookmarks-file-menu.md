@@ -12,11 +12,11 @@
   Paste and Add to Bookmarks disabled until v1.5), project-info/specs/configuration.md §3 (`bookmarks.toml`),
   project-info/specs/command-language.md (`find`, `rm`, `cp`, `mv`), project-info/specs/product-scope.md §4 (non-goals);
   project-info/adr/0017 (trash), project-info/adr/0021 (output panel), project-info/adr/0022 (GNOME Files–style shell),
-  project-info/adr/0025 (no child processes for OS integration), project-info/adr/0026 (desktop OS integration; Proposed)
+  project-info/adr/0025 (no child processes for OS integration), project-info/adr/0026 (desktop OS integration; Accepted 2026-12-25)
 - **UI Design Reference:** project-info/ui-design/png/1_explorer.png (sidebar), png/5_source_view_and_file_menu.png (entry menu);
   new Pencil pages for this task, reviewed by the PO before coding
 - **Depends on:** T050 (output panel), T058 (output links), the v1.0.0 tag. Builds the `bookmarks.toml` store that v1.5 T092 reuses
-- **Status:** Backlog (user request and PO decisions 2026-12-25; waiting for adr/0026 acceptance and the Pencil review)
+- **Status:** Backlog (user request and PO decisions 2026-12-25; adr/0026 accepted; waiting for the Pencil review)
 - **Touches:** `crates/clifexp/src/os/**` (open-with, file clipboard, wallpaper), `crates/clifexp-platform/src/**` (bookmark store), `crates/clifexp-core/src/state/**`,
   `crates/clifexp/src/ui/{sidebar,explorer,header}.rs`, `project-info/specs/**`, `project-info/adr/**`, `project-info/ui-design/**`
 - **Builder:** auto
@@ -83,13 +83,14 @@ Today the sidebar strip is `[🔍 Search current folder]  CliFExp  [☰]`, and t
 ## PO decisions (2026-12-25)
 1. `Ctrl+C` copies in the focused file list when no job runs; a running job is still cancelled; `Esc` clears messages.
 2. Files are shared with other apps through the OS clipboard, in both directions.
-3. Open With… and Set as Background are recorded in adr/0026 (drafted 2026-12-25, Proposed) before coding.
+3. Open With… and Set as Background are recorded in adr/0026, accepted as written on 2026-12-25.
 4. Search Home searches `~` only; shortcut `Ctrl+Shift+F`.
 5. Ships in the new v1.1 release (plans/v1.1-desktop-shell.md), after v1.0.0.
 
 ## Acceptance Criteria
 - [x] PO confirms the behaviour and the open decisions (2026-12-25)
-- [ ] adr/0026 accepted; Pencil pages (sidebar, entry menu, search entry and
+- [x] adr/0026 accepted (2026-12-25)
+- [ ] Pencil pages (sidebar, entry menu, search entry and
       results) reviewed before coding
 - [ ] Sidebar strip is `[☰] CliFExp [🔍]`; 🔍 and `Ctrl+Shift+F` open Search Home; results stream to the output panel as links;
       a result reveals the entry; `Ctrl+C` cancels; the 1,000-result cap holds
@@ -112,7 +113,8 @@ Today the sidebar strip is `[🔍 Search current folder]  CliFExp  [☰]`, and t
 
 ## Implementation Steps
 - [x] Draft adr/0026 (2026-12-25)
-- [ ] PO accepts adr/0026; Pencil pages for the sidebar, the entry menu and Search Home reviewed
+- [x] PO accepts adr/0026 (2026-12-25)
+- [ ] Pencil pages for the sidebar, the entry menu and Search Home reviewed
 - [ ] Desktop `os/` modules (open-with, file clipboard, wallpaper) behind traits with fakes; clipboard crate chosen after `cargo deny`
 - [ ] Platform: bookmark store (configuration.md §3)
 - [ ] Core: file clipboard state, `Cut`/`Copy`/`Paste`/`Trash`/`SearchHome` actions and `:` commands, bookmark list in state

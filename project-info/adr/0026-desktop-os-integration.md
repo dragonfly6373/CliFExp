@@ -1,6 +1,6 @@
 # ADR 0026: Desktop OS integration: Open With, file clipboard shared with other apps, Set as Background
 
-- **Status:** Proposed (PO decisions of 2026-12-25 recorded below; awaiting acceptance of this text)
+- **Status:** Accepted (PO, 2026-12-25, as written; see §PO decisions)
 - **Date:** 2026-12-25
 - **Follows:** adr/0022 (GNOME Files–style shell), adr/0025 (OS integration without child processes), adr/0017 (trash).
   T125 amends `ui-layout-and-state.md` §1 (sidebar, entry and Folder menus; drops "There is no Open With…"),
