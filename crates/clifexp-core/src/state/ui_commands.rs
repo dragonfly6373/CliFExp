@@ -9,8 +9,11 @@ use clifexp_render::classify::OpenTarget;
 use crate::event::{AppEvent, Effect, OpenMode, ResolvedOpen};
 use crate::image::{ZOOM_MAX, ZOOM_MIN};
 use crate::state::command_flow;
+use crate::state::doc_hosts::{self, ViewRequest};
+use crate::state::doc_view::ViewMode;
+use crate::state::doc_windows::DocHost;
 use crate::state::keymap::{Action, KeyContext};
-use crate::state::types::{AppState, MessageLevel, Overlay};
+use crate::state::types::{AppState, MessageLevel, Overlay, TabKind};
 use crate::state::update::{
     active_key_context, dispatch_action, dispatch_open_target, navigate_to, reload_explorer, request_quit,
     schedule_preview, set_image_zoom, update,
@@ -19,6 +22,7 @@ use crate::state::update::{
 pub(super) const TABNEW_USAGE: &str = "Usage: :tabnew <file> (multiple Explorer tabs are not supported)";
 pub(super) const TAB_USAGE: &str = "Usage: :tab <num|file>";
 pub(super) const ZOOM_USAGE: &str = "Usage: :zoom <in|out|fit|10-800>";
+pub(super) const VIEW_USAGE: &str = "Usage: :view <formatted|source|toggle>";
 pub(super) const EXPLORER_CLOSE_ERROR: &str = "cannot close Explorer";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -38,6 +42,7 @@ enum Kind {
     Messages,
     Log,
     Toc,
+    View,
     Page,
     Top,
     Bottom,
@@ -166,6 +171,13 @@ pub(super) const UI_COMMANDS: &[UiCommand] = &[
     ),
     ui(Kind::Log, "log", &[], ":log", "show the session journal"),
     ui(Kind::Toc, "toc", &[], ":toc", "toggle the table of contents"),
+    ui(
+        Kind::View,
+        "view",
+        &[],
+        ":view <formatted|source|toggle>",
+        "show Markdown or HTML formatted or as source",
+    ),
     ui(
         Kind::Page,
         "page",
@@ -368,6 +380,7 @@ fn run(state: &mut AppState, verb: &str, arg: Option<String>) -> Vec<Effect> {
         Kind::Messages => messages(state),
         Kind::Log => log(state),
         Kind::Toc => dispatch_action(state, Action::ToggleToc),
+        Kind::View => view(state, arg.as_deref()),
         Kind::Page => page(state, arg.as_deref()),
         Kind::Top => by_context(state, Some(Action::CursorFirst), None, Some(Action::ScrollTop)),
         Kind::Bottom => by_context(state, Some(Action::CursorLast), None, Some(Action::ScrollBottom)),
@@ -382,6 +395,20 @@ fn run(state: &mut AppState, verb: &str, arg: Option<String>) -> Vec<Effect> {
         Kind::Rotate => by_context(state, None, Some(Action::ImageRotate), None),
         Kind::Fullscreen => by_context(state, None, Some(Action::ImageFullscreen), None),
     }
+}
+
+fn view(state: &mut AppState, arg: Option<&str>) -> Vec<Effect> {
+    let request = match arg.map(str::trim) {
+        Some("formatted") => ViewRequest::Set(ViewMode::Formatted),
+        Some("source") => ViewRequest::Set(ViewMode::Source),
+        Some("toggle") => ViewRequest::Toggle,
+        _ => return fail(state, VIEW_USAGE),
+    };
+    let host = match state.tabs.active_tab().kind {
+        TabKind::Document(_) if !state.windows_supported => Some(DocHost::Tab(state.tabs.active_id())),
+        _ => None,
+    };
+    doc_hosts::set_view(state, host, request)
 }
 
 fn zoom(state: &mut AppState, arg: Option<&str>) -> Vec<Effect> {

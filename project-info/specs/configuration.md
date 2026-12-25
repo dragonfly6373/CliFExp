@@ -22,7 +22,7 @@ confirm_quit_with_jobs = true
 enabled = true
 min_width = 100               # hide preview pane below this terminal width
 max_text_bytes = 20_971_520
-# doc_view = "formatted"     # planned (adr/0023, T069): formatted | source — first view of Markdown/HTML in the pane and windows
+doc_view = "formatted"        # formatted | source: first view of Markdown/HTML in the pane, windows and tabs (adr/0023)
 
 [image]
 protocol = "auto"             # auto|kitty|sixel|iterm2|halfblocks|ascii|none  (adr/0014)

@@ -2,6 +2,10 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::{Duration, Instant};
 
+use std::path::Path;
+
+use clifexp_platform::config::DocViewMode;
+use clifexp_render::classify::{OpenTarget, classify_by_extension};
 use clifexp_render::doc::StyledDoc;
 
 use crate::state::req::{ReqId, ReqSlot};
@@ -14,6 +18,68 @@ pub enum ViewMode {
     Formatted,
     /// The source text.
     Source,
+}
+
+impl ViewMode {
+    /// The other mode.
+    #[must_use]
+    pub const fn toggled(self) -> Self {
+        match self {
+            Self::Formatted => Self::Source,
+            Self::Source => Self::Formatted,
+        }
+    }
+
+    /// Lowercase name used by `:view` and in messages.
+    #[must_use]
+    pub const fn name(self) -> &'static str {
+        match self {
+            Self::Formatted => "formatted",
+            Self::Source => "source",
+        }
+    }
+}
+
+impl From<DocViewMode> for ViewMode {
+    fn from(mode: DocViewMode) -> Self {
+        match mode {
+            DocViewMode::Formatted => Self::Formatted,
+            DocViewMode::Source => Self::Source,
+        }
+    }
+}
+
+/// View modes a file offers.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ViewModes {
+    /// Markdown and HTML: formatted and source.
+    Both,
+    /// Code, text and data: source only.
+    SourceOnly,
+    /// PDF: formatted only.
+    FormattedOnly,
+}
+
+impl ViewModes {
+    /// Mode actually shown when `wanted` is requested.
+    #[must_use]
+    pub const fn resolve(self, wanted: ViewMode) -> ViewMode {
+        match self {
+            Self::Both => wanted,
+            Self::SourceOnly => ViewMode::Source,
+            Self::FormattedOnly => ViewMode::Formatted,
+        }
+    }
+}
+
+/// View modes offered by the file at `path`, from its extension.
+#[must_use]
+pub fn view_modes(path: &Path) -> ViewModes {
+    match classify_by_extension(path) {
+        Some(OpenTarget::Markdown | OpenTarget::Html) => ViewModes::Both,
+        Some(OpenTarget::Pdf) => ViewModes::FormattedOnly,
+        _ => ViewModes::SourceOnly,
+    }
 }
 
 /// Delay between the last width change of a host and the re-render at the new width.

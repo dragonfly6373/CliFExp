@@ -121,6 +121,15 @@ pub struct PreviewConfig {
     pub enabled: bool,
     pub min_width: u16,
     pub max_text_bytes: u64,
+    pub doc_view: DocViewMode,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum DocViewMode {
+    #[default]
+    Formatted,
+    Source,
 }
 
 impl Default for PreviewConfig {
@@ -129,6 +138,7 @@ impl Default for PreviewConfig {
             enabled: true,
             min_width: 100,
             max_text_bytes: 20_971_520,
+            doc_view: DocViewMode::Formatted,
         }
     }
 }
@@ -370,6 +380,22 @@ bogus_flag = "yes"
             assert!(warnings.is_empty());
         }
         let err = parse_str("[ui]\ndensity = \"cozy\"\n").unwrap_err();
+        assert!(err.to_string().contains("unknown variant"));
+    }
+
+    #[test]
+    fn doc_view_parses_both_modes_and_rejects_unknown_values() {
+        assert_eq!(Config::default().preview.doc_view, DocViewMode::Formatted);
+        for (raw, expected) in [
+            ("formatted", DocViewMode::Formatted),
+            ("source", DocViewMode::Source),
+        ] {
+            let input = format!("[preview]\ndoc_view = \"{raw}\"\n");
+            let (cfg, warnings) = parse_str(&input).expect("valid doc_view");
+            assert_eq!(cfg.preview.doc_view, expected);
+            assert!(warnings.is_empty());
+        }
+        let err = parse_str("[preview]\ndoc_view = \"rendered\"\n").unwrap_err();
         assert!(err.to_string().contains("unknown variant"));
     }
 

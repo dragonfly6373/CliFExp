@@ -12,8 +12,9 @@ use html5ever::tokenizer::{
 use pulldown_cmark::{BlockQuoteKind, CodeBlockKind, CowStr, Event, HeadingLevel, LinkType, Tag, TagEnd};
 
 use crate::code::CodeStyle;
+use crate::doc::OutlineItem;
 use crate::doc::{DocKind, StyledDoc};
-use crate::markdown::layout;
+use crate::markdown::{layout, outline_of};
 
 type Item = (Event<'static>, usize);
 
@@ -60,6 +61,11 @@ pub fn render(text: &str, width: usize, code_style: CodeStyle) -> StyledDoc {
         code_style,
         DocKind::Html,
     )
+}
+
+#[must_use]
+pub fn source_outline(text: &str) -> Vec<OutlineItem> {
+    outline_of(events(text))
 }
 
 #[must_use]

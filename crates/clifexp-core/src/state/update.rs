@@ -18,6 +18,7 @@ use crate::state::command_flow;
 use crate::state::completion;
 use crate::state::doc_hosts::{self, page_step, scroll_active_doc};
 use crate::state::doc_view::DocView;
+use crate::state::doc_windows::DocHost;
 use crate::state::history::NavMove;
 use crate::state::keymap::{
     Action, KeyContext, PENDING_KEY_TIMEOUT, PendingKey, is_chord_prefix, lookup_chord, lookup_key,
@@ -44,6 +45,7 @@ fn update_event(state: &mut AppState, event: AppEvent) -> Vec<Effect> {
             let rows = ExplorerState::visible_rows(state.viewport_size);
             state.explorer.ensure_cursor_visible(rows);
             schedule_preview(state, false);
+            doc_hosts::refresh_peek_width(state);
             state.dirty = true;
             Vec::new()
         }
@@ -266,6 +268,16 @@ fn update_event(state: &mut AppState, event: AppEvent) -> Vec<Effect> {
             doc_hosts::window_resized(state, id, cols, rows);
             Vec::new()
         }
+        AppEvent::PreviewResized { cols } => {
+            if state.explorer.preview.cols != cols {
+                state.explorer.preview.cols = cols;
+                doc_hosts::refresh_peek_width(state);
+            }
+            Vec::new()
+        }
+        AppEvent::SetDocView { host, mode } => {
+            doc_hosts::set_view(state, host, doc_hosts::ViewRequest::Set(mode))
+        }
         AppEvent::DocWindowScroll { id, lines } => {
             doc_hosts::window_scroll(state, id, lines);
             Vec::new()
@@ -391,6 +403,8 @@ fn handle_tick(state: &mut AppState) -> Vec<Effect> {
                 path,
                 opts: state.explorer.list_options(),
                 theme: state.config.file.ui.theme.clone(),
+                width: state.preview_text_cols(),
+                mode: state.explorer.preview.doc.mode,
             });
         }
     }
@@ -483,7 +497,11 @@ pub(super) fn schedule_preview(state: &mut AppState, force: bool) {
         state.explorer.preview.clear();
         return;
     };
-    if !force && state.explorer.preview.path.as_ref() == Some(&target) && !state.explorer.preview.loading {
+    if !force
+        && state.explorer.preview.path.as_ref() == Some(&target)
+        && state.explorer.preview.pending_path.as_ref() != Some(&target)
+        && !state.explorer.preview.loading
+    {
         state.explorer.preview.pending_path = None;
         state.explorer.preview.deadline = None;
         return;
@@ -1002,6 +1020,14 @@ pub(super) fn dispatch_action(state: &mut AppState, action: Action) -> Vec<Effec
             doc_hosts::focused_window_action(state, action)
         }
         Action::ToggleToc => doc_hosts::toggle_tab_toc(state),
+        Action::ToggleView if state.windows_supported => doc_hosts::focused_window_action(state, action),
+        Action::ToggleView => {
+            let host = match state.tabs.active_tab().kind {
+                TabKind::Document(_) => Some(DocHost::Tab(state.tabs.active_id())),
+                _ => return Vec::new(),
+            };
+            doc_hosts::set_view(state, host, doc_hosts::ViewRequest::Toggle)
+        }
         Action::FocusToc => {
             if let TabKind::Document(doc) = &mut state.tabs.active_tab_mut().kind
                 && doc.view.swap_toc_focus()
@@ -3779,6 +3805,167 @@ mod tests {
         update(state, key(KeyCode::Enter))
     }
 
+    fn status_text(state: &AppState) -> Option<String> {
+        state.status.message.as_ref().map(|message| message.text.clone())
+    }
+
+    fn command(state: &mut AppState, line: &str) -> Vec<Effect> {
+        ui_commands::dispatch(state, line).unwrap_or_else(|| panic!("`{line}` is not a UI command"))
+    }
+
+    fn rendered_mode(effects: &[Effect]) -> Option<ViewMode> {
+        match effects {
+            [Effect::RenderDoc { mode, .. }] => Some(*mode),
+            _ => None,
+        }
+    }
+
+    #[test]
+    fn v_and_view_switch_a_tui_document_tab_and_keep_its_width() {
+        let mut state = new_state();
+        state.viewport_size = (100, 30);
+        let effects = update(
+            &mut state,
+            AppEvent::OpenTab {
+                path: PathBuf::from("/tmp/a.md"),
+                canonical: None,
+            },
+        );
+        let (tab_id, req, _) = render_effect(&effects);
+        let _ = update(
+            &mut state,
+            AppEvent::DocRendered {
+                host: DocHost::Tab(tab_id),
+                req,
+                result: Ok(rendered(numbered_doc(100, 100))),
+            },
+        );
+        let effects = update(&mut state, key(KeyCode::Char('v')));
+        assert_eq!(rendered_mode(&effects), Some(ViewMode::Source));
+        assert_eq!(render_effect(&effects).2, 100);
+        let effects = command(&mut state, ":view toggle");
+        assert_eq!(rendered_mode(&effects), Some(ViewMode::Formatted));
+        assert!(command(&mut state, ":view formatted").is_empty());
+        let effects = command(&mut state, ":view source");
+        assert_eq!(rendered_mode(&effects), Some(ViewMode::Source));
+        assert!(command(&mut state, ":view sideways").is_empty());
+        assert_eq!(status_text(&state).as_deref(), Some(ui_commands::VIEW_USAGE));
+
+        let _ = update(
+            &mut state,
+            AppEvent::OpenTab {
+                path: PathBuf::from("/tmp/main.rs"),
+                canonical: None,
+            },
+        );
+        assert!(update(&mut state, key(KeyCode::Char('v'))).is_empty());
+        assert_eq!(
+            status_text(&state).as_deref(),
+            Some("only source view is available")
+        );
+    }
+
+    #[test]
+    fn v_switches_a_document_window_and_pdf_reports_formatted_only() {
+        let mut state = desktop_state();
+        state.explorer.entries.push(dummy_entry("report.pdf"));
+        let (id, _, _) = window_effect(&open_window_at(&mut state, 0));
+        let press = |state: &mut AppState, id| {
+            update(
+                state,
+                AppEvent::DocWindowKey {
+                    id,
+                    key: KeyInput::new(KeyCode::Char('v'), KeyModifiers::NONE),
+                },
+            )
+        };
+        let effects = press(&mut state, id);
+        assert!(matches!(
+            effects.as_slice(),
+            [Effect::RenderDoc { host: DocHost::Window(w), mode: ViewMode::Source, .. }] if *w == id
+        ));
+        assert_eq!(state.windows.get(id).map(|w| w.view.mode), Some(ViewMode::Source));
+        let effects = update(
+            &mut state,
+            AppEvent::SetDocView {
+                host: Some(DocHost::Window(id)),
+                mode: ViewMode::Formatted,
+            },
+        );
+        assert_eq!(rendered_mode(&effects), Some(ViewMode::Formatted));
+
+        let (pdf, _, _) = window_effect(&open_window_at(&mut state, 10));
+        assert!(press(&mut state, pdf).is_empty());
+        assert_eq!(
+            status_text(&state).as_deref(),
+            Some("only formatted view is available")
+        );
+    }
+
+    #[test]
+    fn view_on_the_desktop_switches_the_pane_and_reloads_its_document_peek() {
+        let mut state = desktop_state();
+        state.viewport_size = (120, 30);
+        state.explorer.preview.path = Some(VPath::local("/tmp/doc0.md"));
+        state.explorer.preview.content = Some(PreviewContent::Text {
+            lines: Vec::new(),
+            truncated: false,
+        });
+        let _ = command(&mut state, ":view source");
+        assert_eq!(state.explorer.preview.doc.mode, ViewMode::Source);
+        assert!(state.explorer.preview.pending_path.is_some());
+        let _ = update(
+            &mut state,
+            AppEvent::SetDocView {
+                host: None,
+                mode: ViewMode::Formatted,
+            },
+        );
+        assert_eq!(state.explorer.preview.doc.mode, ViewMode::Formatted);
+
+        state.explorer.preview.path = Some(VPath::local("/tmp/main.rs"));
+        let _ = command(&mut state, ":view source");
+        assert_eq!(state.explorer.preview.doc.mode, ViewMode::Formatted);
+        assert_eq!(
+            status_text(&state).as_deref(),
+            Some("only source view is available")
+        );
+    }
+
+    #[test]
+    fn the_preview_effect_carries_the_pane_width_and_mode_and_a_width_change_reloads_a_peek() {
+        let start = Instant::now();
+        let clock = Arc::new(FakeClock::new(start));
+        let mut state = AppState::with_clock(PathBuf::from("/tmp"), clock.clone());
+        state.viewport_size = (120, 30);
+        state.explorer.entries = vec![dummy_entry("doc.md")];
+        schedule_preview(&mut state, true);
+        clock.advance(PREVIEW_DEBOUNCE);
+        let effects = update(&mut state, AppEvent::Tick);
+        let load = effects.iter().find_map(|effect| match effect {
+            Effect::LoadPreview { width, mode, .. } => Some((*width, *mode)),
+            _ => None,
+        });
+        let pane = usize::from(crate::state::preview_pane_columns(120) - crate::state::PREVIEW_PANE_CHROME);
+        assert_eq!(load, Some((pane, ViewMode::Formatted)));
+
+        let mut doc = numbered_doc(3, pane);
+        doc.meta.wrap_width = pane;
+        state.explorer.preview.path = Some(VPath::local("/tmp/doc.md"));
+        state.explorer.preview.content = Some(PreviewContent::Document {
+            doc: Arc::new(doc),
+            truncated: false,
+        });
+        state.explorer.preview.pending_path = None;
+        let _ = update(&mut state, AppEvent::PreviewResized { cols: pane });
+        assert!(state.explorer.preview.pending_path.is_none());
+        let _ = update(&mut state, AppEvent::PreviewResized { cols: pane + 10 });
+        assert!(state.explorer.preview.pending_path.is_some());
+        assert_eq!(state.preview_text_cols(), pane + 10);
+        schedule_preview(&mut state, false);
+        assert!(state.explorer.preview.pending_path.is_some());
+    }
+
     #[test]
     fn enter_on_a_document_opens_a_window_from_the_pane_view_mode_when_supported() {
         let mut state = desktop_state();
@@ -4011,7 +4198,7 @@ mod tests {
         assert!(matches!(
             &effects[0],
             Effect::RenderDoc {
-                mode: ViewMode::Formatted,
+                mode: ViewMode::Source,
                 ..
             }
         ));

@@ -758,7 +758,18 @@ pub struct PreviewState {
     pub pinned: Option<PreviewPin>,
     /// Document viewer state of the pane; a document window opened from the pane starts from its view mode.
     pub doc: DocView,
+    /// Text width of the pane in cells reported by the desktop; 0 means the TUI rule ([`preview_pane_columns`]).
+    pub cols: usize,
 }
+
+/// Columns of the TUI preview pane in a viewport `width` cells wide (40%).
+#[must_use]
+pub const fn preview_pane_columns(width: u16) -> u16 {
+    width / 5 * 2 + width % 5 * 2 / 5
+}
+
+/// Columns the TUI preview pane spends on its border and padding.
+pub const PREVIEW_PANE_CHROME: u16 = 3;
 
 /// A preview target chosen explicitly rather than by the Explorer cursor.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -940,6 +951,7 @@ impl ExplorerState {
                 req: ReqSlot::new(),
                 pinned: None,
                 doc: DocView::new(ViewMode::Formatted),
+                cols: 0,
             },
             row_cache: RefCell::new(None),
             matcher: RefCell::new(None),
@@ -1364,6 +1376,7 @@ impl AppState {
         self.explorer.sort = outcome.config.general.sort;
         self.explorer.sort_reverse = outcome.config.general.sort_reverse;
         self.explorer.dirs_first = outcome.config.general.dirs_first;
+        self.explorer.preview.doc.mode = outcome.config.preview.doc_view.into();
         self.config.file = outcome.config;
         self.config_path = outcome.path;
         for warning in outcome.warnings {
@@ -1398,6 +1411,17 @@ impl AppState {
         self.config.file.preview.enabled
             && self.viewport_size.0 >= self.config.file.preview.min_width
             && self.tabs.is_explorer_active()
+    }
+
+    /// Text width of the preview pane in cells: the desktop's report, else the TUI rule.
+    #[must_use]
+    pub const fn preview_text_cols(&self) -> usize {
+        if self.explorer.preview.cols > 0 {
+            return self.explorer.preview.cols;
+        }
+        let pane = preview_pane_columns(self.viewport_size.0);
+        let text = pane.saturating_sub(PREVIEW_PANE_CHROME);
+        text as usize
     }
 
     /// Returns `true` when the tick thread should run in short-tick mode for pending timers.

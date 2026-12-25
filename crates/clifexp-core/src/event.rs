@@ -149,6 +149,13 @@ pub enum AppEvent {
         cols: usize,
         rows: usize,
     },
+    PreviewResized {
+        cols: usize,
+    },
+    SetDocView {
+        host: Option<DocHost>,
+        mode: ViewMode,
+    },
     DocWindowScroll {
         id: DocWindowId,
         lines: isize,
@@ -246,6 +253,8 @@ pub enum Effect {
         path: VPath,
         opts: ListOptions,
         theme: String,
+        width: usize,
+        mode: ViewMode,
     },
     ClassifyOpen {
         req: ReqId,

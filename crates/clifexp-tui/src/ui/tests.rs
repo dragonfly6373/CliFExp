@@ -844,6 +844,30 @@ fn preview_text_160x40() {
 }
 
 #[test]
+fn preview_formatted_markdown_peek_120x16() {
+    use clifexp_core::preview::PreviewContent;
+    use clifexp_core::state::{PREVIEW_PANE_CHROME, preview_pane_columns};
+    use clifexp_platform::vfs::VPath;
+    use clifexp_render::code::CodeStyle;
+
+    let mut state = base_state();
+    state
+        .explorer
+        .entries
+        .push(make_entry("README.md", EntryKind::File, false));
+    state.explorer.cursor = 3;
+    state.explorer.preview.path = Some(VPath::local("/home/user/projects/clifexp/README.md"));
+    let width = usize::from(preview_pane_columns(120) - PREVIEW_PANE_CHROME);
+    let text = "# CliFExp\n\nA fast **file explorer** for the terminal and the desktop.\n\n## Install\n\n- `cargo install clifexp`\n- download a release\n\n## Usage\n\nRun `clifexp` in any folder.\n";
+    let doc = clifexp_render::markdown::render(text, width, CodeStyle::terminal());
+    state.explorer.preview.content = Some(PreviewContent::Document {
+        doc: Arc::new(doc),
+        truncated: true,
+    });
+    insta::assert_snapshot!(render_snapshot(&state, 120, 16));
+}
+
+#[test]
 fn preview_image_160x40() {
     use clifexp_core::preview::{ImageFormat, PreviewContent};
     use clifexp_platform::vfs::VPath;

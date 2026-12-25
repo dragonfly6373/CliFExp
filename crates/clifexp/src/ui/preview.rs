@@ -1,8 +1,9 @@
 use clifexp_core::event::AppEvent;
 use clifexp_core::preview::PreviewContent;
-use clifexp_core::state::{Action, AppState, MessageLevel};
+use clifexp_core::state::{Action, AppState, MessageLevel, ViewModes, view_modes};
 use clifexp_platform::meta::EntryKind;
 use clifexp_render::classify::classify_by_extension;
+use clifexp_render::doc::StyledDoc;
 use egui::{Align, Grid, Layout, RichText, ScrollArea, Spinner, Ui};
 use egui_material_icons::icons::ICON_OPEN_IN_NEW;
 
@@ -61,6 +62,11 @@ pub fn show(ui: &mut Ui, state: &AppState, ui_state: &mut UiState, intents: &mut
                 if flat_icon(ui, ICON_OPEN_IN_NEW, true, "Open in new window (Enter)").clicked() {
                     intents.push(AppEvent::Action(Action::OpenSelected));
                 }
+                if view_modes(target) == ViewModes::Both
+                    && let Some(mode) = doc_viewer::view_switch(ui, preview.doc.mode)
+                {
+                    intents.push(AppEvent::SetDocView { host: None, mode });
+                }
                 ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
                     title(ui, &name, &kind.label, &detail);
                 });
@@ -74,8 +80,17 @@ pub fn show(ui: &mut Ui, state: &AppState, ui_state: &mut UiState, intents: &mut
     }
     ui.separator();
 
+    let cols = doc_viewer::columns(
+        ui.available_width() - ui.spacing().scroll.bar_width - ui.spacing().scroll.bar_outer_margin,
+        doc_viewer::char_width(ui),
+    );
+    if ui_state.preview_cols != Some(cols) {
+        ui_state.preview_cols = Some(cols);
+        intents.push(AppEvent::PreviewResized { cols });
+    }
     let current = preview.path.as_ref().is_some_and(|p| p.path == target);
     match preview.content.as_ref().filter(|_| current) {
+        Some(PreviewContent::Document { doc, truncated }) => document_peek(ui, doc, *truncated, intents),
         Some(content) => body(ui, content, ui_state, kind.icon),
         None => {
             ui.add_space(16.0);
@@ -85,6 +100,43 @@ pub fn show(ui: &mut Ui, state: &AppState, ui_state: &mut UiState, intents: &mut
             });
         }
     }
+}
+
+fn document_peek(ui: &mut Ui, doc: &StyledDoc, truncated: bool, intents: &mut Vec<AppEvent>) {
+    if doc.lines.is_empty() {
+        ui.add_space(12.0);
+        ui.label(RichText::new("Empty file").weak());
+        return;
+    }
+    let font = egui::TextStyle::Monospace.resolve(ui.style());
+    let row_height = ui.text_style_height(&egui::TextStyle::Monospace);
+    let visuals = ui.visuals().clone();
+    ScrollArea::both()
+        .id_salt("preview-doc")
+        .auto_shrink([false, false])
+        .show(ui, |ui| {
+            ui.spacing_mut().item_spacing.y = 0.0;
+            for line in &doc.lines {
+                if line.spans.is_empty() {
+                    ui.add_space(row_height);
+                } else {
+                    ui.add(egui::Label::new(doc_viewer::layout_line(line, &font, &visuals)).extend());
+                }
+            }
+            if truncated {
+                ui.add_space(8.0);
+                if ui
+                    .add(
+                        egui::Button::new(RichText::new("Open to read the rest").weak())
+                            .frame_when_inactive(false),
+                    )
+                    .on_hover_text("Open in new window (Enter)")
+                    .clicked()
+                {
+                    intents.push(AppEvent::Action(Action::OpenSelected));
+                }
+            }
+        });
 }
 
 fn body(ui: &mut Ui, content: &PreviewContent, ui_state: &mut UiState, file_icon: FileIcon) {
@@ -177,6 +229,7 @@ fn body(ui: &mut Ui, content: &PreviewContent, ui_state: &mut UiState, file_icon
                     }
                 });
         }
+        PreviewContent::Document { .. } => {}
         PreviewContent::Error(message) => {
             ui.add_space(12.0);
             ui.label(RichText::new(message).color(theme::message_color(MessageLevel::Error)));

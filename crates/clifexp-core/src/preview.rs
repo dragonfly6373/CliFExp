@@ -7,15 +7,19 @@ use clifexp_platform::listing::{self, ListOptions, is_dir_like};
 use clifexp_platform::meta::{EntryKind, Perms};
 use clifexp_platform::vfs::{VPath, VfsRegistry, VirtualFs};
 pub use clifexp_render::classify::{ImageFormat, parse_image_header};
+use clifexp_render::classify::{OpenTarget, classify_by_extension};
 use clifexp_render::code::{CodeStyle, highlight_head};
-use clifexp_render::doc::SLine;
+use clifexp_render::doc::{SLine, StyledDoc};
+use clifexp_render::{html, markdown};
 use crossbeam_channel::Sender;
 
 use crate::event::{AppEvent, CancelToken, Effect, EffectHandler};
+use crate::state::ViewMode;
 
 pub const PREVIEW_MAX_BYTES: usize = 64 * 1024;
 pub const PREVIEW_MAX_DIR_ENTRIES: usize = 200;
 pub const PREVIEW_MAX_TEXT_LINES: usize = 200;
+pub const PREVIEW_MAX_DOC_LINES: usize = 400;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PreviewDirEntry {
@@ -43,6 +47,10 @@ pub enum PreviewContent {
     },
     Text {
         lines: Vec<SLine>,
+        truncated: bool,
+    },
+    Document {
+        doc: Arc<StyledDoc>,
         truncated: bool,
     },
     Image {
@@ -75,6 +83,8 @@ impl EffectHandler<Effect, AppEvent> for LoadPreviewHandler {
             path,
             opts,
             theme,
+            width,
+            mode,
         } = effect
         else {
             return false;
@@ -82,8 +92,14 @@ impl EffectHandler<Effect, AppEvent> for LoadPreviewHandler {
         if cancel.is_cancelled() {
             return true;
         }
-        let result = load_preview(&self.vfs, path, opts, cancel)
-            .map(|content| highlight_text(content, &path.path, CodeStyle::named(theme)));
+        let style = CodeStyle::named(theme);
+        let result = load_preview(&self.vfs, path, opts, cancel).map(|content| {
+            if *mode == ViewMode::Formatted {
+                format_document(content, &path.path, *width, style)
+            } else {
+                highlight_text(content, &path.path, style)
+            }
+        });
         if cancel.is_cancelled() {
             return true;
         }
@@ -97,13 +113,46 @@ impl EffectHandler<Effect, AppEvent> for LoadPreviewHandler {
 }
 
 #[must_use]
+pub fn format_document(
+    content: PreviewContent,
+    path: &std::path::Path,
+    width: usize,
+    style: CodeStyle,
+) -> PreviewContent {
+    let render = match classify_by_extension(path) {
+        Some(OpenTarget::Markdown) => markdown::render,
+        Some(OpenTarget::Html) => html::render,
+        _ => return highlight_text(content, path, style),
+    };
+    let PreviewContent::Text { lines, truncated } = content else {
+        return content;
+    };
+    let text: String = lines.iter().map(|line| line.text() + "\n").collect();
+    let mut doc = render(&text, width, style);
+    let over = doc.lines.len() > PREVIEW_MAX_DOC_LINES;
+    doc.lines.truncate(PREVIEW_MAX_DOC_LINES);
+    doc.outline.retain(|item| item.line < PREVIEW_MAX_DOC_LINES);
+    doc.links.retain(|link| link.line < PREVIEW_MAX_DOC_LINES);
+    doc.meta.title = path.file_name().map(|name| name.to_string_lossy().into_owned());
+    PreviewContent::Document {
+        doc: Arc::new(doc),
+        truncated: truncated || over,
+    }
+}
+
+#[must_use]
 pub fn highlight_text(content: PreviewContent, path: &std::path::Path, style: CodeStyle) -> PreviewContent {
     match content {
         PreviewContent::Text { lines, truncated } => {
-            let texts: Vec<String> = lines.iter().map(SLine::text).collect();
+            let over = lines.len() > PREVIEW_MAX_TEXT_LINES;
+            let texts: Vec<String> = lines
+                .iter()
+                .take(PREVIEW_MAX_TEXT_LINES)
+                .map(SLine::text)
+                .collect();
             PreviewContent::Text {
                 lines: highlight_head(path, &texts, style),
-                truncated,
+                truncated: truncated || over,
             }
         }
         other => other,
@@ -214,10 +263,18 @@ pub fn load_preview_with_vfs(
     if !is_binary_magic(&buf)
         && let Some(text) = decode_preview_utf8(&buf, truncated_bytes)
     {
+        let max_lines = if matches!(
+            classify_by_extension(path),
+            Some(OpenTarget::Markdown | OpenTarget::Html)
+        ) {
+            usize::MAX
+        } else {
+            PREVIEW_MAX_TEXT_LINES
+        };
         let mut lines = Vec::new();
         let mut truncated_lines = false;
         for line in text.lines() {
-            if lines.len() >= PREVIEW_MAX_TEXT_LINES {
+            if lines.len() >= max_lines {
                 truncated_lines = true;
                 break;
             }
@@ -441,6 +498,72 @@ mod tests {
         }
     }
 
+    fn text_content(text: &str) -> PreviewContent {
+        PreviewContent::Text {
+            lines: text
+                .lines()
+                .enumerate()
+                .map(|(n, line)| SLine::plain(line, n))
+                .collect(),
+            truncated: false,
+        }
+    }
+
+    #[test]
+    fn markdown_peeks_render_formatted_and_cap_at_400_lines() {
+        let body: String = (0..300)
+            .map(|n| format!("# Heading {n}\n\nParagraph {n}.\n\n"))
+            .collect();
+        let content = format_document(text_content(&body), Path::new("/a.md"), 40, CodeStyle::terminal());
+        let PreviewContent::Document { doc, truncated } = content else {
+            panic!("expected a document peek");
+        };
+        assert!(truncated);
+        assert_eq!(doc.lines.len(), PREVIEW_MAX_DOC_LINES);
+        assert_eq!(doc.lines[0].text(), "Heading 0");
+        assert_eq!(doc.meta.wrap_width, 40);
+        assert!(doc.outline.iter().all(|item| item.line < PREVIEW_MAX_DOC_LINES));
+        let short = format_document(
+            text_content("# One\n\ntext\n"),
+            Path::new("/a.md"),
+            40,
+            CodeStyle::terminal(),
+        );
+        assert!(matches!(short, PreviewContent::Document { truncated: false, .. }));
+    }
+
+    #[test]
+    fn source_mode_and_code_files_stay_highlighted_text_capped_at_200_lines() {
+        let body: String = (0..300).map(|n| format!("line {n}\n")).collect();
+        let code = format_document(text_content(&body), Path::new("/a.rs"), 40, CodeStyle::terminal());
+        assert!(
+            matches!(&code, PreviewContent::Text { lines, truncated: true } if lines.len() == PREVIEW_MAX_TEXT_LINES)
+        );
+        let source = highlight_text(text_content(&body), Path::new("/a.md"), CodeStyle::terminal());
+        assert!(
+            matches!(&source, PreviewContent::Text { lines, truncated: true } if lines.len() == PREVIEW_MAX_TEXT_LINES)
+        );
+    }
+
+    #[test]
+    fn html_peeks_skip_scripts_styles_and_remote_resources() {
+        let page = "<html><head><link rel=stylesheet href=https://cdn.example/x.css>\n<style>body{color:red}</style>\n\
+            <script src=https://cdn.example/x.js></script><script>alert(1)</script></head>\n\
+            <body><h1>Title</h1><p>Text <img src=https://cdn.example/x.png alt=Logo></p></body></html>\n";
+        let content = format_document(
+            text_content(page),
+            Path::new("/p.html"),
+            60,
+            CodeStyle::terminal(),
+        );
+        let PreviewContent::Document { doc, .. } = content else {
+            panic!("expected a document peek");
+        };
+        let text = doc.plain_text();
+        assert_eq!(text, "Title\n\nText [image: Logo]");
+        assert!(doc.links.is_empty());
+    }
+
     #[test]
     fn preview_loads_directory_and_binary_metadata() {
         let mem = MemFs::new();
@@ -549,6 +672,8 @@ mod tests {
             path: path.clone(),
             opts: ListOptions::default(),
             theme: "terminal".to_owned(),
+            width: 40,
+            mode: ViewMode::Formatted,
         });
 
         let ev = rx.recv_timeout(Duration::from_secs(1)).unwrap();

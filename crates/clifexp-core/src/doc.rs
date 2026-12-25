@@ -144,7 +144,7 @@ pub fn start_render(
     }
     let text = String::from_utf8_lossy(&source).into_owned();
     let target = classify_by_extension(path);
-    let formatted = match (request.mode, target) {
+    let formatted = match (request.mode, &target) {
         (ViewMode::Formatted, Some(OpenTarget::Markdown)) => {
             Some(markdown::render as fn(&str, usize, CodeStyle) -> StyledDoc)
         }
@@ -166,9 +166,21 @@ pub fn start_render(
             window: None,
         });
     }
+    let outline = match &target {
+        Some(OpenTarget::Markdown) => markdown::source_outline(&text),
+        Some(OpenTarget::Html) => html::source_outline(&text),
+        _ => Vec::new(),
+    };
     let mut code = CodeRender::new(path, text, request.width, CodeStyle::named(request.theme));
     let mut doc = code.plain_doc();
     doc.meta.title = title;
+    doc.outline = outline
+        .into_iter()
+        .map(|mut item| {
+            item.line = doc.display_line(item.line);
+            item
+        })
+        .collect();
     let (first, window) = first_patch(&mut code, request.anchor);
     if let Some(patch) = first {
         let _ = patch.apply(&mut doc);
@@ -338,6 +350,8 @@ mod tests {
         )
         .expect("render");
         assert!(source.rendered.doc.plain_text().starts_with("1 # Title"));
+        assert_eq!(source.rendered.doc.outline.len(), 1);
+        assert_eq!(source.rendered.doc.outline[0].line, 0);
     }
 
     #[test]

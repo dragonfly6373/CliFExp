@@ -27,6 +27,28 @@ Size guards: text > 20 MB → only the first 20 MB is loaded, and a banner says 
 > The TUI keeps document tabs. Markdown and HTML have two view modes, Formatted (§3 renderers, the default) and Source (the
 > code renderer), switched with `v` / `:view` and defaulting to `preview.doc_view`.
 
+### 1.1 View modes and the preview-pane peek (as built, T069)
+- **Which formats switch:** `view_modes(path)` gives Markdown and HTML both modes, PDF Formatted only, and everything else
+  (code, text, data) Source only. The switch is drawn only for both-mode files; `v` or `:view` on any other file reports
+  `only source view is available` / `only formatted view is available`, and a bad argument gives `Usage: :view <formatted|source|toggle>`.
+- **Where the mode lives:** the pane, each document window and each TUI document tab keep their own `ViewMode`. The pane starts in
+  `preview.doc_view`; a window or tab opened from the pane starts in the pane's mode. `AppEvent::SetDocView { host, mode }`
+  (`host = None` for the pane) carries the desktop switch clicks.
+- **Switching in place:** a window or tab re-renders through the document worker at its current width and keeps the first visible
+  source line on top (both renderers keep a source line on every display line). In Source mode the TOC lists the same headings, taken
+  from the Markdown/HTML events (`markdown::source_outline`, `html::source_outline`) and mapped to source display lines.
+- **The pane peek:** `Effect::LoadPreview` carries the pane text width and mode. In Formatted mode Markdown and HTML render with the
+  §3 renderers at that width, capped at **400 display lines** (`PREVIEW_MAX_DOC_LINES`), within the 64 KB read cap, as
+  `PreviewContent::Document`. Source mode and other text stay highlighted text capped at 200 lines. Stale results drop through the
+  preview `ReqSlot`, and a pending forced reload is not cancelled by a later plain refresh of the same file.
+- **Pane width:** the desktop measures the pane body in monospace cells and reports `AppEvent::PreviewResized { cols }` when it
+  changes. The TUI pane is exactly `preview_pane_columns(width)` (40 %, rounded down) with 3 columns of border and padding
+  (`PREVIEW_PANE_CHROME`). A width change re-renders a shown peek.
+- **Frontends:** the desktop pane draws the peek in a two-way scroll area (wheel scrolls it, keys stay with the list) with a weak
+  `Open to read the rest` button when truncated, and the header holds the `Source | Formatted` switch beside **Open in new window**;
+  the window header holds the same switch. The TUI pane shows as many lines as fit and `Open to read the rest (Enter)` when more remain.
+- **Not yet:** the PDF peek waits for T056, and re-running an active search after a switch waits for T052 (no search exists yet).
+
 ## 2. Image Modal (FR-3.1 – 3.4)
 
 ### 2.1 Layout

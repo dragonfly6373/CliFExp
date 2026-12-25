@@ -392,9 +392,10 @@ pub fn meta_rows(content: &PreviewContent, offset: UtcOffset) -> Vec<(&'static s
             }
             rows
         }
-        PreviewContent::Directory { .. } | PreviewContent::Text { .. } | PreviewContent::Error(_) => {
-            Vec::new()
-        }
+        PreviewContent::Directory { .. }
+        | PreviewContent::Text { .. }
+        | PreviewContent::Document { .. }
+        | PreviewContent::Error(_) => Vec::new(),
     }
 }
 

@@ -1,12 +1,13 @@
 use std::collections::HashMap;
 
 use clifexp_core::event::AppEvent;
-use clifexp_core::state::{Action, AppState, DocWindow, DocWindowId, MessageLevel};
+use clifexp_core::state::{
+    Action, AppState, DocHost, DocWindow, DocWindowId, MessageLevel, ViewModes, view_modes,
+};
 use clifexp_render::doc::StyledDoc;
 use egui::{
-    Align, Button, CentralPanel, Color32, Context, CornerRadius, Frame, Key, Label, Layout, Margin, Panel,
-    Popup, Rect, RichText, Sense, TextEdit, TextStyle, Ui, ViewportBuilder, ViewportCommand, ViewportId,
-    pos2, vec2,
+    Align, Button, CentralPanel, Context, CornerRadius, Frame, Key, Label, Layout, Margin, Panel, Popup,
+    Rect, RichText, Sense, TextEdit, TextStyle, Ui, ViewportBuilder, ViewportCommand, ViewportId, pos2, vec2,
 };
 use egui_material_icons::icons::{
     ICON_CLOSE, ICON_KEYBOARD_ARROW_DOWN, ICON_KEYBOARD_ARROW_UP, ICON_MORE_VERT, ICON_SEARCH,
@@ -23,8 +24,7 @@ pub const TOC_MIN_WIDTH: f32 = 720.0;
 pub const TOC_WIDTH: f32 = 240.0;
 pub const BODY_MARGIN: f32 = 16.0;
 const MENU_WIDTH: f32 = 220.0;
-const MEASURE: &str = "MMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMM";
-const MEASURE_LEN: f32 = 40.0;
+const SWITCH_WIDTH: f32 = 150.0;
 pub const FOOTER_HINTS: &str = "j / k scroll · / find · n / N match · t contents · r reload · q close";
 
 #[derive(Debug, Default)]
@@ -168,8 +168,9 @@ fn window_contents(ui: &mut Ui, window: &DocWindow, window_ui: &mut WindowUi, in
 
 fn header(ui: &mut Ui, window: &DocWindow, intents: &mut Vec<AppEvent>) {
     let id = window.id;
+    let both = view_modes(&window.source.path) == ViewModes::Both;
     ui.horizontal(|ui| {
-        let right = 2.0 * 36.0;
+        let right = 2.0 * 36.0 + if both { SWITCH_WIDTH } else { 0.0 };
         ui.allocate_ui_with_layout(
             vec2(ui.available_width() - right, 38.0),
             Layout::top_down(Align::Center),
@@ -191,6 +192,15 @@ fn header(ui: &mut Ui, window: &DocWindow, intents: &mut Vec<AppEvent>) {
                     id,
                     action: Action::OpenFind,
                 });
+            }
+            if both {
+                ui.add_space(8.0);
+                if let Some(mode) = doc_viewer::view_switch(ui, window.view.mode) {
+                    intents.push(AppEvent::SetDocView {
+                        host: Some(DocHost::Window(id)),
+                        mode,
+                    });
+                }
             }
         });
     });
@@ -367,12 +377,7 @@ fn body(ui: &mut Ui, window: &DocWindow, window_ui: &mut WindowUi, intents: &mut
     let rect = ui.max_rect();
     let font = TextStyle::Monospace.resolve(ui.style());
     let row_height = ui.text_style_height(&TextStyle::Monospace);
-    let char_width = ui
-        .painter()
-        .layout_no_wrap(MEASURE.to_owned(), font.clone(), Color32::WHITE)
-        .size()
-        .x
-        / MEASURE_LEN;
+    let char_width = doc_viewer::char_width(ui);
     let (cols, rows) = body_cells(rect.width(), rect.height(), char_width, row_height);
     if window_ui.reported != Some((cols, rows)) {
         window_ui.reported = Some((cols, rows));

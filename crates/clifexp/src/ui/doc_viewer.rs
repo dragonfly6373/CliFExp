@@ -1,7 +1,10 @@
-use clifexp_core::state::DocView;
+use clifexp_core::state::{DocView, ViewMode};
 use clifexp_render::doc::{SColor, SLine, SStyle, StyledDoc};
 use egui::text::{LayoutJob, TextFormat};
-use egui::{Color32, FontId, Label, RichText, ScrollArea, Stroke, TextStyle, Ui, Visuals};
+use egui::{Button, Color32, FontId, Label, RichText, ScrollArea, Stroke, TextStyle, Ui, Visuals};
+
+const MEASURE: &str = "MMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMM";
+const MEASURE_LEN: f32 = 40.0;
 
 const ANSI_LIGHT: [(u8, u8, u8); 16] = [
     (0x24, 0x1f, 0x31),
@@ -129,6 +132,45 @@ pub fn show(ui: &mut Ui, id: &str, doc: &StyledDoc, scroll: usize) {
                 }
             });
     });
+}
+
+#[must_use]
+pub fn char_width(ui: &Ui) -> f32 {
+    let font = TextStyle::Monospace.resolve(ui.style());
+    ui.painter()
+        .layout_no_wrap(MEASURE.to_owned(), font, Color32::WHITE)
+        .size()
+        .x
+        / MEASURE_LEN
+}
+
+#[must_use]
+#[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+pub fn columns(width: f32, char_width: f32) -> usize {
+    (width / char_width.max(1.0)).floor().max(1.0) as usize
+}
+
+pub fn view_switch(ui: &mut Ui, current: ViewMode) -> Option<ViewMode> {
+    let mut picked = None;
+    ui.scope(|ui| {
+        ui.spacing_mut().item_spacing.x = 0.0;
+        for mode in [ViewMode::Source, ViewMode::Formatted].into_iter().rev() {
+            let label = match mode {
+                ViewMode::Formatted => "Formatted",
+                ViewMode::Source => "Source",
+            };
+            let hint = format!("Show the {} view (v)", mode.name());
+            if ui
+                .add(Button::selectable(mode == current, label).small())
+                .on_hover_text(hint)
+                .clicked()
+                && mode != current
+            {
+                picked = Some(mode);
+            }
+        }
+    });
+    picked
 }
 
 pub fn show_view(ui: &mut Ui, id: &str, view: &DocView) {

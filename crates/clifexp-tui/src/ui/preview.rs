@@ -8,13 +8,14 @@ use ratatui::widgets::{Block, BorderType, Borders, Padding, Paragraph};
 
 use crate::ui::{Theme, doc};
 use clifexp_core::preview::{PreviewContent, PreviewDirEntry, PreviewMeta};
-use clifexp_core::state::AppState;
+use clifexp_core::state::{AppState, preview_pane_columns};
 use clifexp_render::doc::SLine;
 
 pub const EMPTY_DIR_LABEL: &str = "(empty directory)";
 pub const EMPTY_FILE_LABEL: &str = "(empty file)";
 pub const NO_SELECTION_LABEL: &str = "(no selection)";
 pub const TRUNCATED_TEXT_LABEL: &str = "(truncated at 64 KB)";
+pub const READ_THE_REST_LABEL: &str = "Open to read the rest (Enter)";
 
 #[must_use]
 pub const fn is_visible(state: &AppState, width: u16) -> bool {
@@ -23,7 +24,11 @@ pub const fn is_visible(state: &AppState, width: u16) -> bool {
 
 #[must_use]
 pub fn split_viewport(area: Rect) -> [Rect; 2] {
-    Layout::horizontal([Constraint::Percentage(60), Constraint::Percentage(40)]).areas(area)
+    Layout::horizontal([
+        Constraint::Fill(1),
+        Constraint::Length(preview_pane_columns(area.width)),
+    ])
+    .areas(area)
 }
 
 pub fn render(state: &AppState, frame: &mut Frame<'_>, area: Rect, theme: &Theme) {
@@ -74,6 +79,14 @@ pub fn render(state: &AppState, frame: &mut Frame<'_>, area: Rect, theme: &Theme
             }) => append_text_lines(
                 &mut lines,
                 text_lines,
+                *truncated,
+                body_rows,
+                theme,
+                !state.config.no_color,
+            ),
+            Some(PreviewContent::Document { doc, truncated }) => append_doc_lines(
+                &mut lines,
+                &doc.lines,
                 *truncated,
                 body_rows,
                 theme,
@@ -207,6 +220,30 @@ fn append_text_lines<'a>(
 
     if truncated && (reserve_trunc || show_count < body_rows) {
         out.push(Line::styled(TRUNCATED_TEXT_LABEL, theme.explorer_dim));
+    }
+}
+
+fn append_doc_lines<'a>(
+    out: &mut Vec<Line<'a>>,
+    doc_lines: &'a [SLine],
+    truncated: bool,
+    body_rows: usize,
+    theme: &Theme,
+    color: bool,
+) {
+    if doc_lines.is_empty() {
+        out.push(Line::styled(EMPTY_FILE_LABEL, theme.explorer_dim));
+        return;
+    }
+    let more = truncated || doc_lines.len() > body_rows;
+    let shown = if more && body_rows > 1 {
+        body_rows - 1
+    } else {
+        body_rows.min(doc_lines.len())
+    };
+    out.extend(doc_lines.iter().take(shown).map(|line| doc::line(line, color)));
+    if more && body_rows > 1 {
+        out.push(Line::styled(READ_THE_REST_LABEL, theme.explorer_dim));
     }
 }
 

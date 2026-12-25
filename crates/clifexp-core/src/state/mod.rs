@@ -24,7 +24,8 @@ pub use cli::{CliErrorCaret, CliState, CompletionItem, CompletionView, HistoryMa
 pub use clifexp_engine::complete::CandidateKind;
 pub use clock::{Clock, FakeClock, SystemClock};
 pub use doc_view::{
-    DOC_RESIZE_DEBOUNCE, DocHint, DocView, PendingResize, TOC_MAX_COLUMNS, ViewMode, toc_columns,
+    DOC_RESIZE_DEBOUNCE, DocHint, DocView, PendingResize, TOC_MAX_COLUMNS, ViewMode, ViewModes, toc_columns,
+    view_modes,
 };
 pub use doc_windows::{
     DEFAULT_DOC_WINDOW_SIZE, DocHost, DocWindow, DocWindowId, DocWindows, MAX_DOC_WINDOWS, NO_DOC_WINDOW,
@@ -46,8 +47,8 @@ pub use shortcuts::{
 pub use types::{
     AppState, CachedRow, CliMode, CommandState, Config, ConfirmAction, ConfirmState, DEFAULT_VISIBLE_ROWS,
     DOC_CHROME_ROWS, DocTabState, EXPLORER_CHROME_ROWS, ExplorerState, Focus, HELP_PLACEHOLDER,
-    INFO_MESSAGE_TTL, ImageModalState, MessageLevel, OutputTabState, Overlay, PREVIEW_DEBOUNCE, PreviewPin,
-    PreviewState, RowCacheKey, RowFormatCache, RunningCommand, StatusLine, StatusMessage, Tab, TabId,
-    TabKind, TabSet,
+    INFO_MESSAGE_TTL, ImageModalState, MessageLevel, OutputTabState, Overlay, PREVIEW_DEBOUNCE,
+    PREVIEW_PANE_CHROME, PreviewPin, PreviewState, RowCacheKey, RowFormatCache, RunningCommand, StatusLine,
+    StatusMessage, Tab, TabId, TabKind, TabSet, preview_pane_columns,
 };
 pub use update::{INVALID_FOLDER_NAME, update, validate_folder_name};

@@ -38,6 +38,9 @@ and document the known limitations. Windows Command Prompt (conhost) is a **requ
   - T054: a Markdown document window with the `CONTENTS` panel on GNOME Wayland, KDE, Windows and macOS (formatted body, panel at
     ≥ 720 px, click-to-jump). Known on Linux X11: emoji such as ✅ draw as a one-cell missing glyph while the layout counts two cells,
     so table borders after them shift; fix with the missing-glyph font work (the ✓ tofu item).
+  - T069: the desktop preview-pane peek on GNOME Wayland, KDE, Windows and macOS: it wraps at the pane width without widening the
+    pane, the `Source | Formatted` switch in the pane and window headers works, the wheel scrolls to `Open to read the rest` and
+    the button opens the window; the document window in the light theme.
 
 ## Implementation Steps
 - [ ] Prepare the checklist script and fixtures bundle

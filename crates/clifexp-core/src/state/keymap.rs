@@ -112,6 +112,8 @@ pub enum Action {
     ToggleToc,
     /// Swap keyboard focus between the table of contents and the document.
     FocusToc,
+    /// Switch a Markdown or HTML document between formatted and source view.
+    ToggleView,
     /// Advance to the next PDF page.
     NextPage,
     /// Move to the previous PDF page.
@@ -171,6 +173,7 @@ impl Action {
         Self::SearchPrev,
         Self::ToggleToc,
         Self::FocusToc,
+        Self::ToggleView,
         Self::NextPage,
         Self::PrevPage,
         Self::CloseTab,
@@ -212,6 +215,7 @@ impl Action {
             Self::SearchNext => ":search-next",
             Self::SearchPrev => ":search-prev",
             Self::ToggleToc | Self::FocusToc => ":toc",
+            Self::ToggleView => ":view toggle",
             Self::NextPage => ":page +1",
             Self::PrevPage => ":page -1",
             Self::CloseTab => ":tabclose",
@@ -625,6 +629,11 @@ pub const DOCUMENT_TAB_BINDINGS: &[KeyBinding] = &[
         action: Action::ToggleToc,
     },
     KeyBinding {
+        code: KeyCode::Char('v'),
+        modifiers: NONE,
+        action: Action::ToggleView,
+    },
+    KeyBinding {
         code: KeyCode::Tab,
         modifiers: NONE,
         action: Action::FocusToc,
@@ -727,6 +736,11 @@ pub const DOCUMENT_WINDOW_BINDINGS: &[KeyBinding] = &[
         code: KeyCode::Char('t'),
         modifiers: NONE,
         action: Action::ToggleToc,
+    },
+    KeyBinding {
+        code: KeyCode::Char('v'),
+        modifiers: NONE,
+        action: Action::ToggleView,
     },
     KeyBinding {
         code: KeyCode::Char(']'),

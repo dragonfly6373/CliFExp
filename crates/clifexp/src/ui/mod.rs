@@ -71,6 +71,7 @@ pub struct UiState {
     pub shortcuts: Option<shortcuts::ShortcutsDialog>,
     pub shortcut_rows: Vec<ShortcutRow>,
     pub doc_windows: doc_window::DocWindowsUi,
+    pub preview_cols: Option<usize>,
 }
 
 impl Default for UiState {
@@ -90,6 +91,7 @@ impl Default for UiState {
             shortcuts: None,
             shortcut_rows: desktop_shortcuts(),
             doc_windows: doc_window::DocWindowsUi::default(),
+            preview_cols: None,
         }
     }
 }

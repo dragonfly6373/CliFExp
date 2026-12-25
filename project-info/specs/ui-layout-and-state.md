@@ -128,8 +128,9 @@ drop columns in this order: perms, mtime, size.
 - Symlinks show `name -> target` in dim style. Broken links are red.
 - Git badge column: `M` modified, `U` untracked, `S` staged, `!` conflicted, blank when clean or outside a repo.
   A directory gets the "highest" badge of its descendants (S > M > U).
-- Preview pane (40% width, only when the terminal is ≥ 100 columns):
+- Preview pane (exactly `preview_pane_columns(width)`, 40% rounded down, only when the terminal is ≥ 100 columns):
   - directory → its first N entries;
+  - Markdown/HTML → a formatted peek at the pane width in the pane's view mode, with `Open to read the rest (Enter)` when more remains (T069, previews-and-renderers.md §1.1);
   - text/code → the first lines, syntax-highlighted;
   - image → dimensions and format;
   - other → metadata.
@@ -268,7 +269,7 @@ drop columns in this order: perms, mtime, size.
 | `n` / `N` | Next / previous match (matching arrives with T052) |
 | `t` | Toggle the `CONTENTS` panel |
 | `]` / `[` | Next / previous page (PDF, T056) |
-| `v` | Formatted / Source (T069) |
+| `v` | Formatted / Source (document windows and TUI document tabs; Markdown/HTML only) |
 | `r` | Reload from disk |
 | `q`, `Ctrl+W`, OS close button | Close the window |
 | `Esc` | Clear the search |

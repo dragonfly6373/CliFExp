@@ -140,6 +140,7 @@ impl Action {
             Self::SearchPrev => "Previous Match",
             Self::ToggleToc => "Table of Contents",
             Self::FocusToc => "Focus Contents",
+            Self::ToggleView => "Formatted / Source View",
             Self::NextPage => "Next Page",
             Self::PrevPage => "Previous Page",
             Self::CloseTab => "Close Tab",
@@ -176,6 +177,7 @@ impl Action {
             | Self::SearchPrev
             | Self::ToggleToc
             | Self::FocusToc
+            | Self::ToggleView
             | Self::NextPage
             | Self::PrevPage
             | Self::CloseTab

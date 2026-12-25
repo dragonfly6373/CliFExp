@@ -7,7 +7,8 @@ use clifexp_render::code::HighlightPatch;
 use crate::doc::RenderedDoc;
 use crate::event::Effect;
 use crate::input::{KeyCode, KeyInput, KeyModifiers};
-use crate::state::doc_view::DocView;
+use crate::preview::PreviewContent;
+use crate::state::doc_view::{DocView, ViewMode, ViewModes, view_modes};
 use crate::state::doc_windows::{DocHost, DocWindowId, NO_DOC_WINDOW};
 use crate::state::keymap::{
     Action, KeyContext, PENDING_KEY_TIMEOUT, PendingKey, is_chord_prefix, lookup_chord, lookup_key,
@@ -75,6 +76,10 @@ pub(super) fn render_host(state: &mut AppState, host: DocHost, width: usize, rel
 pub(super) fn open_doc_tab(state: &mut AppState, source: VPath, canonical: &Path) -> (TabId, Vec<Effect>) {
     let (tab_id, created) = state.tabs.open_doc_canonical(source, canonical);
     state.dirty = true;
+    let mode = state.explorer.preview.doc.mode;
+    if created && let Some(TabKind::Document(doc)) = state.tabs.get_mut(tab_id).map(|tab| &mut tab.kind) {
+        doc.view.mode = mode;
+    }
     let effects = if created {
         let width = state.doc_width();
         render_host(state, DocHost::Tab(tab_id), width, false)
@@ -153,6 +158,83 @@ pub(super) fn doc_highlighted(
         state.dirty = true;
     }
     Vec::new()
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum ViewRequest {
+    Set(ViewMode),
+    Toggle,
+}
+
+impl ViewRequest {
+    const fn apply(self, current: ViewMode) -> ViewMode {
+        match self {
+            Self::Set(mode) => mode,
+            Self::Toggle => current.toggled(),
+        }
+    }
+}
+
+pub(super) fn only_view_message(modes: ViewModes) -> Option<String> {
+    match modes {
+        ViewModes::Both => None,
+        ViewModes::SourceOnly => Some(format!("only {} view is available", ViewMode::Source.name())),
+        ViewModes::FormattedOnly => Some(format!("only {} view is available", ViewMode::Formatted.name())),
+    }
+}
+
+pub(super) fn set_view(state: &mut AppState, host: Option<DocHost>, request: ViewRequest) -> Vec<Effect> {
+    let Some(host) = host else {
+        return set_pane_view(state, request);
+    };
+    let Some((view, Some(path))) = host_parts(state, host) else {
+        return Vec::new();
+    };
+    if let Some(message) = only_view_message(view_modes(&path.path)) {
+        state.set_info(message);
+        state.dirty = true;
+        return Vec::new();
+    }
+    let wanted = request.apply(view.mode);
+    if wanted == view.mode {
+        return Vec::new();
+    }
+    view.mode = wanted;
+    let width = view.width;
+    state.dirty = true;
+    render_host(state, host, width, false)
+}
+
+fn set_pane_view(state: &mut AppState, request: ViewRequest) -> Vec<Effect> {
+    let preview = &state.explorer.preview;
+    let file = match (&preview.path, &preview.content) {
+        (Some(_), Some(PreviewContent::Directory { .. })) | (None, _) => None,
+        (Some(path), _) => Some(path.path.clone()),
+    };
+    if let Some(message) = file.as_deref().map(view_modes).and_then(only_view_message) {
+        state.set_info(message);
+        state.dirty = true;
+        return Vec::new();
+    }
+    let wanted = request.apply(state.explorer.preview.doc.mode);
+    if wanted == state.explorer.preview.doc.mode {
+        return Vec::new();
+    }
+    state.explorer.preview.doc.mode = wanted;
+    state.dirty = true;
+    if file.is_some() {
+        super::update::schedule_preview(state, true);
+    }
+    Vec::new()
+}
+
+pub(super) fn refresh_peek_width(state: &mut AppState) {
+    let width = state.preview_text_cols();
+    if let Some(PreviewContent::Document { doc, .. }) = &state.explorer.preview.content
+        && doc.meta.wrap_width != width
+    {
+        super::update::schedule_preview(state, true);
+    }
 }
 
 pub(super) fn toggle_tab_toc(state: &mut AppState) -> Vec<Effect> {
@@ -350,6 +432,7 @@ pub(super) fn window_action(state: &mut AppState, id: DocWindowId, action: Actio
             window_closed(state, id);
             return Vec::new();
         }
+        Action::ToggleView => return set_view(state, Some(DocHost::Window(id)), ViewRequest::Toggle),
         _ => {}
     }
     let Some(window) = state.windows.get_mut(id) else {

@@ -1,0 +1,82 @@
+---
+source: crates/clifexp-tui/src/ui/tests.rs
+expression: "render_snapshot(&state, 120, 16)"
+---
+┌────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────┐
+│[1: Explorer ~/projects/clifexp]                                                                                        │
+│  Name                                                              Size│ README.md                                     │
+│  src/                                                                 -│ CliFExp                                       │
+│  Cargo.toml                                                         128│                                               │
+│  .gitignore                                                         128│ A fast file explorer for the terminal and the │
+│  README.md                                                          128│ desktop.                                      │
+│                                                                        │                                               │
+│                                                                        │ Install                                       │
+│                                                                        │                                               │
+│                                                                        │ • cargo install clifexp                       │
+│                                                                        │ • download a release                          │
+│                                                                        │                                               │
+│                                                                        │ Usage                                         │
+│                                                                        │ Open to read the rest (Enter)                 │
+│~/projects/clifexp │ 4 items (1 hidden)                                                                                 │
+│Press : for commands, / to filter                                                                                       │
+└────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────┘
+styles:
+  row 0 [0..32]: fg=Cyan bg=DarkGray mod=BOLD|REVERSED
+  row 0 [32..120]: fg=White bg=DarkGray
+  row 1 [0..72]: fg=DarkGray mod=BOLD
+  row 1 [72..73]: fg=DarkGray
+  row 1 [73..74]: default
+  row 1 [74..83]: fg=DarkGray mod=BOLD
+  row 1 [83..120]: default
+  row 2 [0..72]: fg=Blue mod=BOLD
+  row 2 [72..73]: fg=DarkGray
+  row 2 [73..74]: default
+  row 2 [74..81]: fg=Indexed(4) mod=BOLD|UNDERLINED
+  row 2 [81..120]: default
+  row 3 [0..72]: default
+  row 3 [72..73]: fg=DarkGray
+  row 3 [73..120]: default
+  row 4 [0..73]: fg=DarkGray
+  row 4 [73..81]: default
+  row 4 [81..94]: mod=BOLD
+  row 4 [94..120]: default
+  row 5 [0..72]: mod=REVERSED
+  row 5 [72..73]: fg=DarkGray
+  row 5 [73..120]: default
+  row 6 [0..72]: default
+  row 6 [72..73]: fg=DarkGray
+  row 6 [73..120]: default
+  row 7 [0..72]: default
+  row 7 [72..73]: fg=DarkGray
+  row 7 [73..74]: default
+  row 7 [74..81]: fg=Indexed(4) mod=BOLD
+  row 7 [81..120]: default
+  row 8 [0..72]: default
+  row 8 [72..73]: fg=DarkGray
+  row 8 [73..120]: default
+  row 9 [0..72]: default
+  row 9 [72..73]: fg=DarkGray
+  row 9 [73..76]: default
+  row 9 [76..97]: fg=Indexed(3)
+  row 9 [97..120]: default
+  row 10 [0..72]: default
+  row 10 [72..73]: fg=DarkGray
+  row 10 [73..120]: default
+  row 11 [0..72]: default
+  row 11 [72..73]: fg=DarkGray
+  row 11 [73..120]: default
+  row 12 [0..72]: default
+  row 12 [72..73]: fg=DarkGray
+  row 12 [73..74]: default
+  row 12 [74..79]: fg=Indexed(4) mod=BOLD
+  row 12 [79..120]: default
+  row 13 [0..72]: default
+  row 13 [72..73]: fg=DarkGray
+  row 13 [73..74]: default
+  row 13 [74..103]: fg=DarkGray
+  row 13 [103..120]: default
+  row 14 [0..18]: fg=White bg=DarkGray
+  row 14 [18..21]: fg=Gray bg=DarkGray
+  row 14 [21..120]: fg=White bg=DarkGray
+  row 15 [0..33]: fg=DarkGray
+  row 15 [33..120]: default

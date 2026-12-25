@@ -1,6 +1,9 @@
 use std::panic;
 
-use clifexp_render::code::CodeStyle;
+use std::path::Path;
+
+use clifexp_render::code::{CodeRender, CodeStyle};
+use clifexp_render::doc::StyledDoc;
 use clifexp_render::markdown::render;
 
 const README: &str = include_str!("fixtures/readme.md");
@@ -56,4 +59,34 @@ fn every_commonmark_spec_example_renders_without_panicking() {
             }
         }
     }
+}
+
+fn assert_views_map_both_ways(text: &str, name: &str, width: usize) {
+    let formatted = render(text, width, CodeStyle::terminal());
+    let source: StyledDoc =
+        CodeRender::new(Path::new(name), text.to_owned(), width, CodeStyle::terminal()).plain_doc();
+    for display in 0..formatted.len() {
+        let line = formatted.source_line(display);
+        assert_eq!(
+            source.source_line(source.display_line(line)),
+            line,
+            "formatted line {display}"
+        );
+    }
+    for line in 0..source.meta.source_lines {
+        let display = formatted.display_line(line);
+        if display > 0 {
+            assert!(formatted.source_line(display - 1) < line, "source line {line}");
+        }
+        assert!(
+            formatted.source_line(display) >= line || display + 1 == formatted.len(),
+            "source line {line}"
+        );
+    }
+}
+
+#[test]
+fn formatted_and_source_views_map_top_lines_both_ways() {
+    assert_views_map_both_ways(README, "README.md", 60);
+    assert_views_map_both_ways(README, "README.md", 100);
 }

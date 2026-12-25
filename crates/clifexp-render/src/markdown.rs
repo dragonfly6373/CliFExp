@@ -78,21 +78,74 @@ struct Renderer {
 
 #[must_use]
 pub fn render(text: &str, width: usize, code_style: CodeStyle) -> StyledDoc {
-    let mut line_starts = vec![0];
-    line_starts.extend(text.match_indices('\n').map(|(index, _)| index + 1));
+    let line_starts = line_starts(text);
+    layout(
+        events(text, &line_starts),
+        text.lines().count(),
+        width,
+        code_style,
+        DocKind::Markdown,
+    )
+}
+
+#[must_use]
+pub fn source_outline(text: &str) -> Vec<OutlineItem> {
+    let line_starts = line_starts(text);
+    outline_of(events(text, &line_starts))
+}
+
+fn line_starts(text: &str) -> Vec<usize> {
+    let mut starts = vec![0];
+    starts.extend(text.match_indices('\n').map(|(index, _)| index + 1));
+    starts
+}
+
+fn events<'a>(text: &'a str, line_starts: &'a [usize]) -> impl Iterator<Item = (Event<'a>, usize)> + 'a {
     let options = Options::ENABLE_TABLES
         | Options::ENABLE_STRIKETHROUGH
         | Options::ENABLE_TASKLISTS
         | Options::ENABLE_FOOTNOTES;
-    let events = Parser::new_ext(text, options)
+    Parser::new_ext(text, options)
         .into_offset_iter()
-        .map(|(event, range)| {
+        .map(move |(event, range)| {
             let line = line_starts
                 .partition_point(|start| *start <= range.start)
                 .saturating_sub(1);
             (event, line)
-        });
-    layout(events, text.lines().count(), width, code_style, DocKind::Markdown)
+        })
+}
+
+pub(crate) fn outline_of<'e>(events: impl IntoIterator<Item = (Event<'e>, usize)>) -> Vec<OutlineItem> {
+    let mut outline = Vec::new();
+    let mut current: Option<(u8, usize, String)> = None;
+    for (event, line) in events {
+        match event {
+            Event::Start(Tag::Heading { level, .. }) => {
+                current = Some((heading_number(level), line, String::new()));
+            }
+            Event::Text(text) | Event::Code(text) => {
+                if let Some((_, _, title)) = &mut current {
+                    title.push_str(&text);
+                }
+            }
+            Event::SoftBreak | Event::HardBreak => {
+                if let Some((_, _, title)) = &mut current {
+                    title.push(' ');
+                }
+            }
+            Event::End(TagEnd::Heading(_)) => {
+                if let Some((level, line, title)) = current.take() {
+                    outline.push(OutlineItem {
+                        level,
+                        title: title.split_whitespace().collect::<Vec<_>>().join(" "),
+                        line,
+                    });
+                }
+            }
+            _ => {}
+        }
+    }
+    outline
 }
 
 pub(crate) fn layout<'e>(
@@ -1071,6 +1124,16 @@ mod tests {
             .collect();
         assert!(colored(code[0]));
         assert!(!colored(code[code.len() - 1]));
+    }
+
+    #[test]
+    fn source_outline_keeps_source_lines_and_titles() {
+        let outline = source_outline("intro\n\n# One `code`\n\ntext\n\nTwo\n---\n");
+        let items: Vec<(u8, &str, usize)> = outline
+            .iter()
+            .map(|item| (item.level, item.title.as_str(), item.line))
+            .collect();
+        assert_eq!(items, [(1, "One code", 2), (2, "Two", 6)]);
     }
 
     #[test]
