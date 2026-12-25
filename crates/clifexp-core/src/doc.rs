@@ -1,28 +1,135 @@
 use std::io::Read;
 use std::path::Path;
 use std::sync::Arc;
+use std::time::{Duration, Instant};
 
 use clifexp_platform::vfs::{VPath, VfsRegistry, VirtualFs};
 use clifexp_render::classify::{MAX_TEXT_BYTES, OpenTarget, classify_by_extension};
 use clifexp_render::code::{CodeRender, CodeStyle, HighlightPatch};
-use clifexp_render::doc::{DocKind, StyledDoc};
-use clifexp_render::{html, markdown};
+use clifexp_render::doc::StyledDoc;
+use clifexp_render::pdf::{PageText, PdfBackend, PdfExtract};
+use clifexp_render::{html, markdown, pdf};
 use crossbeam_channel::Sender;
 
 use crate::event::{AppEvent, CancelToken, Effect, EffectHandler};
 use crate::state::{DocHint, ViewMode};
 
-pub const PDF_PENDING_MESSAGE: &str = "PDF documents are not rendered yet.";
+pub const PDF_TIMEOUT: Duration = Duration::from_secs(15);
+pub const PDF_PARTIAL_EVERY: Duration = Duration::from_millis(400);
+pub const MAX_PDF_BYTES: u64 = 256 * 1024 * 1024;
+pub const PDF_SNAPSHOT: &str = "clifexp-pdf-text\n";
+pub const PDF_NO_PAGES: &str = "the PDF has no pages";
 pub const FIRST_LINES: usize = 120;
 pub const CHUNK_LINES: usize = 500;
 pub const WINDOW_LINES: usize = 200;
 pub const WINDOW_LEAD: usize = 20;
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct RenderedDoc {
     pub doc: StyledDoc,
     pub source: Arc<[u8]>,
     pub truncated: bool,
+    pub notice: Option<String>,
+    pub partial: bool,
+}
+
+#[must_use]
+pub fn extracting_notice(done: usize, total: usize) -> String {
+    format!("Extracting text: page {done} of {total}…")
+}
+
+#[must_use]
+pub fn timeout_notice(done: usize, total: usize) -> String {
+    format!(
+        "Text extraction stopped after {} s: showing pages 1–{done} of {total}",
+        PDF_TIMEOUT.as_secs()
+    )
+}
+
+#[must_use]
+pub fn is_pdf_snapshot(bytes: &[u8]) -> bool {
+    bytes.starts_with(PDF_SNAPSHOT.as_bytes())
+}
+
+fn pdf_snapshot(pages: &[PageText]) -> Arc<[u8]> {
+    let mut text = PDF_SNAPSHOT.to_owned();
+    text.push_str(&PageText::encode(pages));
+    Arc::from(text.into_bytes())
+}
+
+fn pdf_doc(pages: &[PageText], width: usize, title: Option<&String>) -> StyledDoc {
+    let mut doc = pdf::layout(pages, width);
+    doc.meta.title = title.cloned();
+    doc
+}
+
+pub struct PdfRequest<'a> {
+    pub width: usize,
+    pub title: Option<String>,
+    pub timeout: Duration,
+    pub backend: &'a dyn PdfBackend,
+}
+
+pub fn stream_pdf(
+    bytes: &[u8],
+    request: &PdfRequest<'_>,
+    cancel: &CancelToken,
+    mut send: impl FnMut(Result<RenderedDoc, String>) -> bool,
+) {
+    let started = Instant::now();
+    let mut reader = match request.backend.open(bytes) {
+        Ok(reader) => reader,
+        Err(message) => {
+            let _ = send(Err(message));
+            return;
+        }
+    };
+    let total = reader.count();
+    if total == 0 {
+        let _ = send(Err(PDF_NO_PAGES.to_owned()));
+        return;
+    }
+    let mut pages = Vec::with_capacity(total);
+    let mut sent = started;
+    let mut timed_out = false;
+    for index in 0..total {
+        if cancel.is_cancelled() {
+            return;
+        }
+        if index > 0 && started.elapsed() >= request.timeout {
+            timed_out = true;
+            break;
+        }
+        pages.push(match reader.page_text(index) {
+            Ok(text) => PageText::Text(text),
+            Err(reason) => PageText::Failed(reason),
+        });
+        let more = index + 1 < total;
+        if more && (index == 0 || sent.elapsed() >= PDF_PARTIAL_EVERY) {
+            sent = Instant::now();
+            let partial = RenderedDoc {
+                doc: pdf_doc(&pages, request.width, request.title.as_ref()),
+                notice: Some(extracting_notice(pages.len(), total)),
+                partial: true,
+                ..RenderedDoc::default()
+            };
+            if !send(Ok(partial)) {
+                return;
+            }
+        }
+    }
+    if let Some(PageText::Failed(reason)) = pages.first()
+        && pages.iter().all(|page| matches!(page, PageText::Failed(_)))
+    {
+        let _ = send(Err(format!("text could not be extracted: {reason}")));
+        return;
+    }
+    let _ = send(Ok(RenderedDoc {
+        doc: pdf_doc(&pages, request.width, request.title.as_ref()),
+        source: pdf_snapshot(&pages),
+        notice: timed_out.then(|| timeout_notice(pages.len(), total)),
+        ..RenderedDoc::default()
+    }));
 }
 
 pub struct DocJob {
@@ -67,6 +174,39 @@ impl EffectHandler<Effect, AppEvent> for RenderDocHandler {
             theme,
             anchor: hint.get(),
         };
+        if is_pdf(&path.path) && !snapshot.as_ref().is_some_and(|bytes| is_pdf_snapshot(bytes)) {
+            let title = path
+                .path
+                .file_name()
+                .map(|name| name.to_string_lossy().into_owned());
+            let bytes = match read_pdf(&self.vfs, path) {
+                Ok(bytes) => bytes,
+                Err(message) => {
+                    let _ = tx.send(AppEvent::DocRendered {
+                        host: *host,
+                        req: *req,
+                        result: Err(message),
+                    });
+                    return true;
+                }
+            };
+            let pdf_request = PdfRequest {
+                width: *width,
+                title,
+                timeout: PDF_TIMEOUT,
+                backend: &PdfExtract,
+            };
+            let name = path.path.display().to_string();
+            stream_pdf(&bytes, &pdf_request, cancel, |result| {
+                tx.send(AppEvent::DocRendered {
+                    host: *host,
+                    req: *req,
+                    result: result.map_err(|message| format!("{name}: {message}")),
+                })
+                .is_ok()
+            });
+            return true;
+        }
         let job = start_render(&self.vfs, path, &request, cancel);
         if cancel.is_cancelled() {
             return true;
@@ -127,16 +267,36 @@ pub fn start_render(
     }
     let path = &vpath.path;
     let title = path.file_name().map(|name| name.to_string_lossy().into_owned());
-    if matches!(classify_by_extension(path), Some(OpenTarget::Pdf)) {
-        let mut doc = StyledDoc::message(PDF_PENDING_MESSAGE);
-        doc.meta.kind = DocKind::Pdf;
-        doc.meta.wrap_width = request.width;
-        doc.meta.title = title;
+    if is_pdf(path) && !is_pdf_snapshot(&source) {
+        let pdf_request = PdfRequest {
+            width: request.width,
+            title,
+            timeout: PDF_TIMEOUT,
+            backend: &PdfExtract,
+        };
+        let mut last = Err("cancelled".to_owned());
+        stream_pdf(&source, &pdf_request, cancel, |result| {
+            if !matches!(&result, Ok(rendered) if rendered.partial) {
+                last = result;
+            }
+            true
+        });
+        return last.map(|rendered| DocJob {
+            rendered,
+            code: None,
+            window: None,
+        });
+    }
+    if is_pdf(path) {
+        let text = String::from_utf8_lossy(&source);
+        let pages = PageText::decode(text.strip_prefix(PDF_SNAPSHOT).unwrap_or_default());
+        let doc = pdf_doc(&pages, request.width, title.as_ref());
         return Ok(DocJob {
             rendered: RenderedDoc {
                 doc,
                 source,
                 truncated,
+                ..RenderedDoc::default()
             },
             code: None,
             window: None,
@@ -161,6 +321,7 @@ pub fn start_render(
                 doc,
                 source,
                 truncated,
+                ..RenderedDoc::default()
             },
             code: None,
             window: None,
@@ -190,6 +351,7 @@ pub fn start_render(
             doc,
             source,
             truncated,
+            ..RenderedDoc::default()
         },
         code: (!code.is_done()).then_some(code),
         window,
@@ -230,9 +392,41 @@ pub fn stream_highlights(
     }
 }
 
+#[must_use]
+pub fn is_pdf(path: &Path) -> bool {
+    matches!(classify_by_extension(path), Some(OpenTarget::Pdf))
+}
+
+fn read_pdf(registry: &VfsRegistry, vpath: &VPath) -> Result<Vec<u8>, String> {
+    let path = &vpath.path;
+    let vfs = registry
+        .resolve(vpath)
+        .map_err(|err| format!("{}: {err}", path.display()))?;
+    read_pdf_bytes(vfs.as_ref(), path)
+}
+
+pub fn read_pdf_bytes(vfs: &dyn VirtualFs, path: &Path) -> Result<Vec<u8>, String> {
+    let reader = vfs
+        .open_read(path)
+        .map_err(|err| format!("{}: {err}", path.display()))?;
+    let mut buf = Vec::new();
+    reader
+        .take(MAX_PDF_BYTES + 1)
+        .read_to_end(&mut buf)
+        .map_err(|err| format!("{}: {err}", path.display()))?;
+    if buf.len() as u64 > MAX_PDF_BYTES {
+        return Err(format!(
+            "{}: PDF is larger than {} MB",
+            path.display(),
+            MAX_PDF_BYTES / 1024 / 1024
+        ));
+    }
+    Ok(buf)
+}
+
 pub fn read_source(vfs: &dyn VirtualFs, path: &Path) -> Result<(Arc<[u8]>, bool), String> {
-    if matches!(classify_by_extension(path), Some(OpenTarget::Pdf)) {
-        return Ok((Arc::from(Vec::new()), false));
+    if is_pdf(path) {
+        return read_pdf_bytes(vfs, path).map(|bytes| (Arc::from(bytes), false));
     }
     let reader = vfs
         .open_read(path)
@@ -255,6 +449,8 @@ mod tests {
 
     use clifexp_platform::vfs::{LocalFs, MemFs, WriteOpts};
     use clifexp_render::code::TERMINAL_THEME;
+
+    use clifexp_render::doc::DocKind;
 
     use super::*;
 
@@ -374,11 +570,178 @@ mod tests {
         assert_eq!(doc.plain_text(), "1 ok \u{fffd} end");
     }
 
+    struct SlowPages {
+        texts: Vec<Result<String, String>>,
+        delay: Duration,
+    }
+
+    impl pdf::PdfPages for SlowPages {
+        fn count(&self) -> usize {
+            self.texts.len()
+        }
+
+        fn page_text(&mut self, index: usize) -> Result<String, String> {
+            std::thread::sleep(self.delay);
+            self.texts[index].clone()
+        }
+    }
+
+    struct FakePdf {
+        texts: Vec<Result<String, String>>,
+        delay: Duration,
+    }
+
+    impl PdfBackend for FakePdf {
+        fn open(&self, bytes: &[u8]) -> Result<Box<dyn pdf::PdfPages>, String> {
+            if bytes == b"locked" {
+                return Err(pdf::ENCRYPTED.to_owned());
+            }
+            Ok(Box::new(SlowPages {
+                texts: self.texts.clone(),
+                delay: self.delay,
+            }))
+        }
+    }
+
+    fn stream_fake(fake: &FakePdf, bytes: &[u8], timeout: Duration) -> Vec<Result<RenderedDoc, String>> {
+        let request = PdfRequest {
+            width: 40,
+            title: Some("fake.pdf".to_owned()),
+            timeout,
+            backend: fake,
+        };
+        let mut sent = Vec::new();
+        stream_pdf(bytes, &request, &CancelToken::new(), |result| {
+            sent.push(result);
+            true
+        });
+        sent
+    }
+
+    fn pages(count: usize) -> Vec<Result<String, String>> {
+        (1..=count).map(|n| Ok(format!("Text of page {n}."))).collect()
+    }
+
     #[test]
-    fn pdf_renders_a_pending_message_without_reading_the_file() {
-        let doc = render(&LocalFs, "/nonexistent/report.pdf", 40).expect("render");
+    fn pdf_pages_stream_as_partial_results_then_a_final_one() {
+        let fake = FakePdf {
+            texts: pages(3),
+            delay: Duration::ZERO,
+        };
+        let sent = stream_fake(&fake, b"pdf", PDF_TIMEOUT);
+        assert_eq!(sent.len(), 2);
+        let first = sent[0].as_ref().expect("partial");
+        assert!(first.partial);
+        assert_eq!(first.doc.pages.len(), 1);
+        assert_eq!(first.notice.as_deref(), Some("Extracting text: page 1 of 3…"));
+        let last = sent[1].as_ref().expect("final");
+        assert!(!last.partial);
+        assert_eq!(last.notice, None);
+        assert_eq!(last.doc.pages.len(), 3);
+        assert_eq!(last.doc.meta.title.as_deref(), Some("fake.pdf"));
+        assert!(is_pdf_snapshot(&last.source));
+        let job = start_render(
+            &VfsRegistry::with_local(),
+            &VPath::local("/x/fake.pdf"),
+            &request(Some(&last.source), 20, 0),
+            &CancelToken::new(),
+        )
+        .expect("re-layout");
+        assert_eq!(job.rendered.doc.pages.len(), 3);
+        assert_eq!(job.rendered.doc.meta.wrap_width, 20);
+    }
+
+    #[test]
+    fn pdf_extraction_stops_at_the_timeout_with_the_pages_so_far() {
+        let fake = FakePdf {
+            texts: pages(50),
+            delay: Duration::from_millis(5),
+        };
+        let sent = stream_fake(&fake, b"pdf", Duration::from_millis(30));
+        let last = sent.last().and_then(|r| r.as_ref().ok()).expect("final");
+        assert!(!last.partial);
+        let done = last.doc.pages.len();
+        assert!((1..50).contains(&done), "{done} pages");
+        assert_eq!(last.notice, Some(timeout_notice(done, 50)));
+    }
+
+    #[test]
+    fn pdf_open_errors_and_all_failed_pages_are_errors_and_one_failed_page_is_not() {
+        let fake = FakePdf {
+            texts: vec![Err("bad font".to_owned()), Err("bad font".to_owned())],
+            delay: Duration::ZERO,
+        };
+        let sent = stream_fake(&fake, b"locked", PDF_TIMEOUT);
+        assert_eq!(sent, vec![Err(pdf::ENCRYPTED.to_owned())]);
+        let sent = stream_fake(&fake, b"pdf", PDF_TIMEOUT);
+        assert_eq!(
+            sent.last(),
+            Some(&Err("text could not be extracted: bad font".to_owned()))
+        );
+        let fake = FakePdf {
+            texts: vec![Ok("Fine.".to_owned()), Err("bad font".to_owned())],
+            delay: Duration::ZERO,
+        };
+        let sent = stream_fake(&fake, b"pdf", PDF_TIMEOUT);
+        let last = sent.last().and_then(|r| r.as_ref().ok()).expect("final");
+        assert!(
+            last.doc
+                .plain_text()
+                .contains("(text could not be extracted: bad font)")
+        );
+        let fake = FakePdf {
+            texts: Vec::new(),
+            delay: Duration::ZERO,
+        };
+        assert_eq!(
+            stream_fake(&fake, b"pdf", PDF_TIMEOUT),
+            vec![Err(PDF_NO_PAGES.to_owned())]
+        );
+    }
+
+    #[test]
+    fn cancelling_stops_pdf_extraction_without_a_final_result() {
+        let fake = FakePdf {
+            texts: pages(5),
+            delay: Duration::ZERO,
+        };
+        let cancel = CancelToken::new();
+        let request = PdfRequest {
+            width: 40,
+            title: None,
+            timeout: PDF_TIMEOUT,
+            backend: &fake,
+        };
+        let mut sent = 0;
+        stream_pdf(b"pdf", &request, &cancel, |_| {
+            sent += 1;
+            cancel.cancel();
+            true
+        });
+        assert_eq!(sent, 1);
+    }
+
+    #[test]
+    fn a_real_pdf_renders_through_start_render_and_a_broken_one_is_an_error() {
+        let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("../clifexp-render/tests/fixtures/pdf");
+        let path = fixtures.join("text-heavy.pdf");
+        let doc = render(&LocalFs, &path.to_string_lossy(), 80).expect("render");
         assert_eq!(doc.meta.kind, DocKind::Pdf);
-        assert_eq!(doc.plain_text(), PDF_PENDING_MESSAGE);
+        assert_eq!(doc.pages.len(), 2);
+        assert!(doc.plain_text().contains("Field Notes on File Explorers"));
+        let job = start_render(
+            &VfsRegistry::with_local(),
+            &VPath::local(fixtures.join("encrypted.pdf")),
+            &request(None, 80, 0),
+            &CancelToken::new(),
+        );
+        assert_eq!(job.err(), Some(pdf::ENCRYPTED.to_owned()));
+    }
+
+    #[test]
+    fn a_missing_pdf_is_an_error_naming_the_path() {
+        let err = render(&LocalFs, "/nonexistent/report.pdf", 40).expect_err("missing");
+        assert!(err.starts_with("/nonexistent/report.pdf"));
     }
 
     #[test]

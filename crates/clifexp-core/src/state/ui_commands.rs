@@ -9,7 +9,7 @@ use clifexp_render::classify::OpenTarget;
 use crate::event::{AppEvent, Effect, OpenMode, ResolvedOpen};
 use crate::image::{ZOOM_MAX, ZOOM_MIN};
 use crate::state::command_flow;
-use crate::state::doc_hosts::{self, ViewRequest};
+use crate::state::doc_hosts::{self, PageMove, ViewRequest};
 use crate::state::doc_view::ViewMode;
 use crate::state::doc_windows::DocHost;
 use crate::state::keymap::{Action, KeyContext};
@@ -44,6 +44,7 @@ enum Kind {
     Toc,
     View,
     Page,
+    Export,
     Top,
     Bottom,
     PageDown,
@@ -184,6 +185,13 @@ pub(super) const UI_COMMANDS: &[UiCommand] = &[
         &[],
         ":page <n|+1|-1>",
         "go to a document page",
+    ),
+    ui(
+        Kind::Export,
+        "export",
+        &[],
+        ":export txt [path]",
+        "save the text of a PDF document to a file",
     ),
     ui(Kind::Top, "top", &[], ":top", "go to the first row or line"),
     ui(
@@ -382,6 +390,7 @@ fn run(state: &mut AppState, verb: &str, arg: Option<String>) -> Vec<Effect> {
         Kind::Toc => dispatch_action(state, Action::ToggleToc),
         Kind::View => view(state, arg.as_deref()),
         Kind::Page => page(state, arg.as_deref()),
+        Kind::Export => export(state, arg.as_deref()),
         Kind::Top => by_context(state, Some(Action::CursorFirst), None, Some(Action::ScrollTop)),
         Kind::Bottom => by_context(state, Some(Action::CursorLast), None, Some(Action::ScrollBottom)),
         Kind::PageDown => by_context(state, Some(Action::PageDown), None, Some(Action::PageDown)),
@@ -575,12 +584,31 @@ fn log(state: &mut AppState) -> Vec<Effect> {
 }
 
 fn page(state: &mut AppState, arg: Option<&str>) -> Vec<Effect> {
-    match arg {
-        Some("+1") => dispatch_action(state, Action::NextPage),
-        Some("-1") => dispatch_action(state, Action::PrevPage),
-        Some(text) if text.trim_start_matches(['+', '-']).parse::<usize>().is_ok() => Vec::new(),
-        _ => fail(state, "Usage: :page <n|+1|-1>"),
+    let text = arg.map_or_default(str::trim);
+    let step = |sign: &str| text.strip_prefix(sign).and_then(|n| n.parse::<isize>().ok());
+    let page = if let Some(delta) = step("+") {
+        PageMove::Step(delta)
+    } else if let Some(delta) = step("-") {
+        PageMove::Step(-delta)
+    } else if let Ok(number) = text.parse::<usize>()
+        && number > 0
+    {
+        PageMove::Go(number)
+    } else {
+        return fail(state, "Usage: :page <n|+1|-1>");
+    };
+    doc_hosts::move_page(state, page)
+}
+
+fn export(state: &mut AppState, arg: Option<&str>) -> Vec<Effect> {
+    let rest = arg.unwrap_or_default().trim();
+    let (format, target) = rest
+        .split_once(char::is_whitespace)
+        .map_or((rest, None), |(format, target)| (format, Some(target.trim())));
+    if format != "txt" {
+        return fail(state, doc_hosts::EXPORT_USAGE);
     }
+    doc_hosts::export_text(state, None, target.filter(|target| !target.is_empty()))
 }
 
 fn refuse(state: &mut AppState, kind: &str, display: &str) -> Vec<Effect> {

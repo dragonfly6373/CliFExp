@@ -1,7 +1,7 @@
 use std::io::Read as _;
 use std::path::PathBuf;
 use std::sync::Arc;
-use std::time::SystemTime;
+use std::time::{Duration, Instant, SystemTime};
 
 use clifexp_platform::listing::{self, ListOptions, is_dir_like};
 use clifexp_platform::meta::{EntryKind, Perms};
@@ -10,7 +10,8 @@ pub use clifexp_render::classify::{ImageFormat, parse_image_header};
 use clifexp_render::classify::{OpenTarget, classify_by_extension};
 use clifexp_render::code::{CodeStyle, highlight_head};
 use clifexp_render::doc::{SLine, StyledDoc};
-use clifexp_render::{html, markdown};
+use clifexp_render::pdf::{PageText, PdfBackend, PdfExtract};
+use clifexp_render::{html, markdown, pdf};
 use crossbeam_channel::Sender;
 
 use crate::event::{AppEvent, CancelToken, Effect, EffectHandler};
@@ -93,6 +94,14 @@ impl EffectHandler<Effect, AppEvent> for LoadPreviewHandler {
             return true;
         }
         let style = CodeStyle::named(theme);
+        if let Some(content) = peek_pdf(&self.vfs, path, *width, cancel) {
+            let _ = tx.send(AppEvent::PreviewLoaded {
+                req: *req,
+                path: path.clone(),
+                result: Ok(content),
+            });
+            return true;
+        }
         let result = load_preview(&self.vfs, path, opts, cancel).map(|content| {
             if *mode == ViewMode::Formatted {
                 format_document(content, &path.path, *width, style)
@@ -109,6 +118,72 @@ impl EffectHandler<Effect, AppEvent> for LoadPreviewHandler {
             result,
         });
         true
+    }
+}
+
+pub const PREVIEW_MAX_PDF_BYTES: u64 = 32 * 1024 * 1024;
+pub const PREVIEW_PDF_PAGES: usize = 3;
+pub const PREVIEW_PDF_BUDGET: Duration = Duration::from_secs(2);
+
+#[must_use]
+pub fn peek_pdf(
+    registry: &VfsRegistry,
+    path: &VPath,
+    width: usize,
+    cancel: &CancelToken,
+) -> Option<PreviewContent> {
+    if !crate::doc::is_pdf(&path.path) {
+        return None;
+    }
+    let vfs = registry.resolve(path).ok()?;
+    let size = vfs.metadata(&path.path).ok()?.size;
+    if size > PREVIEW_MAX_PDF_BYTES {
+        return None;
+    }
+    let bytes = crate::doc::read_pdf_bytes(vfs.as_ref(), &path.path).ok()?;
+    Some(pdf_peek(
+        &PdfExtract,
+        &bytes,
+        width,
+        cancel,
+        path.path.file_name(),
+    ))
+}
+
+#[must_use]
+pub fn pdf_peek(
+    backend: &dyn PdfBackend,
+    bytes: &[u8],
+    width: usize,
+    cancel: &CancelToken,
+    name: Option<&std::ffi::OsStr>,
+) -> PreviewContent {
+    let started = Instant::now();
+    let mut reader = match backend.open(bytes) {
+        Ok(reader) => reader,
+        Err(message) => return PreviewContent::Error(message),
+    };
+    let total = reader.count();
+    let mut pages = Vec::new();
+    let mut lines = 0;
+    while pages.len() < total.min(PREVIEW_PDF_PAGES)
+        && lines < PREVIEW_MAX_DOC_LINES
+        && (pages.is_empty() || started.elapsed() < PREVIEW_PDF_BUDGET)
+        && !cancel.is_cancelled()
+    {
+        pages.push(match reader.page_text(pages.len()) {
+            Ok(text) => PageText::Text(text),
+            Err(reason) => PageText::Failed(reason),
+        });
+        lines = pdf::layout(&pages, width).len();
+    }
+    let mut doc = pdf::layout(&pages, width);
+    let over = doc.lines.len() > PREVIEW_MAX_DOC_LINES;
+    doc.lines.truncate(PREVIEW_MAX_DOC_LINES);
+    doc.meta.title = name.map(|name| name.to_string_lossy().into_owned());
+    PreviewContent::Document {
+        doc: Arc::new(doc),
+        truncated: over || pages.len() < total,
     }
 }
 
@@ -507,6 +582,37 @@ mod tests {
                 .collect(),
             truncated: false,
         }
+    }
+
+    #[test]
+    fn pdf_peeks_extract_the_first_pages_and_report_the_rest() {
+        let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("../clifexp-render/tests/fixtures/pdf");
+        let registry = VfsRegistry::with_local();
+        let cancel = CancelToken::new();
+        let large = VPath::local(fixtures.join("large.pdf"));
+        let Some(PreviewContent::Document { doc, truncated }) = peek_pdf(&registry, &large, 40, &cancel)
+        else {
+            panic!("expected a document peek");
+        };
+        assert!(truncated);
+        assert_eq!(doc.pages.len(), PREVIEW_PDF_PAGES);
+        assert!(doc.plain_text().contains("Page 1. The large document"));
+        let short = VPath::local(fixtures.join("text-heavy.pdf"));
+        let Some(PreviewContent::Document { doc, truncated }) = peek_pdf(&registry, &short, 60, &cancel)
+        else {
+            panic!("expected a document peek");
+        };
+        assert!(!truncated);
+        assert_eq!(doc.pages.len(), 2);
+        let locked = VPath::local(fixtures.join("encrypted.pdf"));
+        assert_eq!(
+            peek_pdf(&registry, &locked, 40, &cancel),
+            Some(PreviewContent::Error(pdf::ENCRYPTED.to_owned()))
+        );
+        assert_eq!(
+            peek_pdf(&registry, &VPath::local("/tmp/notes.md"), 40, &cancel),
+            None
+        );
     }
 
     #[test]

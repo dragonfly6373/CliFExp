@@ -2,9 +2,9 @@ use std::collections::HashMap;
 
 use clifexp_core::event::AppEvent;
 use clifexp_core::state::{
-    Action, AppState, DocHost, DocWindow, DocWindowId, MessageLevel, ViewModes, view_modes,
+    Action, AppState, DocHost, DocWindow, DocWindowId, MessageLevel, Overlay, ViewModes, view_modes,
 };
-use clifexp_render::doc::StyledDoc;
+use clifexp_render::doc::{DocKind, StyledDoc};
 use egui::{
     Align, Button, CentralPanel, Context, CornerRadius, Frame, Key, Label, Layout, Margin, Panel, Popup,
     Rect, RichText, Sense, TextEdit, TextStyle, Ui, ViewportBuilder, ViewportCommand, ViewportId, pos2, vec2,
@@ -25,7 +25,8 @@ pub const TOC_WIDTH: f32 = 240.0;
 pub const BODY_MARGIN: f32 = 16.0;
 const MENU_WIDTH: f32 = 220.0;
 const SWITCH_WIDTH: f32 = 150.0;
-pub const FOOTER_HINTS: &str = "j / k scroll · / find · n / N match · t contents · r reload · q close";
+pub const FOOTER_HINTS: &str =
+    "j / k scroll · / find · n / N match · ] / [ page · t contents · r reload · q close";
 
 #[derive(Debug, Default)]
 pub struct WindowUi {
@@ -55,6 +56,10 @@ pub fn window_title(window: &DocWindow) -> String {
 
 pub fn show_all(ctx: &Context, state: &AppState, ui_state: &mut DocWindowsUi, intents: &mut Vec<AppEvent>) {
     ui_state.windows.retain(|id, _| state.windows.get(*id).is_some());
+    let prompt = match &state.overlay {
+        Overlay::Confirm(confirm) => Some(confirm.prompt.as_str()),
+        _ => None,
+    };
     for window in &state.windows.list {
         let window_ui = ui_state.windows.entry(window.id).or_insert_with(|| WindowUi {
             focus_seq: window.focus_seq,
@@ -70,12 +75,18 @@ pub fn show_all(ctx: &Context, state: &AppState, ui_state: &mut DocWindowsUi, in
             .with_inner_size(WINDOW_SIZE)
             .with_min_inner_size(WINDOW_MIN_SIZE);
         ctx.show_viewport_immediate(id, builder, |ui, _| {
-            window_contents(ui, window, window_ui, intents);
+            window_contents(ui, window, window_ui, prompt, intents);
         });
     }
 }
 
-fn window_contents(ui: &mut Ui, window: &DocWindow, window_ui: &mut WindowUi, intents: &mut Vec<AppEvent>) {
+fn window_contents(
+    ui: &mut Ui,
+    window: &DocWindow,
+    window_ui: &mut WindowUi,
+    prompt: Option<&str>,
+    intents: &mut Vec<AppEvent>,
+) {
     let id = window.id;
     let ctx = ui.ctx().clone();
     let (events, close, focused) = ctx.input(|i| {
@@ -147,7 +158,7 @@ fn window_contents(ui: &mut Ui, window: &DocWindow, window_ui: &mut WindowUi, in
                 .fill(palette.header)
                 .inner_margin(Margin::symmetric(12, 6)),
         )
-        .show(ui, |ui| footer(ui, window));
+        .show(ui, |ui| footer(ui, window, prompt));
     let toc = window.view.toc_visible
         && ui.available_width() >= TOC_MIN_WIDTH
         && window
@@ -225,7 +236,18 @@ fn document_menu(ui: &mut Ui, window: &DocWindow, intents: &mut Vec<AppEvent>) {
         });
         ui.close();
     }
-    let _ = item(ui, "Export as Text…", "", false).on_disabled_hover_text("Available for PDF documents");
+    let pdf = window
+        .view
+        .doc
+        .as_ref()
+        .is_some_and(|doc| doc.meta.kind == DocKind::Pdf);
+    if item(ui, "Export as Text…", "", pdf)
+        .on_disabled_hover_text("Available for PDF documents")
+        .clicked()
+    {
+        intents.push(AppEvent::DocWindowExport(id));
+        ui.close();
+    }
     if item(ui, "Copy Path", "", true).clicked() {
         ui.ctx()
             .copy_text(window.source.path.to_string_lossy().into_owned());
@@ -304,15 +326,26 @@ fn find_bar(ui: &mut Ui, window: &DocWindow, window_ui: &mut WindowUi, intents: 
     });
 }
 
-fn footer(ui: &mut Ui, window: &DocWindow) {
+fn footer(ui: &mut Ui, window: &DocWindow, prompt: Option<&str>) {
     ui.horizontal(|ui| {
-        let _ = ui.label(RichText::new(FOOTER_HINTS).weak().small());
+        if let Some(prompt) = prompt {
+            let _ = ui.label(
+                RichText::new(prompt)
+                    .color(theme::message_color(MessageLevel::Warn))
+                    .small(),
+            );
+        } else {
+            let _ = ui.label(RichText::new(FOOTER_HINTS).weak().small());
+        }
         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
             let _ = ui.label(
                 RichText::new(position_label(window.view.position(window.rows)))
                     .weak()
                     .small(),
             );
+            if let Some((page, pages)) = window.view.page_position() {
+                let _ = ui.label(RichText::new(format!("Page {page} / {pages} ·")).weak().small());
+            }
             if let Some(status) = window.view.search.status() {
                 let _ = ui.label(RichText::new(format!("{status} ·")).weak().small());
             }

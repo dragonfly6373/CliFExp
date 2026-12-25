@@ -179,7 +179,7 @@ v2.5 (Remote Extension): `:connect <ssh-alias|sftp://…|s3://…>`, `:disconnec
   `:open my notes.md` works without quoting.
 - **Table.** `:next`/`:n`, `:prev`/`:p`, `:open [file]`, `:close`/`:q`, `:quit`/`:qa`, `:tab <num|file>`,
   `:tabnew <file>`, `:tabclose [num]`, `:sort <name|size|mtime|ext> [rev]`, `:hidden [on|off]`, `:reload`,
-  `:help [cmd]`, `:messages`, `:log`, `:toc`, `:page <n|+1|-1>`, `:zoom <in|out|fit|10-800>`, `:rotate`, `:fullscreen`, plus the keymap aliases `:top`, `:bottom`,
+  `:help [cmd]`, `:messages`, `:log`, `:toc`, `:page <n|+1|-1>` (T056: any `+k`/`-k`; page starts of PDFs), `:export txt [path]` (T056, previews-and-renderers §3), `:zoom <in|out|fit|10-800>`, `:rotate`, `:fullscreen`, plus the keymap aliases `:top`, `:bottom`,
   `:pagedown`, `:pageup`, `:back`, `:forward`, `:cancel`, `:search-next`, `:search-prev`. Every `Action::cli_command()`
   is checked against this table and the engine registry. For each context, every bound key is checked to change the
   state exactly as its command does. The exceptions are listed in the test (`CONTEXT_REMAPS`): Ctrl+Tab in the

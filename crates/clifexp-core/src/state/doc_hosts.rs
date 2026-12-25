@@ -3,6 +3,7 @@ use std::sync::Arc;
 
 use clifexp_platform::vfs::VPath;
 use clifexp_render::code::HighlightPatch;
+use clifexp_render::doc::DocKind;
 
 use crate::doc::RenderedDoc;
 use crate::event::Effect;
@@ -42,6 +43,119 @@ fn output_reveal(scroll: &mut usize, search: &DocSearch, total: usize, rows: usi
     if let Some(found) = search.current_match() {
         *scroll = reveal(*scroll, found.line, rows).min(total.saturating_sub(1));
     }
+}
+
+pub(super) const NO_PAGES: &str = "pages are available in PDF documents";
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum PageMove {
+    Step(isize),
+    Go(usize),
+}
+
+fn move_view_page(view: &mut DocView, page: PageMove, rows: usize) -> Option<bool> {
+    match page {
+        PageMove::Step(delta) => view.step_page(delta, rows),
+        PageMove::Go(number) => view.go_to_page(number, rows),
+    }
+}
+
+pub(super) fn move_page(state: &mut AppState, page: PageMove) -> Vec<Effect> {
+    let host = if state.windows_supported {
+        match state.windows.last_focused() {
+            Some(id) => DocHost::Window(id),
+            None => {
+                state.status.set_error(NO_DOC_WINDOW);
+                state.dirty = true;
+                return Vec::new();
+            }
+        }
+    } else {
+        match state.tabs.active_tab().kind {
+            TabKind::Document(_) => DocHost::Tab(state.tabs.active_id()),
+            _ => return Vec::new(),
+        }
+    };
+    let rows = host_rows(state, host);
+    let outcome = host_parts(state, host).and_then(|(view, _)| move_view_page(view, page, rows));
+    match outcome {
+        None => state.set_info(NO_PAGES),
+        Some(false) => return Vec::new(),
+        Some(true) => {}
+    }
+    state.dirty = true;
+    Vec::new()
+}
+
+pub(super) const EXPORT_USAGE: &str = "Usage: :export txt [path]";
+pub(super) const EXPORT_PDF_ONLY: &str = "export txt is available for PDF documents and the Output tab";
+pub(super) const NO_DOCUMENT: &str = "no document is open";
+
+pub(super) const OUTPUT_EXPORT_NAME: &str = "output.txt";
+
+fn export_path(cwd: &VPath, target: Option<&str>, default: VPath) -> VPath {
+    match target {
+        Some(target) if Path::new(target).is_absolute() => VPath {
+            backend: cwd.backend.clone(),
+            path: PathBuf::from(target),
+        },
+        Some(target) => VPath {
+            backend: cwd.backend.clone(),
+            path: cwd.path.join(target),
+        },
+        None => default,
+    }
+}
+
+pub(super) fn export_text(state: &mut AppState, host: Option<DocHost>, target: Option<&str>) -> Vec<Effect> {
+    let cwd = state.explorer.cwd.clone();
+    if host.is_none()
+        && let TabKind::Output(out) = &state.tabs.active_tab().kind
+    {
+        let default = VPath {
+            backend: cwd.backend.clone(),
+            path: cwd.path.join(OUTPUT_EXPORT_NAME),
+        };
+        return vec![Effect::ExportText {
+            path: export_path(&cwd, target, default),
+            text: Arc::from(out.doc.plain_text()),
+            overwrite: false,
+        }];
+    }
+    let host = match host {
+        Some(host) => host,
+        None if state.windows_supported => match state.windows.last_focused() {
+            Some(id) => DocHost::Window(id),
+            None => return export_failed(state, NO_DOC_WINDOW),
+        },
+        None => match state.tabs.active_tab().kind {
+            TabKind::Document(_) => DocHost::Tab(state.tabs.active_id()),
+            _ => return export_failed(state, NO_DOCUMENT),
+        },
+    };
+    let Some((view, Some(source))) = host_parts(state, host) else {
+        return export_failed(state, NO_DOCUMENT);
+    };
+    let Some(doc) = view.doc.as_ref().filter(|doc| doc.meta.kind == DocKind::Pdf) else {
+        return export_failed(state, EXPORT_PDF_ONLY);
+    };
+    let text: Arc<str> = Arc::from(doc.plain_text());
+    let default = VPath {
+        path: source.path.with_extension("txt"),
+        ..source
+    };
+    let path = export_path(&cwd, target, default);
+    vec![Effect::ExportText {
+        path,
+        text,
+        overwrite: false,
+    }]
+}
+
+fn export_failed(state: &mut AppState, message: &str) -> Vec<Effect> {
+    state.status.set_error(message);
+    state.dirty = true;
+    Vec::new()
 }
 
 pub(super) fn active_tab_search(state: &AppState) -> Option<&DocSearch> {
@@ -200,9 +314,20 @@ pub(super) fn doc_rendered(
     result: Result<RenderedDoc, String>,
 ) -> Vec<Effect> {
     let rows = host_rows(state, host);
-    let (result, source, truncated) = match result {
-        Ok(rendered) => (Ok(rendered.doc), Some(rendered.source), rendered.truncated),
-        Err(message) => (Err(message), None, false),
+    let (result, source, truncated, notice, partial) = match result {
+        Ok(rendered) => {
+            let pdf = rendered.doc.meta.kind == DocKind::Pdf;
+            let source = (!rendered.partial).then_some(rendered.source);
+            let notice = pdf.then_some(rendered.notice);
+            (
+                Ok(rendered.doc),
+                source,
+                rendered.truncated,
+                notice,
+                rendered.partial,
+            )
+        }
+        Err(message) => (Err(message), None, false, None, false),
     };
     let error = result.as_ref().err().cloned();
     let Some((view, _)) = host_parts(state, host) else {
@@ -215,11 +340,16 @@ pub(super) fn doc_rendered(
         if truncated {
             view.banner = Some(TEXT_TRUNCATED_BANNER.to_owned());
         }
+        if let Some(notice) = &notice {
+            view.banner.clone_from(notice);
+        }
         let _ = view.scroll_to(view.scroll, rows);
         if let Some(message) = error {
             state.status.set_error(message);
         } else if truncated {
             state.set_warn(TEXT_TRUNCATED_BANNER);
+        } else if let Some(Some(message)) = notice.filter(|_| !partial) {
+            state.set_warn(message);
         }
         state.dirty = true;
     }
@@ -520,6 +650,19 @@ pub(super) fn window_action(state: &mut AppState, id: DocWindowId, action: Actio
             return Vec::new();
         }
         Action::ToggleView => return set_view(state, Some(DocHost::Window(id)), ViewRequest::Toggle),
+        Action::NextPage | Action::PrevPage => {
+            let delta = if action == Action::NextPage { 1 } else { -1 };
+            let Some(window) = state.windows.get_mut(id) else {
+                return Vec::new();
+            };
+            match window.view.step_page(delta, window.rows) {
+                None => state.set_info(NO_PAGES),
+                Some(false) => return Vec::new(),
+                Some(true) => {}
+            }
+            state.dirty = true;
+            return Vec::new();
+        }
         Action::SearchNext | Action::SearchPrev => {
             let forward = action == Action::SearchNext;
             let Some(window) = state.windows.get_mut(id) else {

@@ -432,6 +432,29 @@ impl DocView {
         true
     }
 
+    /// Page shown at the top (1-based) and the page count, for documents with pages.
+    #[must_use]
+    pub fn page_position(&self) -> Option<(usize, usize)> {
+        let doc = self.doc.as_ref().filter(|doc| !doc.pages.is_empty())?;
+        let current = doc.pages.partition_point(|&start| start <= self.scroll).max(1);
+        Some((current, doc.pages.len()))
+    }
+
+    /// Scrolls to the start of page `number` (1-based, clamped); returns `None` without pages, else whether it moved.
+    pub fn go_to_page(&mut self, number: usize, rows: usize) -> Option<bool> {
+        let doc = self.doc.as_ref().filter(|doc| !doc.pages.is_empty())?;
+        let index = number.clamp(1, doc.pages.len()) - 1;
+        let line = doc.pages[index];
+        Some(self.scroll_to(line, rows))
+    }
+
+    /// Moves `delta` pages from the page shown at the top; returns `None` without pages, else whether it moved.
+    pub fn step_page(&mut self, delta: isize, rows: usize) -> Option<bool> {
+        let (current, _) = self.page_position()?;
+        let target = current.saturating_add_signed(delta).max(1);
+        self.go_to_page(target, rows)
+    }
+
     /// Sets the search query and scrolls its first match into view; returns `true` when anything changed.
     pub fn set_search(&mut self, query: &str, rows: usize) -> bool {
         if !self.search.set_query(query, self.doc.as_deref(), self.scroll) {

@@ -1335,7 +1335,7 @@ fn doc_tab_state() -> AppState {
             result: Ok(clifexp_core::doc::RenderedDoc {
                 doc: synthetic_doc(),
                 source: Arc::from(Vec::new()),
-                truncated: false,
+                ..clifexp_core::doc::RenderedDoc::default()
             }),
         },
     );
@@ -1510,7 +1510,7 @@ fn toc_state() -> AppState {
             result: Ok(clifexp_core::doc::RenderedDoc {
                 doc: clifexp_render::markdown::render(&text, 70, clifexp_render::code::CodeStyle::terminal()),
                 source: Arc::from(Vec::new()),
-                truncated: false,
+                ..clifexp_core::doc::RenderedDoc::default()
             }),
         },
     );

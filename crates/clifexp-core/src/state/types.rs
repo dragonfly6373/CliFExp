@@ -238,6 +238,13 @@ pub enum ConfirmAction {
         /// Whether `a` (all) is a valid answer.
         allow_all: bool,
     },
+    /// Overwrite an existing file with exported document text.
+    Export {
+        /// File to write.
+        path: VPath,
+        /// Text to write.
+        text: Arc<str>,
+    },
 }
 
 /// Command line submitted to the engine and still running on a worker.

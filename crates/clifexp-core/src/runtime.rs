@@ -12,6 +12,7 @@ use crate::event::{
     self, AppEvent, CancelToken, ClassifyOpenHandler, CountChildrenHandler, Effect, EffectRegistry,
     ListCompletionsHandler, LoadDirHandler, LoadGitStatusHandler, WorkerPool,
 };
+use crate::export::ExportTextHandler;
 use crate::image::DecodeImageHandler;
 use crate::preview::LoadPreviewHandler;
 use crate::state::DocHost;
@@ -61,6 +62,7 @@ impl EffectRuntime {
         registry.register(CountChildrenHandler::new(Arc::clone(vfs)));
         registry.register(RunCommandHandler::new(Arc::clone(vfs)));
         registry.register(RenderDocHandler::new(Arc::clone(vfs)));
+        registry.register(ExportTextHandler::new(Arc::clone(vfs)));
         registry.register(images);
         let _ = std::thread::Builder::new()
             .name("syntax-warmup".to_owned())
@@ -129,7 +131,7 @@ impl EffectRuntime {
                     token.cancel();
                 }
             }
-            Effect::LoadDir { .. } => {
+            Effect::LoadDir { .. } | Effect::ExportText { .. } => {
                 let _ = self.pool.submit(effect);
             }
         }

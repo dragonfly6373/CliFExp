@@ -14,10 +14,13 @@ repository.workspace = true
 clifexp-platform.workspace = true
 image.workspace = true
 infer.workspace = true
+lopdf.workspace = true
 memchr.workspace = true
+pdf-extract.workspace = true
 pulldown-cmark.workspace = true
 html5ever.workspace = true
 syntect.workspace = true
+unicode-normalization.workspace = true
 unicode-width.workspace = true
 zune-jpeg.workspace = true
 

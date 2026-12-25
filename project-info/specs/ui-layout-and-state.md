@@ -73,7 +73,7 @@ in `crates/clifexp/src/shell.rs`.
   - **Document windows as built (T074, `crates/clifexp/src/ui/doc_window.rs`):** one immediate viewport per document, 960×720
     logical px by default (minimum 360×240), titled `<file> — clifexp`. Opening a document that already has a window focuses it;
     at most 8 windows (the 9th gives `too many document windows`). Regions: a header (title, parent folder, find button, `⋮`
-    menu with Reload `r`, Export as Text… (disabled until T056), Copy Path, Show in Explorer, Close `q`), the find bar under it
+    menu with Reload `r`, Export as Text… (PDF documents, T056), Copy Path, Show in Explorer, Close `q`), the find bar under it
     (`/`; `Enter`/`Shift+Enter` next/previous, `Esc` closes), the `CONTENTS` panel on the right (`t`, only when the window is at
     least 720 px wide), the body (monospace rows with 16 px margins and a thin scrollbar; the wheel scrolls) and a footer with key
     hints and `Line l / total · pct%`. A window keeps the bytes it rendered, so a resize re-wraps the same text and only `r`

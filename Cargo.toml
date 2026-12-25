@@ -57,6 +57,9 @@ pulldown-cmark = { version = "0.13.6", default-features = false }
 html5ever = "0.40.1"
 ratatui = "0.30.2"
 # TUI image protocols (adr/0008). Pinned without `chafa-dyn` and `image/default` to keep the binary static (adr/0019 §1).
+# PDF text extraction per page (adr/0010, T056). lopdf is the parser pdf-extract builds on.
+lopdf = { version = "0.42", default-features = false }
+pdf-extract = "0.12.1"
 # Substring search for in-document find (T052). Already in the graph through regex, syntect and others.
 memchr = "2.8.4"
 ratatui-image = { version = "12", default-features = false, features = ["crossterm"] }
@@ -73,6 +76,8 @@ toml = "0.8.23"
 # OS trash for `rm` (adr/0017, adr/0019 §4). Unmaintained upstream, so pinned and used only behind
 # clifexp_platform::trash::TrashBackend. Default features: freedesktop without D-Bus.
 trash = "=5.4.2"
+# NFKC for extracted PDF text (T056): Kangxi radicals and presentation forms map to plain characters. Already in the graph through pdf-extract.
+unicode-normalization = "0.1.25"
 unicode-segmentation = "1.14.0"
 unicode-width = "0.2.3"
 # Reads XSETTINGS (Gdk/WindowScalingFactor) for the desktop scale on X11. Already in the graph through winit.

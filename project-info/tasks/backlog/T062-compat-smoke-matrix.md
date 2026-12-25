@@ -41,6 +41,9 @@ and document the known limitations. Windows Command Prompt (conhost) is a **requ
   - T069: the desktop preview-pane peek on GNOME Wayland, KDE, Windows and macOS: it wraps at the pane width without widening the
     pane, the `Source | Formatted` switch in the pane and window headers works, the wheel scrolls to `Open to read the rest` and
     the button opens the window; the document window in the light theme.
+  - T056: PDF documents on GNOME Wayland, KDE, Windows and macOS: the pane peek, the window page rules and `Page p / P` footer,
+    `]` / `[`, and the overwrite prompt in the window footer; clicking `⋮` → Export as Text… (not clicked on Linux either: the
+    checks avoid the mouse) writes `<name>.txt` beside the PDF.
 
 ## Implementation Steps
 - [ ] Prepare the checklist script and fixtures bundle

@@ -47,7 +47,7 @@ Size guards: text > 20 MB → only the first 20 MB is loaded, and a banner says 
 - **Frontends:** the desktop pane draws the peek in a two-way scroll area (wheel scrolls it, keys stay with the list) with a weak
   `Open to read the rest` button when truncated, and the header holds the `Source | Formatted` switch beside **Open in new window**;
   the window header holds the same switch. The TUI pane shows as many lines as fit and `Open to read the rest (Enter)` when more remain.
-- **Not yet:** the PDF peek waits for T056. A view switch runs an active search again on the new lines (T052).
+- **PDF:** the pane peek extracts the first pages (T056). A view switch runs an active search again on the new lines (T052).
 
 ## 2. Image Modal (FR-3.1 – 3.4)
 
@@ -182,8 +182,32 @@ Plain text (T051, `clifexp_render::text`): `render(text, width)` / `render_lines
 other control characters with `U+FFFD`, and hard-wrap at `width` terminal cells (wide characters never split; 0 = no wrap). Every display
 line keeps its `source_line`. The Output tab renders its lines with width 0. The document worker reads at most 20 MB (flagging larger
 files for the size banner), replaces invalid UTF-8, sets the file name as `meta.title`, renders Markdown in Formatted view mode with
-the Markdown renderer (T054), HTML in Formatted view mode with the HTML renderer (T055), and every other non-PDF file with the code renderer (T053), and gives PDF a one-line
-`PDF documents are not rendered yet.` body until T056.
+the Markdown renderer (T054), HTML in Formatted view mode with the HTML renderer (T055), PDF with the PDF renderer (T056), and every other file with the code renderer (T053).
+
+PDF renderer as built (T056, `clifexp_render::pdf`, adr/0010):
+- **Backend:** `PdfBackend` / `PdfPages` traits; `PdfExtract` opens the bytes with `lopdf` (an encrypted file is tried with the
+  empty user password, else `the PDF is encrypted with a password`) and extracts one page at a time with `pdf-extract` 0.12.1
+  (`output_doc_page` + `PlainTextOutput`), each call inside `catch_unwind`. Page text is NFKC-normalised (Kangxi radicals and
+  presentation forms become plain characters). The whole file is read, up to 256 MB (`PDF is larger than 256 MB`).
+- **Layout:** `pdf::layout(pages, width)`: each page starts with a dim centred `── page n ──` rule (its index goes in `pages[]`),
+  then its paragraphs re-flowed by the adr/0010 heuristic (a line joins the previous one when that one has no terminal `.!?:;` and
+  the line starts lowercase) and word-wrapped (unbroken text such as CJK splits by cells). A page without text shows
+  `(no text on this page)`; a page whose extraction failed or panicked shows `(text could not be extracted: <reason>)`. Every page
+  failing, a load error or zero pages is an error body. `source_line` counts paragraphs, so the top line survives a resize.
+- **Streaming:** the document worker sends a partial `DocRendered` after page 1 and then at most every 400 ms, with the banner
+  `Extracting text: page n of N…`; partial results never replace `DocView.source`. After 15 s it stops and the final result keeps
+  the pages so far with the banner and warning `Text extraction stopped after 15 s: showing pages 1–n of N`. The final source is the
+  extracted page text (`clifexp-pdf-text` snapshot), so a resize re-lays out without extracting again; `r` reloads from the file.
+- **Pages and export:** `]` / `[` and `:page <n|+k|-k>` jump to page starts (clamped); the TUI status bar adds `page p/P` and the
+  window footer `Page p / P`; documents without pages report `pages are available in PDF documents`. `:export txt [path]` writes
+  the document's plain text (separators included) to `<name>.txt` next to the PDF, or to the path (relative to the Explorer
+  folder); the Output tab exports to `output.txt` in the Explorer folder. An existing file asks `<path> exists. Overwrite? (y/n)`
+  (answered in a document window too, shown in its footer); other documents give
+  `export txt is available for PDF documents and the Output tab`. The window `⋮` menu's Export as Text… does the same for PDFs.
+- **Pane peek:** PDFs up to 32 MB show their first pages (at most 3, 400 lines, 2 s) formatted in the preview pane, with
+  `Open to read the rest` when more pages remain; larger files show their metadata.
+- **Quality corpus:** `crates/clifexp-render/tests/fixtures/pdf/README.md` lists 10 files with a pass or limitation note each
+  (scanned pages, broken cross-reference tables, form field values and rotated-page line breaks are the known limits).
 
 Markdown renderer as built (T054, `clifexp_render::markdown::render(text, width, code_style)`): one pass over the `pulldown-cmark`
 offset iterator, so every display line keeps the source line it came from (monotonic, for T069). Blocks are separated by one blank

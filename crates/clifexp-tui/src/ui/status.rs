@@ -172,6 +172,9 @@ fn build_segments(state: &AppState, theme: &Theme, image_protocol: &str) -> Vec<
                 doc_kind_label(&doc.path).to_owned(),
                 doc_position(doc.view.position(state.doc_rows())),
             ];
+            if let Some((page, pages)) = doc.view.page_position() {
+                segs.push(format!("page {page}/{pages}"));
+            }
             segs.extend(doc.view.search.status());
             segs.push("Ctrl+Tab: Next Tab  :q Close Tab".to_owned());
             segs

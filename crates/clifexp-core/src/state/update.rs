@@ -263,6 +263,9 @@ fn update_event(state: &mut AppState, event: AppEvent) -> Vec<Effect> {
             doc_hosts::window_closed(state, id);
             Vec::new()
         }
+        AppEvent::DocWindowKey { key, .. } if matches!(state.overlay, Overlay::Confirm(_)) => {
+            handle_confirm_key(state, key)
+        }
         AppEvent::DocWindowKey { id, key } => doc_hosts::window_key(state, id, key),
         AppEvent::DocWindowResized { id, cols, rows } => {
             doc_hosts::window_resized(state, id, cols, rows);
@@ -288,6 +291,23 @@ fn update_event(state: &mut AppState, event: AppEvent) -> Vec<Effect> {
         }
         AppEvent::DocWindowAction { id, action } => doc_hosts::window_action(state, id, action),
         AppEvent::DocWindowReveal(id) => doc_hosts::window_reveal(state, id),
+        AppEvent::DocWindowExport(id) => doc_hosts::export_text(state, Some(DocHost::Window(id)), None),
+        AppEvent::Exported { path, result } => {
+            match result {
+                Ok(()) => state.set_info(format!("exported text to {}", path.path.display())),
+                Err(message) => state.status.set_error(message),
+            }
+            state.dirty = true;
+            Vec::new()
+        }
+        AppEvent::ExportExists { path, text } => {
+            state.overlay = Overlay::Confirm(ConfirmState {
+                prompt: format!("{} exists. Overwrite? (y/n)", path.path.display()),
+                action: ConfirmAction::Export { path, text },
+            });
+            state.dirty = true;
+            Vec::new()
+        }
         AppEvent::CloseTab { id } => {
             if state.tabs.close_by_id(id) {
                 schedule_preview(state, false);
@@ -577,6 +597,15 @@ fn handle_confirm_key(state: &mut AppState, key: KeyInput) -> Vec<Effect> {
             vec![Effect::CancelCommands, Effect::Quit]
         }
         ConfirmAction::Quit => Vec::new(),
+        ConfirmAction::Export { path, text } if choice == Choice::Yes => vec![Effect::ExportText {
+            path,
+            text,
+            overwrite: true,
+        }],
+        ConfirmAction::Export { .. } => {
+            state.set_info("export cancelled");
+            Vec::new()
+        }
         action @ ConfirmAction::Command { .. } => command_flow::answer_confirm(action, choice),
     }
 }
@@ -1103,7 +1132,8 @@ pub(super) fn dispatch_action(state: &mut AppState, action: Action) -> Vec<Effec
             let _ = scroll_active_doc(state, |view, rows| view.scroll_to(usize::MAX, rows));
             Vec::new()
         }
-        Action::NextPage | Action::PrevPage => Vec::new(),
+        Action::NextPage => doc_hosts::move_page(state, doc_hosts::PageMove::Step(1)),
+        Action::PrevPage => doc_hosts::move_page(state, doc_hosts::PageMove::Step(-1)),
     }
 }
 
@@ -3786,7 +3816,7 @@ mod tests {
         RenderedDoc {
             doc,
             source,
-            truncated: false,
+            ..RenderedDoc::default()
         }
     }
 
@@ -4167,6 +4197,186 @@ mod tests {
         assert_eq!(status_text(&state).as_deref(), Some(doc_hosts::WRAPPED_TO_BOTTOM));
         let _ = press(&mut state, KeyCode::Esc);
         assert!(!search(&state).is_active());
+    }
+
+    fn open_pdf_tab(state: &mut AppState, pages: usize) -> TabId {
+        state.viewport_size = (100, 30);
+        let effects = update(
+            state,
+            AppEvent::OpenTab {
+                path: PathBuf::from("/tmp/r.pdf"),
+                canonical: None,
+            },
+        );
+        let (tab_id, req, _) = render_effect(&effects);
+        let texts: Vec<clifexp_render::pdf::PageText> = (1..=pages)
+            .map(|n| {
+                let body: String = (0..30)
+                    .map(|row| format!("Page {n} paragraph {row}.\n\n"))
+                    .collect();
+                clifexp_render::pdf::PageText::Text(body)
+            })
+            .collect();
+        let _ = update(
+            state,
+            AppEvent::DocRendered {
+                host: DocHost::Tab(tab_id),
+                req,
+                result: Ok(rendered(clifexp_render::pdf::layout(&texts, 100))),
+            },
+        );
+        tab_id
+    }
+
+    fn tab_pages(state: &AppState) -> Option<(usize, usize)> {
+        match &state.tabs.active_tab().kind {
+            TabKind::Document(doc) => doc.view.page_position(),
+            _ => None,
+        }
+    }
+
+    #[test]
+    fn brackets_and_page_move_between_pdf_pages_in_a_tui_tab() {
+        let mut state = new_state();
+        let _ = open_pdf_tab(&mut state, 5);
+        assert_eq!(tab_pages(&state), Some((1, 5)));
+        let _ = update(&mut state, key(KeyCode::Char(']')));
+        assert_eq!(tab_pages(&state), Some((2, 5)));
+        let _ = command(&mut state, ":page 4");
+        assert_eq!(tab_pages(&state), Some((4, 5)));
+        let _ = update(&mut state, key(KeyCode::Char('[')));
+        assert_eq!(tab_pages(&state), Some((3, 5)));
+        let _ = command(&mut state, ":page +2");
+        assert_eq!(tab_pages(&state), Some((5, 5)));
+        let _ = command(&mut state, ":page 1");
+        let _ = command(&mut state, ":page 99");
+        assert_eq!(tab_pages(&state), Some((5, 5)));
+        let _ = command(&mut state, ":page zero");
+        assert_eq!(status_text(&state).as_deref(), Some("Usage: :page <n|+1|-1>"));
+
+        let _ = open_numbered_tab(&mut state);
+        let _ = update(&mut state, key(KeyCode::Char(']')));
+        assert_eq!(status_text(&state).as_deref(), Some(doc_hosts::NO_PAGES));
+    }
+
+    #[test]
+    fn export_txt_writes_the_pdf_text_and_asks_before_overwriting() {
+        let mut state = new_state();
+        let _ = open_pdf_tab(&mut state, 2);
+        let plain = match &state.tabs.active_tab().kind {
+            TabKind::Document(doc) => doc.view.doc.as_ref().map(|doc| doc.plain_text()),
+            _ => None,
+        }
+        .expect("pdf text");
+        let effects = command(&mut state, ":export txt");
+        let [
+            Effect::ExportText {
+                path,
+                text,
+                overwrite: false,
+            },
+        ] = effects.as_slice()
+        else {
+            panic!("expected one ExportText: {effects:?}");
+        };
+        assert_eq!(path.path, PathBuf::from("/tmp/r.txt"));
+        assert_eq!(&**text, plain.as_str());
+        let effects = command(&mut state, ":export txt my notes/r.txt");
+        assert!(matches!(
+            effects.as_slice(),
+            [Effect::ExportText { path, .. }] if path.path == Path::new("/tmp/my notes/r.txt")
+        ));
+
+        let _ = update(
+            &mut state,
+            AppEvent::ExportExists {
+                path: VPath::local("/tmp/r.txt"),
+                text: Arc::from(plain.as_str()),
+            },
+        );
+        assert!(matches!(state.overlay, Overlay::Confirm(_)));
+        let effects = update(&mut state, key(KeyCode::Char('y')));
+        assert!(matches!(
+            effects.as_slice(),
+            [Effect::ExportText { overwrite: true, .. }]
+        ));
+        let _ = update(
+            &mut state,
+            AppEvent::Exported {
+                path: VPath::local("/tmp/r.txt"),
+                result: Ok(()),
+            },
+        );
+        assert_eq!(
+            status_text(&state).as_deref(),
+            Some("exported text to /tmp/r.txt")
+        );
+
+        let lines = vec!["$ ls".to_owned(), "a.txt".to_owned()];
+        let _ = state.tabs.open_or_replace_output("ls", lines);
+        let effects = command(&mut state, ":export txt");
+        assert!(matches!(
+            effects.as_slice(),
+            [Effect::ExportText { path, text, .. }] if path.path == Path::new("/tmp/output.txt") && &**text == "$ ls\na.txt"
+        ));
+        assert!(command(&mut state, ":export pdf").is_empty());
+        assert_eq!(status_text(&state).as_deref(), Some(doc_hosts::EXPORT_USAGE));
+        let _ = open_numbered_tab(&mut state);
+        assert!(command(&mut state, ":export txt").is_empty());
+        assert_eq!(status_text(&state).as_deref(), Some(doc_hosts::EXPORT_PDF_ONLY));
+    }
+
+    #[test]
+    fn a_partial_pdf_render_shows_its_notice_and_keeps_the_old_source() {
+        let mut state = new_state();
+        state.viewport_size = (100, 30);
+        let effects = update(
+            &mut state,
+            AppEvent::OpenTab {
+                path: PathBuf::from("/tmp/r.pdf"),
+                canonical: None,
+            },
+        );
+        let (tab_id, req, _) = render_effect(&effects);
+        let pages = vec![clifexp_render::pdf::PageText::Text("First.".to_owned())];
+        let partial = RenderedDoc {
+            doc: clifexp_render::pdf::layout(&pages, 100),
+            notice: Some(crate::doc::extracting_notice(1, 9)),
+            partial: true,
+            ..RenderedDoc::default()
+        };
+        let _ = update(
+            &mut state,
+            AppEvent::DocRendered {
+                host: DocHost::Tab(tab_id),
+                req,
+                result: Ok(partial),
+            },
+        );
+        let view = |state: &AppState| match &state.tabs.active_tab().kind {
+            TabKind::Document(doc) => (doc.view.banner.clone(), doc.view.source.is_some()),
+            _ => (None, false),
+        };
+        assert_eq!(
+            view(&state),
+            (Some("Extracting text: page 1 of 9…".to_owned()), false)
+        );
+        let done = RenderedDoc {
+            doc: clifexp_render::pdf::layout(&pages, 100),
+            source: Arc::from(b"clifexp-pdf-text\n".to_vec()),
+            notice: Some(crate::doc::timeout_notice(1, 9)),
+            ..RenderedDoc::default()
+        };
+        let _ = update(
+            &mut state,
+            AppEvent::DocRendered {
+                host: DocHost::Tab(tab_id),
+                req,
+                result: Ok(done),
+            },
+        );
+        assert_eq!(view(&state), (Some(crate::doc::timeout_notice(1, 9)), true));
+        assert_eq!(status_text(&state), Some(crate::doc::timeout_notice(1, 9)));
     }
 
     #[test]

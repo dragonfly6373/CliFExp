@@ -133,6 +133,14 @@ pub enum AppEvent {
         req: ReqId,
         result: Result<RenderedDoc, String>,
     },
+    Exported {
+        path: VPath,
+        result: Result<(), String>,
+    },
+    ExportExists {
+        path: VPath,
+        text: Arc<str>,
+    },
     DocHighlighted {
         host: DocHost,
         req: ReqId,
@@ -169,6 +177,7 @@ pub enum AppEvent {
         action: Action,
     },
     DocWindowReveal(DocWindowId),
+    DocWindowExport(DocWindowId),
     #[allow(dead_code)]
     CloseTab {
         id: TabId,
@@ -300,6 +309,11 @@ pub enum Effect {
         snapshot: Option<Arc<[u8]>>,
         theme: String,
         hint: DocHint,
+    },
+    ExportText {
+        path: VPath,
+        text: Arc<str>,
+        overwrite: bool,
     },
     RunCommand(CommandRequest),
     CancelCommands,
