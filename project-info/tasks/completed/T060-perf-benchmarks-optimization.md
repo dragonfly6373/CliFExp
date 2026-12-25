@@ -44,6 +44,6 @@ profile the hot paths with flamegraph, and tune them (parallel metadata threshol
 - **Deviations:** no flamegraph profile (perf, flamegraph and hyperfine are not installed); the hot paths were tuned from the
   bench data instead. No `critcmp`: the script compares p95 against a JSON baseline. The benches stay in each crate's `benches/`
   (they need their crate's test support). Desktop RSS is over 50 MB from the GPU context alone; the spec now reads the budget
-  as the listing's cost over the empty-dir baseline for the desktop (PO to confirm). Input latency (< 16 ms p99) is T061's HUD.
+  as the listing's cost over the empty-dir baseline for the desktop (PO accepted this reading on 2026-12-25). Input latency (< 16 ms p99) is T061's HUD.
   The benches ran with background load; runs varied by about ±15%.
 - **Next:** T061 perf HUD and input latency; T062 carries the first CI bench run and the macOS/Windows measurements.

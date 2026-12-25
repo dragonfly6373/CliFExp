@@ -7,7 +7,7 @@
 - **Canonical KB Docs:** EvolusKB: none applicable (no Rust/TUI coverage, searched 2026-12-18). Upstream: —
 - **Local Specs & ADRs:** project-info/specs/product-scope.md, project-info/specs/command-language.md, project-info/specs/ui-layout-and-state.md, project-info/specs/configuration.md; project-info/adr/0019-static-link-spike-results.md
 - **Depends on:** T057
-- **Status:** Done (2026-12-25); the user review of the README is open
+- **Status:** Done (2026-12-25)
 - **Builder:** auto
 - **Reviewer:** auto
 
@@ -25,7 +25,7 @@ Install instructions cover GitHub Releases and `cargo install clifexp`. Add the 
 ## Implementation Steps
 - [x] Generate the command/keymap reference via a small `xtask` (a core test instead, see Deviations)
 - [x] Write the README and limitations
-- [ ] Review with the user
+- [x] Review with the user (README approved 2026-12-25)
 
 ## Session Notes & Progress Ledger
 ### 2026-12-25 — Claude Code (Opus 5.5)
@@ -44,5 +44,5 @@ Install instructions cover GitHub Releases and `cargo install clifexp`. Add the 
   workspace at six crates. No `cargo about` (not installed): the notices script reads `cargo metadata` and the crates' own
   license files. External links (the CI badge and the Releases page) are not fetched here because the URL names the user's
   account; `--external` checks them. No asciicast (the README uses the design screenshots).
-- **Needs the user:** review the README wording.
+- **Needs the user:** review the README wording. The user approved it on 2026-12-25.
 - **Next:** T065 release readiness.

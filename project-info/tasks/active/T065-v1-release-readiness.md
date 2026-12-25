@@ -48,7 +48,7 @@ Run the v1.0 Release Gate, then re-assess the v1.5 plan and provisional tasks (I
   2. First runs of ci.yml, bench.yml and release.yml. They need a push, which the user does. The Release run produces
      and verifies the six archives.
   3. Bump the workspace version from 0.1.0 to 1.0.0 before the tag (release.yml checks it).
-  4. User decisions: the desktop RSS budget reading (T060), the `CARGO_REGISTRY_TOKEN` secret and `release` environment
-     reviewers (T063), the README review (T064).
+  4. The `CARGO_REGISTRY_TOKEN` secret and `release` environment reviewers (T063). The desktop RSS reading (T060) and
+     the README (T064) were accepted by the user on 2026-12-25.
   5. The user approves tagging v1.0.0. Nothing was tagged.
 - **Next:** After items 1–4, run the gate again, tick v1.0-mvp.md §4, move T062 and T065 to completed, and tag on approval.

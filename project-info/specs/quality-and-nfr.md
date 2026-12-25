@@ -39,7 +39,8 @@ labeled `perf` and nightly on the default branch; the nightly run saves its p95 
 | Desktop window mapped | 226 ms | — |
 | TUI input latency, 1,000-key replay, 10k dir (release, 20 ms apart; T061) | p50 0.7–1.3 ms, p99 2.2–5.1 ms, max 2.9–8.4 ms over 5 runs; 5 ms apart: p99 2.0 ms | < 16 ms p99 |
 
-The 50 MB budget holds for the TUI; for the desktop it is read as the listing's own cost over the empty-dir baseline.
+The 50 MB budget holds for the TUI; for the desktop it is read as the listing's own cost over the empty-dir baseline
+(PO-accepted 2026-12-25).
 Parallel listing threshold (`list_threshold` bench, local temp dirs, warm cache): with 8 workers parallel lost below 500 entries, tied at 500 and won
 10% at 1,000 and 36% at 2,000; with 2 cores it won 13% at 500 and 21% at 1,000. The threshold is 1,000 with one worker per 500
 entries, which gave 1.77 ms instead of 2.08 ms sequential at 1,000 entries on 12 cores. The desktop input latency is not measured (egui frames follow the compositor). macOS and Windows runs are manual (T062).
