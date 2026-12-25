@@ -25,7 +25,7 @@ env:
 jobs:
   # Formatting and the crate dependency direction are OS-independent: run them once.
   lint:
-    name: fmt + dependency direction
+    name: fmt + dependency direction + docs
     # Pull requests from branches of this repository already run on `push`.
     if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name != github.repository
     runs-on: ubuntu-latest
@@ -37,6 +37,10 @@ jobs:
         run: cargo fmt --all --check
       - name: Dependency direction (adr/0002)
         run: scripts/check-dep-direction.sh
+      - name: Third-party notices are up to date (T064)
+        run: python3 -I scripts/third-party-notices.py --check
+      - name: Doc links (T064)
+        run: python3 -I scripts/check-links.py
 
   # Clippy runs per OS so that cfg(windows) / cfg(target_os = "macos") code is linted too.
   test:

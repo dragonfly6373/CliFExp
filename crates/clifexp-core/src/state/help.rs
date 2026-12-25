@@ -317,6 +317,68 @@ mod tests {
         assert_eq!(topic_heading("nothing"), None);
     }
 
+    const UPDATE_DOCS: &str = "CLIFEXP_UPDATE_DOCS";
+
+    fn generated(title: &str, source: &str, body: &str) -> String {
+        format!(
+            "<!-- Generated from {source}. Do not edit: run `{UPDATE_DOCS}=1 cargo test -p clifexp-core reference_docs`. -->\n\n# {title}\n\n{body}"
+        )
+    }
+
+    fn reference(surface: Surface, title: &str) -> String {
+        let help = help_markdown(surface);
+        let body = help.split_once("\n\n").map_or(help.as_str(), |(_, rest)| rest);
+        generated(
+            title,
+            "the in-app help (crates/clifexp-core/src/state/help.rs)",
+            body,
+        )
+    }
+
+    fn configuration() -> String {
+        let body = format!(
+            "Every key with its default value, as `clifexp --print-default-config` prints it. Save it as `config.toml` in \
+             the config folder (Linux `~/.config/clifexp/`, macOS `~/Library/Application Support/clifexp/`, Windows \
+             `%APPDATA%\\clifexp\\`) or pass `--config <file>`; missing keys keep their defaults.\n\n```toml\n{}```\n",
+            clifexp_platform::config::DEFAULT_CONFIG_TOML
+        );
+        generated(
+            "Configuration reference",
+            "`DEFAULT_CONFIG_TOML` (crates/clifexp-platform/src/config.rs)",
+            &body,
+        )
+    }
+
+    #[test]
+    fn the_reference_docs_match_the_help_pages_and_the_default_config() {
+        let docs = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../docs");
+        let pages = [
+            (
+                "reference-desktop.md",
+                reference(Surface::Desktop, "Desktop reference (clifexp)"),
+            ),
+            (
+                "reference-terminal.md",
+                reference(Surface::Terminal, "Terminal reference (clifexp-tui)"),
+            ),
+            ("configuration.md", configuration()),
+        ];
+        let update = std::env::var_os(UPDATE_DOCS).is_some();
+        for (name, want) in pages {
+            let path = docs.join(name);
+            if update {
+                std::fs::create_dir_all(&docs).unwrap();
+                std::fs::write(&path, &want).unwrap();
+            } else {
+                let have = std::fs::read_to_string(&path).unwrap_or_default();
+                assert!(
+                    have == want,
+                    "docs/{name} is out of date: run `{UPDATE_DOCS}=1 cargo test -p clifexp-core reference_docs`"
+                );
+            }
+        }
+    }
+
     #[test]
     fn markdown_punctuation_is_escaped_and_pipes_stay_in_their_cell() {
         assert_eq!(escape("a <b> *c*"), "a \\<b\\> \\*c\\*");
