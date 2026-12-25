@@ -1,0 +1,34 @@
+---
+source: crates/clifexp-render/tests/pdf_golden.rs
+expression: "layout(&pages(\"text-heavy\"), 60).dump()"
+---
+meta kind=Pdf width=60 source_lines=7 title=-
+   0 @0   |[dim]────────────────────────── page 1 ──────────────────────────[/]
+   1 @0   |
+   2 @0   |Field Notes on File Explorers
+   3 @1   |
+   4 @1   |A file explorer is a program that shows the folders and
+   5 @1   |files of a computer and lets a person open, copy, move and
+   6 @1   |delete them. The first explorers drew a tree of folders on
+   7 @1   |the left and the contents of the chosen folder on the right,
+   8 @1   |and most explorers still keep that shape today.
+   9 @2   |
+  10 @2   |Keyboard users want every action to have a key. Mouse users
+  11 @2   |want every action to have a button. A good explorer serves
+  12 @2   |both without making either one feel like a guest in the
+  13 @2   |other's house.
+  14 @3   |
+  15 @3   |Previews
+  16 @4   |
+  17 @4   |When the cursor rests on a file, a preview pane can show
+  18 @4   |what is inside without opening it.
+  19 @5   |
+  20 @5   |Text files show their first lines, images show a picture,
+  21 @5   |and documents show their headings and first paragraphs.
+  22 @6   |
+  23 @6   |[dim]────────────────────────── page 2 ──────────────────────────[/]
+  24 @6   |
+  25 @6   |The second page continues the notes. Search should find
+  26 @6   |words on every page, and page navigation should jump
+  27 @6   |straight to the start of a page.
+pages 0 23

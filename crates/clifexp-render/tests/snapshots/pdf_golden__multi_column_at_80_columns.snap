@@ -1,0 +1,25 @@
+---
+source: crates/clifexp-render/tests/pdf_golden.rs
+expression: "layout(&pages(\"multi-column\"), 80).dump()"
+---
+meta kind=Pdf width=80 source_lines=7 title=-
+   0 @0   |[dim]──────────────────────────────────── page 1 ────────────────────────────────────[/]
+   1 @0   |
+   2 @0   |Two Column Newsletter
+   3 @1   |
+   4 @1   |Left column first paragraph. The weather this week was mild, and the garden club
+   5 @1   |met on
+   6 @2   |
+   7 @2   |Tuesday to plan the spring planting.
+   8 @3   |
+   9 @3   |Left column second paragraph. Volunteers are needed for the library sale; please
+  10 @3   |sign up at the front desk.
+  11 @4   |
+  12 @4   |Right column first paragraph. The chess club welcomes new players of every level
+  13 @4   |on
+  14 @5   |
+  15 @5   |Thursday evenings.
+  16 @6   |
+  17 @6   |Right column second paragraph. The bakery on Main Street now opens at seven in
+  18 @6   |the morning.
+pages 0

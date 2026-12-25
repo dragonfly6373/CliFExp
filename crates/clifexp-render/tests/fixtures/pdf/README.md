@@ -7,7 +7,7 @@ files. `tests/pdf_corpus.rs` checks the result noted for each one. The sources a
 | File | Kind | How it was made | Result |
 |---|---|---|---|
 | `text-heavy.pdf` | Text-heavy, 2 pages, headings and paragraphs | Chrome `--print-to-pdf` from `src/text-heavy.html` | **Pass.** Both pages, paragraphs re-flow. Some word gaps come out as two spaces. |
-| `multi-column.pdf` | Two CSS columns | Chrome from `src/multi-column.html` | **Pass.** The left column comes before the right one. |
+| `multi-column.pdf` | Two CSS columns | Chrome from `src/multi-column.html` | **Pass, with a limitation.** The left column comes before the right one. A wrapped line followed by a capitalised word (`met on` / `Tuesday`) starts a new paragraph, because reflow joins only lines that continue in lowercase, which keeps titles apart (golden: `pdf_golden__multi_column_at_80_columns`). |
 | `cjk.pdf` | Japanese, Chinese and Korean | Chrome from `src/cjk.html` (Noto Serif CJK JP) | **Pass after NFKC.** The font maps some ideographs to Kangxi radicals (⽇ for 日); NFKC normalisation restores them. |
 | `scanned.pdf` | One page that is only an image | ImageMagick from a rendered PNG | **Limitation.** There is no text layer and no OCR, so the page shows `(no text on this page)`. |
 | `encrypted.pdf` | RC4 with a user password | Ghostscript `-sUserPassword` from `text-heavy.pdf` | **Pass (error body).** `the PDF is encrypted with a password`. An owner-only password opens with the empty user password. |
