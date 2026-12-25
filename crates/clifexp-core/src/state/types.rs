@@ -324,6 +324,8 @@ pub struct OutputTabState {
     pub loading: bool,
     /// Result links (line index into `lines`) for grep/find output, opened by Enter (T058).
     pub links: Vec<OutputLink>,
+    /// Line cursor, a display line, shown and moved by the scroll keys while the tab has result links.
+    pub cursor: usize,
 }
 
 impl OutputTabState {
@@ -331,6 +333,18 @@ impl OutputTabState {
     #[must_use]
     pub fn total_lines(&self) -> usize {
         self.doc.len()
+    }
+
+    /// Display line of the cursor while the tab has result links.
+    #[must_use]
+    pub fn link_cursor(&self) -> Option<usize> {
+        (!self.links.is_empty()).then_some(self.cursor)
+    }
+
+    /// Result link on the cursor line.
+    #[must_use]
+    pub fn link_at_cursor(&self) -> Option<&OutputLink> {
+        self.links.iter().find(|link| link.line == self.cursor)
     }
 
     /// Creates the Output tab content for `command` and its `lines`.

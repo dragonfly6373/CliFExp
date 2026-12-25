@@ -1,3 +1,4 @@
+use clifexp_core::event::AppEvent;
 use clifexp_core::state::{EXPLORER_CHROME_ROWS, TabKind};
 use egui::{CentralPanel, Frame, Layout, Panel, RichText, Ui};
 
@@ -28,7 +29,11 @@ pub fn show(ui: &mut Ui, ctx: &mut DrawCtx<'_>) -> (u16, u16) {
                 .show(ui, |ui| explorer::show(ui, ctx));
         }
         TabKind::Document(doc) => doc_viewer::show_view(ui, "document", &doc.view),
-        TabKind::Output(out) => doc_viewer::show(ui, "output", &out.doc, out.scroll),
+        TabKind::Output(out) => {
+            if let Some((line, open)) = doc_viewer::show_output(ui, out) {
+                ctx.intents.push(AppEvent::OutputLineClicked { line, open });
+            }
+        }
     }
     cells
 }

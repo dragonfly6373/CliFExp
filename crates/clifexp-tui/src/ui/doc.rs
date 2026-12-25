@@ -121,6 +121,24 @@ pub fn render(
     frame.render_widget(Paragraph::new(lines), area);
 }
 
+pub fn mark_row(frame: &mut Frame<'_>, area: Rect, line: usize, scroll: usize, style: Style) {
+    let Some(offset) = line.checked_sub(scroll) else {
+        return;
+    };
+    let Ok(offset) = u16::try_from(offset) else {
+        return;
+    };
+    if offset >= area.height {
+        return;
+    }
+    let row = Rect {
+        y: area.y + offset,
+        height: 1,
+        ..area
+    };
+    frame.buffer_mut().set_style(row, style);
+}
+
 pub fn render_view(frame: &mut Frame<'_>, area: Rect, view: &DocView, theme: &Theme, color: bool) {
     let mut area = area;
     if let Some(banner) = &view.banner

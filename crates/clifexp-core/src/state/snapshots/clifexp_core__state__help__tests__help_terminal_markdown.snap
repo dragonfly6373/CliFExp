@@ -86,6 +86,7 @@ Press a key below, or type a command after `:` on the command line. `:help <comm
 | `n` | Next Match | `:search-next` |
 | `N` | Previous Match | `:search-prev` |
 | `Esc` | Clear Search | `/` |
+| `Enter` | Open Result at Its Line | `:open` |
 | `t` | Table of Contents | `:toc` |
 | `v` | Formatted / Source View | `:view toggle` |
 | `Tab` | Focus Contents | `:toc` |

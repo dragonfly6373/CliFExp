@@ -44,6 +44,8 @@ and document the known limitations. Windows Command Prompt (conhost) is a **requ
   - T056: PDF documents on GNOME Wayland, KDE, Windows and macOS: the pane peek, the window page rules and `Page p / P` footer,
     `]` / `[`, and the overwrite prompt in the window footer; clicking `⋮` → Export as Text… (not clicked on Linux either: the
     checks avoid the mouse) writes `<name>.txt` beside the PDF.
+  - T058: the desktop Output page on GNOME Wayland, KDE, Windows and macOS: the result cursor fill, `j`/`k` and Enter opening a
+    window centred on the line; clicking a row moves the cursor and double-clicking opens it (not clicked on Linux either).
 
 ## Implementation Steps
 - [ ] Prepare the checklist script and fixtures bundle

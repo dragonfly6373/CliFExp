@@ -178,6 +178,10 @@ pub enum AppEvent {
     },
     DocWindowReveal(DocWindowId),
     DocWindowExport(DocWindowId),
+    OutputLineClicked {
+        line: usize,
+        open: bool,
+    },
     #[allow(dead_code)]
     CloseTab {
         id: TabId,
@@ -232,6 +236,7 @@ pub const COMPLETION_LIST_MAX: usize = 50_000;
 pub enum OpenMode {
     Open,
     Tab,
+    Link(Option<usize>),
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]

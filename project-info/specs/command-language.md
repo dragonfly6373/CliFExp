@@ -302,6 +302,20 @@ job as `(done_bytes, total_bytes)` when the total is knowable via a pre-scan, ot
 The Output tab is a normal document tab: it is scrollable, `/` search works, and `:export txt` saves it.
 `grep -n` results are rendered so that `Enter` on a result line opens that file in a tab at that line (T058).
 
+Result links as built (T058): while the Output tab has result links (grep, find, du) it shows a line cursor (the TUI reverses
+the row, the desktop fills it with the selection colour). It starts on the first result; `j`/`k`, `Ctrl+d`/`Ctrl+u`,
+`PageDown`/`PageUp`, `g g`/`G` move it instead of scrolling, the view follows it, and `n`/`N` or a live `/` search put it on
+the match. `Enter` (`Action::OpenLink`, also `:open` without an argument) opens the link on the cursor line through the
+normal open resolution (`OpenMode::Link(line)`):
+- A file with a line number opens in the TUI in a tab (desktop: a document window, or focuses its window) centred on that
+  line. A new Markdown or HTML host opens in Source mode so the line is exact; an open host keeps its mode and maps the line.
+  The line is kept in `DocView.target` until the first complete render arrives and is the worker's highlight hint.
+- A file without a line number opens like `:open` (images in the image modal, archives and binaries report as usual).
+- A directory becomes the Explorer folder and the Explorer tab is focused.
+- A line without a link reports `no result on this line`.
+The TUI status bar adds `Enter: Open Result`; on the desktop a click moves the cursor and a double-click opens the result.
+Output without links scrolls as before.
+
 ### Navigation builtins (T034, `clifexp_engine::builtins::nav`)
 - `cd [DIR]`: no DIR → `ExecContext.home`; `-` → `ExecContext.oldpwd` (the top of the Explorer's Back history), printed like bash, or
   `cd: OLDPWD not set`. The target must exist (`cd: <dir>: no such file or directory`), be a directory after following links

@@ -184,6 +184,7 @@ fn show_output(state: &mut AppState, outcome: &CommandOutcome, body: Vec<String>
                 ..link.clone()
             })
             .collect();
+        out.cursor = out.links.first().map_or(0, |link| link.line);
     }
 }
 

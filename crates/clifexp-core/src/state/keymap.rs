@@ -128,6 +128,8 @@ pub enum Action {
     CloseWindow,
     /// Clear the active document search.
     ClearSearch,
+    /// Open the result link on the Output tab's cursor line.
+    OpenLink,
 }
 
 impl Action {
@@ -181,6 +183,7 @@ impl Action {
         Self::ReloadDoc,
         Self::CloseWindow,
         Self::ClearSearch,
+        Self::OpenLink,
     ];
 
     /// CLI command equivalent for this action (FR-1.4).
@@ -223,6 +226,7 @@ impl Action {
             Self::ReloadDoc => ":reload",
             Self::CloseWindow => ":close",
             Self::ClearSearch => "/",
+            Self::OpenLink => ":open",
         }
     }
 }
@@ -627,6 +631,11 @@ pub const DOCUMENT_TAB_BINDINGS: &[KeyBinding] = &[
         code: KeyCode::Esc,
         modifiers: NONE,
         action: Action::ClearSearch,
+    },
+    KeyBinding {
+        code: KeyCode::Enter,
+        modifiers: NONE,
+        action: Action::OpenLink,
     },
     KeyBinding {
         code: KeyCode::Char('t'),

@@ -14,6 +14,7 @@ mod filter;
 mod help;
 mod history;
 mod keymap;
+mod output_links;
 mod req;
 mod shortcuts;
 mod types;

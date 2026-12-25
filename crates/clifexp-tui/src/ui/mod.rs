@@ -272,15 +272,20 @@ pub fn draw(state: &AppState, frame: &mut Frame<'_>, images: &mut ImageView) {
                 explorer::render(state, frame, areas.viewport, &theme);
             }
         }
-        TabKind::Output(out) => doc::render(
-            frame,
-            areas.viewport,
-            &out.doc,
-            out.scroll,
-            &out.search,
-            &theme,
-            !state.config.no_color,
-        ),
+        TabKind::Output(out) => {
+            doc::render(
+                frame,
+                areas.viewport,
+                &out.doc,
+                out.scroll,
+                &out.search,
+                &theme,
+                !state.config.no_color,
+            );
+            if let Some(cursor) = out.link_cursor() {
+                doc::mark_row(frame, areas.viewport, cursor, out.scroll, theme.explorer_selected);
+            }
+        }
         TabKind::Document(tab) => {
             doc::render_view(frame, areas.viewport, &tab.view, &theme, !state.config.no_color);
         }

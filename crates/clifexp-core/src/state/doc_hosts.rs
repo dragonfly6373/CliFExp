@@ -16,7 +16,7 @@ use crate::state::keymap::{
     Action, KeyContext, PENDING_KEY_TIMEOUT, PendingKey, is_chord_prefix, lookup_chord, lookup_key,
 };
 use crate::state::req::ReqId;
-use crate::state::types::{AppState, TabId, TabKind};
+use crate::state::types::{AppState, OutputTabState, TabId, TabKind};
 
 pub(super) const TEXT_TRUNCATED_BANNER: &str = "file exceeds 20 MB; showing the first 20 MB";
 pub(super) const WRAPPED_TO_TOP: &str = "search wrapped to the top";
@@ -40,9 +40,12 @@ fn report_step(state: &mut AppState, query: &str, outcome: Option<bool>, forward
     state.dirty = true;
 }
 
-fn output_reveal(scroll: &mut usize, search: &DocSearch, total: usize, rows: usize) {
-    if let Some(found) = search.current_match() {
-        *scroll = reveal(*scroll, found.line, rows).min(total.saturating_sub(1));
+fn output_reveal(out: &mut OutputTabState, rows: usize) {
+    if let Some(found) = out.search.current_match() {
+        out.scroll = reveal(out.scroll, found.line, rows).min(out.doc.len().saturating_sub(1));
+        if !out.links.is_empty() {
+            out.cursor = found.line;
+        }
     }
 }
 
@@ -173,7 +176,7 @@ pub(super) fn search_active_tab(state: &mut AppState, query: &str) -> bool {
         TabKind::Document(doc) => doc.view.set_search(query, rows),
         TabKind::Output(out) => {
             let changed = out.search.set_query(query, Some(&out.doc), out.scroll);
-            output_reveal(&mut out.scroll, &out.search, out.doc.len(), rows);
+            output_reveal(out, rows);
             changed
         }
         TabKind::Explorer => false,
@@ -201,7 +204,7 @@ pub(super) fn step_active_tab_search(state: &mut AppState, forward: bool) {
         TabKind::Document(doc) => (doc.view.search.query.clone(), doc.view.step_search(forward, rows)),
         TabKind::Output(out) => {
             let outcome = out.search.step(forward).map(|(_, wrapped)| wrapped);
-            output_reveal(&mut out.scroll, &out.search, out.doc.len(), rows);
+            output_reveal(out, rows);
             (out.search.query.clone(), outcome)
         }
         TabKind::Explorer => return,
@@ -323,11 +326,46 @@ pub(super) fn render_host(state: &mut AppState, host: DocHost, width: usize, rel
 }
 
 pub(super) fn open_doc_tab(state: &mut AppState, source: VPath, canonical: &Path) -> (TabId, Vec<Effect>) {
+    open_tab_at(state, source, canonical, None)
+}
+
+fn opening_mode(state: &AppState, path: &Path, line: Option<usize>) -> ViewMode {
+    if line.is_some() && view_modes(path) == ViewModes::Both {
+        ViewMode::Source
+    } else {
+        state.explorer.preview.doc.mode
+    }
+}
+
+pub(super) fn open_doc_at(
+    state: &mut AppState,
+    source: VPath,
+    canonical: PathBuf,
+    line: Option<usize>,
+) -> Vec<Effect> {
+    if state.windows_supported {
+        return open_window_at(state, source, canonical, line);
+    }
+    open_tab_at(state, source, &canonical, line).1
+}
+
+fn open_tab_at(
+    state: &mut AppState,
+    source: VPath,
+    canonical: &Path,
+    line: Option<usize>,
+) -> (TabId, Vec<Effect>) {
+    let mode = opening_mode(state, &source.path, line);
     let (tab_id, created) = state.tabs.open_doc_canonical(source, canonical);
     state.dirty = true;
-    let mode = state.explorer.preview.doc.mode;
-    if created && let Some(TabKind::Document(doc)) = state.tabs.get_mut(tab_id).map(|tab| &mut tab.kind) {
-        doc.view.mode = mode;
+    let rows = host_rows(state, DocHost::Tab(tab_id));
+    if let Some(TabKind::Document(doc)) = state.tabs.get_mut(tab_id).map(|tab| &mut tab.kind) {
+        if created {
+            doc.view.mode = mode;
+        }
+        if let Some(line) = line {
+            let _ = doc.view.go_to_source_line(line, rows);
+        }
     }
     let effects = if created {
         let width = state.doc_width();
@@ -339,19 +377,35 @@ pub(super) fn open_doc_tab(state: &mut AppState, source: VPath, canonical: &Path
 }
 
 pub(super) fn open_doc_window(state: &mut AppState, source: VPath, canonical: PathBuf) -> Vec<Effect> {
-    let mode = state.explorer.preview.doc.mode;
+    open_window_at(state, source, canonical, None)
+}
+
+fn open_window_at(
+    state: &mut AppState,
+    source: VPath,
+    canonical: PathBuf,
+    line: Option<usize>,
+) -> Vec<Effect> {
+    let mode = opening_mode(state, &source.path, line);
     state.dirty = true;
-    match state.windows.open(source, canonical, mode) {
+    let (id, created) = match state.windows.open(source, canonical, mode) {
         Err(message) => {
             state.status.set_error(message);
-            Vec::new()
+            return Vec::new();
         }
-        Ok((id, true)) => {
-            let width = state.windows.size_hint.0;
-            render_host(state, DocHost::Window(id), width, false)
-        }
-        Ok((_, false)) => Vec::new(),
+        Ok(opened) => opened,
+    };
+    if let Some(line) = line
+        && let Some(window) = state.windows.get_mut(id)
+    {
+        let rows = window.rows.max(1);
+        let _ = window.view.go_to_source_line(line, rows);
     }
+    if created {
+        let width = state.windows.size_hint.0;
+        return render_host(state, DocHost::Window(id), width, false);
+    }
+    Vec::new()
 }
 
 pub(super) fn doc_rendered(
@@ -391,6 +445,9 @@ pub(super) fn doc_rendered(
             view.banner.clone_from(notice);
         }
         let _ = view.scroll_to(view.scroll, rows);
+        if !partial {
+            let _ = view.apply_target(rows);
+        }
         if let Some(message) = error {
             state.status.set_error(message);
         } else if truncated {

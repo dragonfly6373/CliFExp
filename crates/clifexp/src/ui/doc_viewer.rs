@@ -1,8 +1,11 @@
-use clifexp_core::state::{DocSearch, DocView, ViewMode};
+use clifexp_core::state::{DocSearch, DocView, OutputTabState, ViewMode};
 use clifexp_render::doc::{SColor, SLine, SStyle, StyledDoc};
 use clifexp_render::search::{Hit, pieces};
 use egui::text::{LayoutJob, TextFormat};
-use egui::{Button, Color32, FontId, Label, RichText, ScrollArea, Stroke, TextStyle, Ui, Visuals};
+use egui::{
+    Button, Color32, CursorIcon, FontId, Label, RichText, ScrollArea, Sense, Stroke, TextStyle, Ui, Visuals,
+    vec2,
+};
 
 const MEASURE: &str = "MMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMMM";
 const MEASURE_LEN: f32 = 40.0;
@@ -170,6 +173,52 @@ pub fn show(ui: &mut Ui, id: &str, doc: &StyledDoc, scroll: usize) {
                 }
             });
     });
+}
+
+pub fn show_output(ui: &mut Ui, out: &OutputTabState) -> Option<(usize, bool)> {
+    let Some(cursor) = out.link_cursor() else {
+        show(ui, "output", &out.doc, out.scroll);
+        return None;
+    };
+    let font = TextStyle::Monospace.resolve(ui.style());
+    let row_height = ui.text_style_height(&TextStyle::Monospace);
+    let visuals = ui.visuals().clone();
+    let fill = visuals.selection.bg_fill.gamma_multiply(0.45);
+    let start = out.scroll.min(out.doc.len());
+    let lines = &out.doc.lines[start..];
+    let mut clicked = None;
+    ui.scope(|ui| {
+        ui.spacing_mut().item_spacing.y = 0.0;
+        let _ = ScrollArea::both()
+            .id_salt("output")
+            .auto_shrink([false, false])
+            .show_rows(ui, row_height, lines.len(), |ui, range| {
+                for index in range {
+                    let line = start + index;
+                    let galley = ui
+                        .painter()
+                        .layout_job(layout_line(&lines[index], &font, &visuals));
+                    let width = ui.available_width().max(galley.size().x);
+                    let (rect, response) = ui.allocate_exact_size(vec2(width, row_height), Sense::click());
+                    if line == cursor {
+                        ui.painter().rect_filled(rect, 0.0, fill);
+                    }
+                    ui.painter().galley(rect.min, galley, visuals.text_color());
+                    let linked = out.links.iter().any(|link| link.line == line);
+                    let response = if linked {
+                        response.on_hover_cursor(CursorIcon::PointingHand)
+                    } else {
+                        response
+                    };
+                    if response.double_clicked() {
+                        clicked = Some((line, true));
+                    } else if response.clicked() {
+                        clicked = Some((line, false));
+                    }
+                }
+            });
+    });
+    clicked
 }
 
 #[must_use]

@@ -1,0 +1,79 @@
+---
+source: crates/clifexp-tui/src/ui/tests.rs
+expression: "format_snapshot(&buffer, cursor)"
+---
+┌────────────────────────────────────────────────────────────────────────────────────────────────────┐
+│1: Explorer ~/projects/clifexp [2: Output]                                                          │
+│$ grep -rn TODO                                                                                     │
+│src/main.rs:12:    // TODO parse flags                                                              │
+│src/lib.rs:40:    // TODO cache rows                                                                │
+│README.md:3:TODO screenshots                                                                        │
+│                                                                                                    │
+│                                                                                                    │
+│                                                                                                    │
+│                                                                                                    │
+│                                                                                                    │
+│                                                                                                    │
+│                                                                                                    │
+│                                                                                                    │
+│                                                                                                    │
+│                                                                                                    │
+│                                                                                                    │
+│                                                                                                    │
+│                                                                                                    │
+│                                                                                                    │
+│                                                                                                    │
+│                                                                                                    │
+│                                                                                                    │
+│                                                                                                    │
+│                                                                                                    │
+│                                                                                                    │
+│                                                                                                    │
+│                                                                                                    │
+│                                                                                                    │
+│TAB 2/2 │ Output │ Line 1/4 (25%) │ Enter: Open Result │ Ctrl+Tab: Next Tab  :q Close Tab           │
+│Press : for commands, / to search, n / N for matches                                                │
+└────────────────────────────────────────────────────────────────────────────────────────────────────┘
+styles:
+  row 0 [0..30]: fg=Gray bg=DarkGray
+  row 0 [30..31]: fg=White bg=DarkGray
+  row 0 [31..42]: fg=Cyan bg=DarkGray mod=BOLD|REVERSED
+  row 0 [42..100]: fg=White bg=DarkGray
+  row 1 [0..100]: default
+  row 2 [0..100]: default
+  row 3 [0..100]: mod=REVERSED
+  row 4 [0..100]: default
+  row 5 [0..100]: default
+  row 6 [0..100]: default
+  row 7 [0..100]: default
+  row 8 [0..100]: default
+  row 9 [0..100]: default
+  row 10 [0..100]: default
+  row 11 [0..100]: default
+  row 12 [0..100]: default
+  row 13 [0..100]: default
+  row 14 [0..100]: default
+  row 15 [0..100]: default
+  row 16 [0..100]: default
+  row 17 [0..100]: default
+  row 18 [0..100]: default
+  row 19 [0..100]: default
+  row 20 [0..100]: default
+  row 21 [0..100]: default
+  row 22 [0..100]: default
+  row 23 [0..100]: default
+  row 24 [0..100]: default
+  row 25 [0..100]: default
+  row 26 [0..100]: default
+  row 27 [0..100]: default
+  row 28 [0..7]: fg=White bg=DarkGray
+  row 28 [7..10]: fg=Gray bg=DarkGray
+  row 28 [10..16]: fg=White bg=DarkGray
+  row 28 [16..19]: fg=Gray bg=DarkGray
+  row 28 [19..33]: fg=White bg=DarkGray
+  row 28 [33..36]: fg=Gray bg=DarkGray
+  row 28 [36..54]: fg=White bg=DarkGray
+  row 28 [54..57]: fg=Gray bg=DarkGray
+  row 28 [57..100]: fg=White bg=DarkGray
+  row 29 [0..52]: fg=DarkGray
+  row 29 [52..100]: default

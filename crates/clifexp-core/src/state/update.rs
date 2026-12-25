@@ -23,6 +23,7 @@ use crate::state::history::NavMove;
 use crate::state::keymap::{
     Action, KeyContext, PENDING_KEY_TIMEOUT, PendingKey, is_chord_prefix, lookup_chord, lookup_key,
 };
+use crate::state::output_links;
 use crate::state::types::{
     AppState, CliMode, ConfirmAction, ConfirmState, ExplorerState, Focus, ImageModalState, MessageLevel,
     Overlay, PREVIEW_DEBOUNCE, PreviewPin, TabId, TabKind,
@@ -292,6 +293,7 @@ fn update_event(state: &mut AppState, event: AppEvent) -> Vec<Effect> {
         AppEvent::DocWindowAction { id, action } => doc_hosts::window_action(state, id, action),
         AppEvent::DocWindowReveal(id) => doc_hosts::window_reveal(state, id),
         AppEvent::DocWindowExport(id) => doc_hosts::export_text(state, Some(DocHost::Window(id)), None),
+        AppEvent::OutputLineClicked { line, open } => output_links::click(state, line, open),
         AppEvent::Exported { path, result } => {
             match result {
                 Ok(()) => state.set_info(format!("exported text to {}", path.path.display())),
@@ -810,7 +812,11 @@ fn handle_viewport_key(state: &mut AppState, key: KeyInput) -> Vec<Effect> {
 }
 
 pub(super) fn dispatch_action(state: &mut AppState, action: Action) -> Vec<Effect> {
+    if let Some(effects) = output_links::cursor_action(state, action) {
+        return effects;
+    }
     match action {
+        Action::OpenLink => Vec::new(),
         Action::FocusCliCommand => {
             enter_cli(state, CliMode::Command);
             Vec::new()
@@ -1211,6 +1217,15 @@ fn open_entry(state: &mut AppState, entry: &Entry, tab_only: bool) -> Vec<Effect
     }
 }
 
+pub(super) fn open_document(state: &mut AppState, vpath: &VPath, line: Option<usize>) -> Vec<Effect> {
+    if matches!(state.overlay, Overlay::Image(_)) {
+        state.overlay = Overlay::None;
+    }
+    let home = state.config.home_dir.as_deref().unwrap_or_else(|| Path::new(""));
+    let canonical_path = normalize_user_path(&vpath.path.to_string_lossy(), &state.explorer.cwd.path, home);
+    doc_hosts::open_doc_at(state, vpath.clone(), canonical_path, line)
+}
+
 pub(super) fn dispatch_open_target(
     state: &mut AppState,
     vpath: &VPath,
@@ -1244,18 +1259,7 @@ pub(super) fn dispatch_open_target(
         | OpenTarget::Html
         | OpenTarget::Pdf
         | OpenTarget::Code { .. }
-        | OpenTarget::Data(_) => {
-            if matches!(state.overlay, Overlay::Image(_)) {
-                state.overlay = Overlay::None;
-            }
-            let home = state.config.home_dir.as_deref().unwrap_or_else(|| Path::new(""));
-            let canonical_path =
-                normalize_user_path(&vpath.path.to_string_lossy(), &state.explorer.cwd.path, home);
-            if state.windows_supported {
-                return doc_hosts::open_doc_window(state, vpath.clone(), canonical_path);
-            }
-            doc_hosts::open_doc_tab(state, vpath.clone(), &canonical_path).1
-        }
+        | OpenTarget::Data(_) => open_document(state, vpath, None),
         OpenTarget::Archive(_) => {
             state.set_info(ARCHIVE_V1_MESSAGE);
             state.dirty = true;
@@ -1607,7 +1611,9 @@ mod tests {
     use std::sync::Arc;
     use std::time::{Duration, Instant};
 
+    use crate::event::{OpenMode, ResolvedOpen};
     use crate::input::{KeyCode, KeyInput, KeyKind, KeyModifiers};
+    use clifexp_engine::exec::OutputLink;
     use clifexp_platform::meta::{Entry, EntryKind};
     use clifexp_render::text;
 
@@ -3826,6 +3832,198 @@ mod tests {
             .as_ref()
             .filter(|m| m.level == MessageLevel::Error)
             .map(|m| m.text.as_str())
+    }
+
+    fn grep_output(state: &mut AppState) {
+        let lines = vec![
+            "$ grep -rn needle".to_owned(),
+            "/w/a.md:42:needle".to_owned(),
+            "/w/sub".to_owned(),
+            "grep: /w/locked: permission denied".to_owned(),
+        ];
+        let _ = state.tabs.open_or_replace_output("grep -rn needle", lines);
+        if let TabKind::Output(out) = &mut state.tabs.active_tab_mut().kind {
+            out.links = vec![
+                OutputLink {
+                    line: 1,
+                    path: PathBuf::from("/w/a.md"),
+                    line_number: Some(42),
+                },
+                OutputLink {
+                    line: 2,
+                    path: PathBuf::from("/w/sub"),
+                    line_number: None,
+                },
+            ];
+            out.cursor = 1;
+        }
+    }
+
+    fn output_cursor(state: &AppState) -> usize {
+        match &state.tabs.active_tab().kind {
+            TabKind::Output(out) => out.cursor,
+            _ => panic!("expected the Output tab"),
+        }
+    }
+
+    fn resolve_link(
+        state: &mut AppState,
+        effects: &[Effect],
+        resolved: ResolvedOpen,
+    ) -> (OpenMode, Vec<Effect>) {
+        let [
+            Effect::ResolveOpen {
+                req,
+                path,
+                display,
+                mode,
+            },
+        ] = effects
+        else {
+            panic!("expected ResolveOpen: {effects:?}");
+        };
+        let effects = update(
+            state,
+            AppEvent::OpenResolved {
+                req: *req,
+                path: path.clone(),
+                display: display.clone(),
+                mode: *mode,
+                resolved: Ok(resolved),
+            },
+        );
+        (*mode, effects)
+    }
+
+    const MARKDOWN_FILE: ResolvedOpen = ResolvedOpen::File {
+        target: OpenTarget::Markdown,
+        size: 100,
+        image_dimensions: None,
+    };
+
+    #[test]
+    fn enter_on_a_grep_line_opens_a_source_tab_centered_on_that_line() {
+        let mut state = new_state();
+        state.viewport_size = (100, 30);
+        grep_output(&mut state);
+        let effects = update(&mut state, key(KeyCode::Enter));
+        let (mode, effects) = resolve_link(&mut state, &effects, MARKDOWN_FILE);
+        assert_eq!(mode, OpenMode::Link(Some(41)));
+        assert_eq!(rendered_mode(&effects), Some(ViewMode::Source));
+        let (tab_id, req, _) = render_effect(&effects);
+        let _ = update(
+            &mut state,
+            AppEvent::DocRendered {
+                host: DocHost::Tab(tab_id),
+                req,
+                result: Ok(rendered(numbered_doc(200, 100))),
+            },
+        );
+        let rows = state.doc_rows();
+        let TabKind::Document(doc) = &mut state.tabs.active_tab_mut().kind else {
+            panic!("expected the document tab");
+        };
+        assert_eq!(doc.view.scroll, 41 - rows / 2);
+        assert_eq!(doc.view.target, None);
+        let _ = doc.view.scroll_to(0, rows);
+
+        let _ = state.tabs.prev();
+        let effects = update(&mut state, key(KeyCode::Enter));
+        let (_, effects) = resolve_link(&mut state, &effects, MARKDOWN_FILE);
+        assert!(effects.is_empty());
+        let TabKind::Document(doc) = &state.tabs.active_tab().kind else {
+            panic!("expected the document tab again");
+        };
+        assert_eq!(doc.view.scroll, 41 - rows / 2);
+    }
+
+    #[test]
+    fn enter_on_a_find_directory_changes_the_cwd_and_focuses_the_explorer() {
+        let mut state = new_state();
+        state.viewport_size = (100, 30);
+        grep_output(&mut state);
+        let _ = update(&mut state, key(KeyCode::Char('j')));
+        assert_eq!(output_cursor(&state), 2);
+        let effects = update(&mut state, key(KeyCode::Enter));
+        let (mode, effects) = resolve_link(&mut state, &effects, ResolvedOpen::Directory);
+        assert_eq!(mode, OpenMode::Link(None));
+        assert!(state.tabs.is_explorer_active());
+        assert!(effects.iter().any(
+            |effect| matches!(effect, Effect::LoadDir { path, .. } if path.path == Path::new("/w/sub"))
+        ));
+    }
+
+    #[test]
+    fn the_output_cursor_moves_clamps_follows_search_and_clicks() {
+        let mut state = new_state();
+        state.viewport_size = (100, 30);
+        grep_output(&mut state);
+        let _ = update(&mut state, key(KeyCode::Char('G')));
+        assert_eq!(output_cursor(&state), 3);
+        let effects = update(&mut state, key(KeyCode::Enter));
+        assert!(effects.is_empty());
+        assert_eq!(status_text(&state).as_deref(), Some(output_links::NO_LINK));
+        let _ = update(&mut state, key(KeyCode::Char('j')));
+        assert_eq!(output_cursor(&state), 3);
+        let _ = update(&mut state, key_mod(KeyCode::Char('u'), KeyModifiers::CONTROL));
+        assert_eq!(output_cursor(&state), 0);
+        let _ = update(&mut state, key(KeyCode::Char('k')));
+        assert_eq!(output_cursor(&state), 0);
+        type_text(&mut state, "/sub");
+        let _ = update(&mut state, key(KeyCode::Enter));
+        assert_eq!(output_cursor(&state), 2);
+        let _ = update(&mut state, AppEvent::OutputLineClicked { line: 1, open: false });
+        assert_eq!(output_cursor(&state), 1);
+        let effects = update(&mut state, AppEvent::OutputLineClicked { line: 1, open: true });
+        assert!(matches!(
+            effects.as_slice(),
+            [Effect::ResolveOpen {
+                mode: OpenMode::Link(Some(41)),
+                ..
+            }]
+        ));
+        let effects = command(&mut state, ":open");
+        assert!(matches!(
+            effects.as_slice(),
+            [Effect::ResolveOpen {
+                mode: OpenMode::Link(Some(41)),
+                ..
+            }]
+        ));
+    }
+
+    #[test]
+    fn output_without_links_keeps_plain_scrolling_and_enter_does_nothing() {
+        let mut state = new_state();
+        state.viewport_size = (100, 30);
+        let lines = (0..60).map(|n| format!("row {n}")).collect();
+        let _ = state.tabs.open_or_replace_output("ls -l", lines);
+        let _ = update(&mut state, key(KeyCode::Char('j')));
+        let TabKind::Output(out) = &state.tabs.active_tab().kind else {
+            panic!("expected the Output tab");
+        };
+        assert_eq!((out.scroll, out.cursor, out.link_cursor()), (1, 0, None));
+        assert!(update(&mut state, key(KeyCode::Enter)).is_empty());
+    }
+
+    #[test]
+    fn a_desktop_link_opens_a_window_centered_on_the_line() {
+        let mut state = desktop_state();
+        grep_output(&mut state);
+        let effects = update(&mut state, key(KeyCode::Enter));
+        let (_, effects) = resolve_link(&mut state, &effects, MARKDOWN_FILE);
+        assert_eq!(rendered_mode(&effects), Some(ViewMode::Source));
+        let (id, req, _) = window_effect(&effects);
+        let _ = update(
+            &mut state,
+            AppEvent::DocRendered {
+                host: DocHost::Window(id),
+                req,
+                result: Ok(rendered(numbered_doc(200, 100))),
+            },
+        );
+        let window = state.windows.get(id).expect("window is open");
+        assert_eq!(window.view.scroll, 41 - window.rows / 2);
     }
 
     fn window_effect(effects: &[Effect]) -> (DocWindowId, ReqId, usize) {

@@ -296,6 +296,8 @@ pub struct DocView {
     pub banner: Option<String>,
     /// Top source line shared with the render worker; created by the first render.
     pub hint: Option<DocHint>,
+    /// Source line to center once the next complete render arrives, for result links (T058).
+    pub target: Option<usize>,
 }
 
 impl DocView {
@@ -318,6 +320,7 @@ impl DocView {
             source: None,
             banner: None,
             hint: None,
+            target: None,
         }
     }
 
@@ -402,7 +405,7 @@ impl DocView {
 
     /// Starts a render at `width` and returns its request id.
     pub fn begin_render(&mut self, width: usize) -> ReqId {
-        let anchor = self.anchor();
+        let anchor = self.target.unwrap_or_else(|| self.anchor());
         self.hint.get_or_insert_with(DocHint::default).set(anchor);
         self.width = width;
         self.resize = None;
@@ -430,6 +433,28 @@ impl DocView {
         }
         self.loading = false;
         true
+    }
+
+    /// Centers source line `line` (0-based) now, or after the first render when nothing is shown yet.
+    pub fn go_to_source_line(&mut self, line: usize, rows: usize) -> bool {
+        let Some(doc) = self.doc.as_ref().filter(|_| !self.loading) else {
+            self.target = Some(line);
+            return false;
+        };
+        let display = doc.display_line(line);
+        self.target = None;
+        self.scroll_to(display.saturating_sub(rows / 2), rows)
+    }
+
+    /// Centers the pending target line after a complete render; returns `true` when there was one.
+    pub fn apply_target(&mut self, rows: usize) -> bool {
+        match self.target.take() {
+            Some(line) => {
+                let _ = self.go_to_source_line(line, rows);
+                true
+            }
+            None => false,
+        }
     }
 
     /// Page shown at the top (1-based) and the page count, for documents with pages.

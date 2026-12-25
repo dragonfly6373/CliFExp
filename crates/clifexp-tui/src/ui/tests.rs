@@ -1551,3 +1551,35 @@ fn document_tab_toc_unfocused_marks_the_active_section_and_empty_outline_says_so
         .collect::<String>();
     assert!(text.starts_with("No headings"), "{text}");
 }
+
+#[test]
+fn output_result_links_show_a_line_cursor_100x30() {
+    use clifexp_engine::exec::OutputLink;
+
+    let mut state = base_state();
+    let _ = state.tabs.open_or_replace_output(
+        "grep -rn TODO",
+        vec![
+            "$ grep -rn TODO".to_owned(),
+            "src/main.rs:12:    // TODO parse flags".to_owned(),
+            "src/lib.rs:40:    // TODO cache rows".to_owned(),
+            "README.md:3:TODO screenshots".to_owned(),
+        ],
+    );
+    if let TabKind::Output(out) = &mut state.tabs.active_tab_mut().kind {
+        out.links = (1..=3)
+            .map(|line| OutputLink {
+                line,
+                path: PathBuf::from("/home/user/projects/clifexp/src/main.rs"),
+                line_number: Some(12),
+            })
+            .collect();
+        out.cursor = 2;
+    }
+    let (buffer, cursor) = render_frame(&state, 100, 30);
+    let row_style = |y: u16| buffer[(5, y)].style();
+    assert!(row_style(3).add_modifier.contains(Modifier::REVERSED));
+    assert!(!row_style(2).add_modifier.contains(Modifier::REVERSED));
+    assert!(!row_style(4).add_modifier.contains(Modifier::REVERSED));
+    insta::assert_snapshot!(format_snapshot(&buffer, cursor));
+}

@@ -199,6 +199,9 @@ fn build_segments(state: &AppState, theme: &Theme, image_protocol: &str) -> Vec<
                 line_seg,
             ];
             segs.extend(out.search.status());
+            if !out.links.is_empty() {
+                segs.push("Enter: Open Result".to_owned());
+            }
             segs.push("Ctrl+Tab: Next Tab  :q Close Tab".to_owned());
             segs
         }

@@ -16,8 +16,8 @@ use crate::state::help;
 use crate::state::keymap::{Action, KeyContext};
 use crate::state::types::{AppState, MessageLevel, Overlay, TabKind};
 use crate::state::update::{
-    active_key_context, dispatch_action, dispatch_open_target, navigate_to, reload_explorer, request_quit,
-    schedule_preview, set_image_zoom, update,
+    active_key_context, dispatch_action, dispatch_open_target, navigate_to, open_document, reload_explorer,
+    request_quit, schedule_preview, set_image_zoom, update,
 };
 
 pub(super) const TABNEW_USAGE: &str = "Usage: :tabnew <file> (multiple Explorer tabs are not supported)";
@@ -362,6 +362,9 @@ fn run(state: &mut AppState, verb: &str, arg: Option<String>) -> Vec<Effect> {
             None if active_key_context(state) == KeyContext::Explorer => {
                 dispatch_action(state, Action::OpenSelected)
             }
+            None if matches!(state.tabs.active_tab().kind, TabKind::Output(ref out) if !out.links.is_empty()) => {
+                dispatch_action(state, Action::OpenLink)
+            }
             None => fail(state, "Usage: :open <file>"),
         },
         Kind::Close => match active_key_context(state) {
@@ -624,6 +627,9 @@ pub(super) fn open_resolved(
         Ok(resolved) => resolved,
         Err(message) => return fail(state, message),
     };
+    if let OpenMode::Link(line) = mode {
+        return open_link_target(state, path, display, resolved, line);
+    }
     let context = active_key_context(state);
     let in_tab = mode == OpenMode::Tab || context == KeyContext::DocumentTab;
     match resolved {
@@ -657,6 +663,40 @@ pub(super) fn open_resolved(
             OpenTarget::Binary { .. } if in_tab => refuse(state, "binary", display),
             other => dispatch_open_target(state, path, other, Some(size), None, false),
         },
+    }
+}
+
+fn open_link_target(
+    state: &mut AppState,
+    path: &VPath,
+    display: &str,
+    resolved: ResolvedOpen,
+    line: Option<usize>,
+) -> Vec<Effect> {
+    match resolved {
+        ResolvedOpen::Directory => {
+            let _ = state.tabs.select(0);
+            navigate_to(state, &path.path)
+        }
+        ResolvedOpen::Special => {
+            state.set_info(format!("cannot open special file: {display}"));
+            state.dirty = true;
+            Vec::new()
+        }
+        ResolvedOpen::File {
+            target:
+                OpenTarget::Markdown
+                | OpenTarget::Html
+                | OpenTarget::Pdf
+                | OpenTarget::Code { .. }
+                | OpenTarget::Data(_),
+            ..
+        } => open_document(state, path, line),
+        ResolvedOpen::File {
+            target,
+            size,
+            image_dimensions,
+        } => dispatch_open_target(state, path, target, Some(size), image_dimensions, false),
     }
 }
 
@@ -1402,6 +1442,7 @@ mod tests {
             (Ctx::Doc, Action::HalfPageDown),
             (Ctx::Doc, Action::HalfPageUp),
             (Ctx::Doc, Action::FocusToc),
+            (Ctx::Doc, Action::OpenLink),
         ];
         let mut checked = 0;
         for ctx in CONTEXTS {

@@ -148,6 +148,7 @@ impl Action {
             Self::ReloadDoc => "Reload Document",
             Self::CloseWindow => "Close Window",
             Self::ClearSearch => "Clear Search",
+            Self::OpenLink => "Open Result at Its Line",
         }
     }
 
@@ -184,7 +185,8 @@ impl Action {
             | Self::OpenFind
             | Self::ReloadDoc
             | Self::CloseWindow
-            | Self::ClearSearch => ShortcutSection::Document,
+            | Self::ClearSearch
+            | Self::OpenLink => ShortcutSection::Document,
             Self::CursorDown
             | Self::CursorUp
             | Self::CursorFirst
