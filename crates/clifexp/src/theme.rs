@@ -1,4 +1,7 @@
 use clifexp_core::state::MessageLevel;
+use std::sync::OnceLock;
+
+use clifexp_platform::config::Appearance;
 use clifexp_platform::git::GitBadge;
 use egui::{Color32, Context, CornerRadius, Stroke, Style, Theme, ThemePreference, Visuals, vec2};
 use egui_material_icons::MaterialIcon;
@@ -99,6 +102,36 @@ pub fn theme_override(value: Option<&str>) -> ThemePreference {
         _ => ThemePreference::System,
     }
 }
+
+pub fn env_theme() -> ThemePreference {
+    static FORCED: OnceLock<ThemePreference> = OnceLock::new();
+    *FORCED.get_or_init(|| theme_override(std::env::var(THEME_ENV).ok().as_deref()))
+}
+
+pub const fn appearance_hint(index: usize) -> &'static str {
+    match index {
+        0 => "Follow the system light/dark setting",
+        1 => "Dark windows",
+        _ => "Light windows",
+    }
+}
+
+pub fn env_override_note() -> Option<String> {
+    let name = match env_theme() {
+        ThemePreference::Dark => "dark",
+        ThemePreference::Light => "light",
+        ThemePreference::System => return None,
+    };
+    Some(format!("{THEME_ENV}={name} is set: it overrides this setting"))
+}
+
+pub const fn preference(appearance: Appearance, forced: ThemePreference) -> ThemePreference {
+    match (forced, appearance) {
+        (ThemePreference::Dark, _) | (ThemePreference::System, Appearance::Dark) => ThemePreference::Dark,
+        (ThemePreference::Light, _) | (ThemePreference::System, Appearance::Light) => ThemePreference::Light,
+        (ThemePreference::System, Appearance::System) => ThemePreference::System,
+    }
+}
 pub const ROW_HEIGHT: f32 = 28.0;
 pub const ICON_SIZE: f32 = 18.0;
 pub const HEADER_HEIGHT: f32 = 48.0;
@@ -190,7 +223,6 @@ pub fn apply(ctx: &Context) {
     for (theme, palette) in [(Theme::Dark, &DARK), (Theme::Light, &LIGHT)] {
         ctx.style_mut_of(theme, |style| configure(style, palette));
     }
-    ctx.set_theme(theme_override(std::env::var(THEME_ENV).ok().as_deref()));
 }
 
 fn configure(style: &mut Style, palette: &Palette) {
@@ -237,6 +269,24 @@ mod tests {
         assert_eq!(theme_override(Some(" Light ")), ThemePreference::Light);
         assert_eq!(theme_override(Some("solarized")), ThemePreference::System);
         assert_eq!(theme_override(None), ThemePreference::System);
+    }
+
+    #[test]
+    fn the_environment_overrides_the_appearance_setting() {
+        let system = ThemePreference::System;
+        assert_eq!(preference(Appearance::System, system), ThemePreference::System);
+        assert_eq!(preference(Appearance::Dark, system), ThemePreference::Dark);
+        assert_eq!(preference(Appearance::Light, system), ThemePreference::Light);
+        for appearance in Appearance::ALL {
+            assert_eq!(
+                preference(appearance, ThemePreference::Dark),
+                ThemePreference::Dark
+            );
+            assert_eq!(
+                preference(appearance, ThemePreference::Light),
+                ThemePreference::Light
+            );
+        }
     }
 
     #[test]

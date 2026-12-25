@@ -1,6 +1,6 @@
 use clifexp_core::event::AppEvent;
 use clifexp_core::state::{
-    AppState, SettingId, SettingsState, setting_choices, setting_current, settings_for,
+    AppState, MessageLevel, SettingId, SettingsState, setting_choices, setting_current, settings_for,
 };
 use egui::{Align, Button, ComboBox, Frame, Layout, Margin, RichText, ScrollArea, Ui, vec2};
 
@@ -82,4 +82,13 @@ fn row(ui: &mut Ui, state: &AppState, id: SettingId, intents: &mut Vec<AppEvent>
         }
     });
     let _ = ui.label(RichText::new(id.help()).weak().small());
+    if id == SettingId::Appearance
+        && let Some(note) = crate::theme::env_override_note()
+    {
+        let _ = ui.label(
+            RichText::new(note)
+                .small()
+                .color(crate::theme::message_color(MessageLevel::Warn)),
+        );
+    }
 }

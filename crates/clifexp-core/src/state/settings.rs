@@ -1,6 +1,6 @@
 use clifexp_platform::config::{
-    Config as FileConfig, Density, DocViewMode, IconTheme, ImageOpenIn, SettingEdit, SettingValue,
-    TabBarMode, ZOOM_MAX_PERCENT, ZOOM_MIN_PERCENT,
+    Appearance, Config as FileConfig, Density, DocViewMode, IconTheme, ImageOpenIn, SettingEdit,
+    SettingValue, TabBarMode, ZOOM_MAX_PERCENT, ZOOM_MIN_PERCENT,
 };
 
 use crate::event::{AppEvent, Effect};
@@ -19,6 +19,8 @@ const ZOOM_STEP_PERCENT: u16 = 10;
 pub enum SettingId {
     /// TUI Explorer icons: none, monospace symbols or color emoji (`[ui] icon_theme`).
     IconTheme,
+    /// Desktop window theme: follow the OS, dark or light (`[ui] appearance`).
+    Appearance,
     /// Show hidden files at launch and now (`[general] show_hidden`).
     ShowHidden,
     /// Show the preview pane (`[preview] enabled`).
@@ -39,8 +41,9 @@ pub enum SettingId {
 
 impl SettingId {
     /// Every setting in page order.
-    pub const ALL: [Self; 9] = [
+    pub const ALL: [Self; 10] = [
         Self::IconTheme,
+        Self::Appearance,
         Self::ShowHidden,
         Self::PreviewPane,
         Self::DocView,
@@ -56,6 +59,7 @@ impl SettingId {
     pub const fn label(self) -> &'static str {
         match self {
             Self::IconTheme => "Explorer icons",
+            Self::Appearance => "Appearance",
             Self::ShowHidden => "Hidden files",
             Self::PreviewPane => "Preview pane",
             Self::DocView => "Markdown and HTML view",
@@ -72,6 +76,9 @@ impl SettingId {
     pub const fn help(self) -> &'static str {
         match self {
             Self::IconTheme => "none: names only · unicode: one-cell symbols · emoji: two-cell color emoji",
+            Self::Appearance => {
+                "system: follow the OS light/dark setting · dark · light; all windows switch at once"
+            }
             Self::ShowHidden => "Show dot files; also the default at launch",
             Self::PreviewPane => "Show the preview pane beside the Explorer",
             Self::DocView => "How new documents and the preview open: formatted or as source",
@@ -91,9 +98,12 @@ impl SettingId {
         match self {
             Self::IconTheme => !desktop,
             Self::ShowHidden | Self::PreviewPane | Self::DocView => true,
-            Self::ImageOpenIn | Self::TabBar | Self::Density | Self::Zoom | Self::RememberWindowSize => {
-                desktop
-            }
+            Self::Appearance
+            | Self::ImageOpenIn
+            | Self::TabBar
+            | Self::Density
+            | Self::Zoom
+            | Self::RememberWindowSize => desktop,
         }
     }
 }
@@ -116,6 +126,7 @@ fn zoom_steps() -> impl Iterator<Item = u16> {
 pub fn choices(id: SettingId) -> Vec<String> {
     let names: &[&str] = match id {
         SettingId::IconTheme => &["none", "unicode", "emoji"],
+        SettingId::Appearance => &["system", "dark", "light"],
         SettingId::ShowHidden | SettingId::PreviewPane | SettingId::RememberWindowSize => &["off", "on"],
         SettingId::DocView => &["formatted", "source"],
         SettingId::ImageOpenIn => &["modal", "window"],
@@ -133,6 +144,10 @@ pub fn current(config: &FileConfig, id: SettingId) -> usize {
         SettingId::IconTheme => IconTheme::ALL
             .iter()
             .position(|theme| *theme == config.ui.icon_theme())
+            .unwrap_or(0),
+        SettingId::Appearance => Appearance::ALL
+            .iter()
+            .position(|appearance| *appearance == config.ui.appearance)
             .unwrap_or(0),
         SettingId::ShowHidden => usize::from(config.general.show_hidden),
         SettingId::PreviewPane => usize::from(config.preview.enabled),
@@ -216,6 +231,11 @@ pub(super) fn set(state: &mut AppState, id: SettingId, index: usize) -> Vec<Effe
             let theme = IconTheme::ALL[index];
             state.config.file.ui.icon_theme = Some(theme);
             (Vec::new(), text("ui", "icon_theme", theme.name()))
+        }
+        SettingId::Appearance => {
+            let appearance = Appearance::ALL[index];
+            state.config.file.ui.appearance = appearance;
+            (Vec::new(), text("ui", "appearance", appearance.name()))
         }
         SettingId::ShowHidden => {
             state.config.file.general.show_hidden = on;
@@ -499,6 +519,32 @@ mod tests {
         assert_eq!(state.config.file.image.open_in, ImageOpenIn::Window);
         assert_eq!(current(&state.config.file, SettingId::ImageOpenIn), 1);
         assert_eq!(saved_edits(&effects), [text("image", "open_in", "window")]);
+    }
+
+    #[test]
+    fn appearance_is_the_first_desktop_row_and_applies_live_and_persists() {
+        let mut state = state();
+        assert!(!settings_for(false).contains(&SettingId::Appearance));
+        assert!(set(&mut state, SettingId::Appearance, 1).is_empty());
+        assert_eq!(state.config.file.ui.appearance, Appearance::System);
+        state.windows_supported = true;
+        assert_eq!(settings_for(true)[0], SettingId::Appearance);
+        assert_eq!(choices(SettingId::Appearance), ["system", "dark", "light"]);
+        for (index, appearance) in Appearance::ALL.into_iter().enumerate().rev() {
+            let effects = update(
+                &mut state,
+                AppEvent::SetSetting {
+                    id: SettingId::Appearance,
+                    index,
+                },
+            );
+            assert_eq!(state.config.file.ui.appearance, appearance);
+            assert_eq!(current(&state.config.file, SettingId::Appearance), index);
+            assert_eq!(
+                saved_edits(&effects),
+                [text("ui", "appearance", appearance.name())]
+            );
+        }
     }
 
     #[test]

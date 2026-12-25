@@ -37,6 +37,7 @@ theme = "terminal"            # code colors: terminal (16-color) | a bundled syn
                               # base16-mocha.dark, base16-ocean.light, InspiredGitHub, Solarized (dark), Solarized (light) (T053; unknown → warning, terminal)
 date_format = "%Y-%m-%d %H:%M"
 # Desktop only (adr/0022):
+appearance = "system"         # window theme: system (follows the OS light/dark setting) | dark | light (T124); unknown → parse error
 tab_bar = "auto"              # auto (hidden while only the Explorer tab is open) | always
 client_decorations = false    # true: draw window controls in the header bar instead of OS decorations (read at startup)
 density = "comfortable"       # comfortable (48 px rows, 30 px icons) | compact (28 px rows, 18 px icons)
@@ -73,13 +74,16 @@ at once and is written straight away by `clifexp_platform::config::write_setting
 (comments, order and other keys stay; the legacy `icons` key is dropped when `icon_theme` is written; a missing file starts from
 `DEFAULT_CONFIG_TOML`; a file that does not parse is left alone and the error is shown). Rows: TUI: Explorer icons, Hidden files
 (`[general] show_hidden`, also toggled now), Preview pane (`[preview] enabled`), Markdown and HTML view (`[preview] doc_view`, also
-the pane's mode now); desktop: the last three plus Tab bar, Row density, Zoom, Remember window size. Without a config location the
+the pane's mode now); desktop: Appearance, the last three, Open images in, Tab bar, Row density, Zoom, Remember window size. Without a config location the
 changes last for the session with a warning. In ASCII mode the unicode and emoji icon themes draw `+` (folder), `@` (link),
 `!` (broken or unreadable) and `-` (file).
 
-Desktop theme: the egui palette follows the OS light/dark setting (`ThemePreference::System`). The environment variable
-`CLIFEXP_THEME=dark|light` forces one theme (screenshots, testing); any other value means `system`. There is no config key for it
-until Preferences (T059).
+Desktop theme (T124): `[ui] appearance` picks the egui theme: `system` follows the OS light/dark setting live
+(`ThemePreference::System`), `dark` and `light` force one. The Settings row Appearance and the ☰ menu row Style change it, apply it
+to the main, document and image windows in the same frame (they share one `egui::Context`) and save the key. The environment
+variable `CLIFEXP_THEME=dark|light` (screenshots, testing) overrides the key for the whole run; any other value means "no override".
+While it is set, the Settings row keeps the saved value and shows "CLIFEXP_THEME=… is set: it overrides this setting". The TUI
+ignores the key: it draws with the terminal's own colours.
 
 ## 2. Persisted Data Files (`data_dir`)
 

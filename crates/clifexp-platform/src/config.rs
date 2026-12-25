@@ -29,6 +29,7 @@ open_in = "modal"             # desktop: Enter, double-click and :open show imag
 [ui]
 icon_theme = "none"           # TUI explorer icons: none | unicode (1-cell symbols) | emoji (2-cell color emoji)
 theme = "terminal"            # terminal (16-color) | truecolor theme name for syntect
+appearance = "system"         # desktop: window theme: system (follows the OS light/dark setting) | dark | light
 date_format = "%Y-%m-%d %H:%M"
 tab_bar = "auto"              # desktop: auto (hidden while only the Explorer is open) | always
 client_decorations = false    # desktop: draw the window controls in the header bar
@@ -179,6 +180,7 @@ pub struct UiConfig {
     #[serde(default)]
     pub icon_theme: Option<IconTheme>,
     pub theme: String,
+    pub appearance: Appearance,
     pub date_format: String,
     pub tab_bar: TabBarMode,
     pub client_decorations: bool,
@@ -233,6 +235,28 @@ impl IconTheme {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
+pub enum Appearance {
+    #[default]
+    System,
+    Dark,
+    Light,
+}
+
+impl Appearance {
+    pub const ALL: [Self; 3] = [Self::System, Self::Dark, Self::Light];
+
+    #[must_use]
+    pub const fn name(self) -> &'static str {
+        match self {
+            Self::System => "system",
+            Self::Dark => "dark",
+            Self::Light => "light",
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
 pub enum Density {
     #[default]
     Comfortable,
@@ -253,6 +277,7 @@ impl Default for UiConfig {
             icons: false,
             icon_theme: Some(IconTheme::None),
             theme: "terminal".to_owned(),
+            appearance: Appearance::System,
             date_format: "%Y-%m-%d %H:%M".to_owned(),
             tab_bar: TabBarMode::Auto,
             client_decorations: false,
@@ -515,6 +540,18 @@ bogus_flag = "yes"
         assert_eq!(outcome.warnings.len(), 2);
         assert!(outcome.warnings.iter().any(|w| w.contains("extra_top")));
         assert!(outcome.warnings.iter().any(|w| w.contains("general.bogus_flag")));
+    }
+
+    #[test]
+    fn appearance_parses_three_values_and_rejects_unknown_values() {
+        assert_eq!(Config::default().ui.appearance, Appearance::System);
+        for appearance in Appearance::ALL {
+            let input = format!("[ui]\nappearance = \"{}\"\n", appearance.name());
+            let (cfg, warnings) = parse_str(&input).expect("valid appearance");
+            assert_eq!(cfg.ui.appearance, appearance);
+            assert!(warnings.is_empty(), "{warnings:?}");
+        }
+        assert!(parse_str("[ui]\nappearance = \"sepia\"\n").is_err());
     }
 
     #[test]

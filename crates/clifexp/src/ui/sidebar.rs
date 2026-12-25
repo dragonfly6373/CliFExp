@@ -1,5 +1,5 @@
 use clifexp_core::event::AppEvent;
-use clifexp_core::state::{Action, AppState};
+use clifexp_core::state::{Action, AppState, SettingId, setting_choices, setting_current};
 use egui::{
     Align, Button, CornerRadius, Id, Label, Layout, Popup, RichText, ScrollArea, Ui, UiBuilder, vec2,
 };
@@ -45,6 +45,7 @@ fn app_menu(ui: &mut Ui, ctx: &mut DrawCtx<'_>) {
     let _ = Popup::menu(&button).show(|ui| {
         ui.set_min_width(240.0);
         zoom_row(ui);
+        appearance_row(ui, ctx);
         ui.separator();
         let mut section = None;
         for item in shell::app_menu(true) {
@@ -93,6 +94,36 @@ fn zoom_row(ui: &mut Ui) {
             }
         });
     });
+}
+
+fn appearance_row(ui: &mut Ui, ctx: &mut DrawCtx<'_>) {
+    let current = setting_current(&ctx.state.config.file, SettingId::Appearance);
+    ui.horizontal(|ui| {
+        ui.label("Style");
+        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+            ui.spacing_mut().item_spacing.x = 0.0;
+            for (index, choice) in setting_choices(SettingId::Appearance).iter().enumerate().rev() {
+                if ui
+                    .add(Button::selectable(index == current, capitalized(choice)))
+                    .on_hover_text(theme::appearance_hint(index))
+                    .clicked()
+                    && index != current
+                {
+                    ctx.intents.push(AppEvent::SetSetting {
+                        id: SettingId::Appearance,
+                        index,
+                    });
+                }
+            }
+        });
+    });
+}
+
+fn capitalized(word: &str) -> String {
+    let mut chars = word.chars();
+    chars
+        .next()
+        .map_or_else(String::new, |first| first.to_uppercase().chain(chars).collect())
 }
 
 #[allow(clippy::cast_possible_truncation)]

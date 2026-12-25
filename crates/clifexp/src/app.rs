@@ -9,7 +9,7 @@ use clifexp_core::state::{self, Action, AppState, Effect};
 use clifexp_platform::config::{LoadOutcome, SettingEdit, SettingValue, write_settings};
 use clifexp_platform::vfs::VfsRegistry;
 use crossbeam_channel::Receiver;
-use egui::{Context, ViewportCommand};
+use egui::{Context, ThemePreference, ViewportCommand};
 use time::UtcOffset;
 
 use crate::bridge::RepaintBridge;
@@ -32,6 +32,7 @@ pub struct CliFExpApp {
     title: String,
     close_sent: bool,
     zoom: u16,
+    theme: ThemePreference,
     window_size: Option<[u32; 2]>,
 }
 
@@ -54,6 +55,8 @@ impl CliFExpApp {
 
         let zoom = state.config.file.ui.zoom;
         ctx.set_zoom_factor(zoom_factor(zoom));
+        let theme = crate::theme::preference(state.config.file.ui.appearance, crate::theme::env_theme());
+        ctx.set_theme(theme);
 
         let (app_tx, rx) = crossbeam_channel::unbounded();
         let waker = ctx.clone();
@@ -81,6 +84,7 @@ impl CliFExpApp {
             title: String::new(),
             close_sent: false,
             zoom,
+            theme,
             window_size: None,
         })
     }
@@ -151,6 +155,7 @@ impl CliFExpApp {
             ctx.send_viewport_cmd(ViewportCommand::Close);
         }
         self.sync_zoom(ctx);
+        self.sync_theme(ctx);
         if let Some(rect) = ctx.input(|i| i.viewport().inner_rect) {
             let zoom = ctx.zoom_factor();
             self.window_size = Some([
@@ -162,6 +167,15 @@ impl CliFExpApp {
         if title != self.title {
             ctx.send_viewport_cmd(ViewportCommand::Title(title.clone()));
             self.title = title;
+        }
+    }
+
+    fn sync_theme(&mut self, ctx: &Context) {
+        let wanted =
+            crate::theme::preference(self.state.config.file.ui.appearance, crate::theme::env_theme());
+        if wanted != self.theme {
+            self.theme = wanted;
+            ctx.set_theme(wanted);
         }
     }
 
