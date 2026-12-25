@@ -16,6 +16,7 @@ Keep every file small. Images must stay ≤ 50 KB (a unit test enforces this).
 | `images/sample.gif` | 160×120, 3-frame animation | image modal (first frame) |
 | `images/sample.webp` | 256×256 lossy | image modal |
 | `images/sample.bmp` | 96×64 uncompressed 24-bit | image modal |
+| `perf/replay-10k.keys` | 1,000-keystroke script for `clifexp-tui --replay` (moves, filter and command line typing), then `:q` | input-latency replay (T061, `perf-hud` builds) |
 
 The 10,000-entry directory is **not** committed. Tests and benches create it with
 `clifexp_platform::test_support::make_large_dir(n)`.

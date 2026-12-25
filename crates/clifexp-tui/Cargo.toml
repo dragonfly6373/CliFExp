@@ -31,6 +31,9 @@ signal-hook.workspace = true
 [target.'cfg(windows)'.dependencies]
 ctrlc.workspace = true
 
+[features]
+perf-hud = []
+
 [lib]
 bench = false
 

@@ -8,7 +8,7 @@
 | Metric | Budget | How it is measured |
 |---|---|---|
 | Directory listing → first frame, 10,000 entries | < 50 ms (warm cache), release build | `criterion` bench `bench_list_10k` (read_dir+metadata+sort) plus `bench_render_explorer` (TestBackend 200×60 frame). Sum of p95 values < 50 ms on CI Linux. Measured manually on Windows/macOS before release. |
-| Input latency (key → frame flushed) | < 16 ms p99 | Debug-overlay feature `--features perf-hud` logs `key_ts → draw_end` deltas. Scripted 1,000-keystroke replay against a 10k dir. |
+| Input latency (key → frame flushed) | < 16 ms p99 | `clifexp-tui` feature `perf-hud` (T061): the input thread stamps each key, the loop measures it at the next flushed frame (or when it is handled, if it changes nothing on screen), a top-right HUD shows keys/p50/p99/max (green, red from 16 ms) and a CSV (`seq,key,latency_us`) is written on exit to `$CLIFEXP_PERF_CSV` or the temp dir. `--replay FILE [--replay-interval-ms 20]` sends a key script through the same path; `scripts/perf-replay.py` replays `tests/fixtures/perf/replay-10k.keys` (1,000 keys) against a 10k dir and fails at p99 ≥ 16 ms. The feature is off by default and compiled out. |
 | Frame render cost | < 4 ms for 200×60 | criterion |
 | Memory with a 10k dir | < 50 MB RSS | Manual check per release |
 | Startup to first frame | < 150 ms (excluding graphics protocol query timeout) | `hyperfine`-style manual measurement |
@@ -37,12 +37,12 @@ labeled `perf` and nightly on the default branch; the nightly run saves its p95 
 | TUI RSS, 10k dir | 14 MB (peak 15 MB) | < 50 MB |
 | Desktop RSS, 10k dir | 86 MB; 78 MB with an empty dir, so the listing adds 7 MB over the GPU context and fonts | see below |
 | Desktop window mapped | 226 ms | — |
+| TUI input latency, 1,000-key replay, 10k dir (release, 20 ms apart; T061) | p50 0.7–1.3 ms, p99 2.2–5.1 ms, max 2.9–8.4 ms over 5 runs; 5 ms apart: p99 2.0 ms | < 16 ms p99 |
 
 The 50 MB budget holds for the TUI; for the desktop it is read as the listing's own cost over the empty-dir baseline.
 Parallel listing threshold (`list_threshold` bench, local temp dirs, warm cache): with 8 workers parallel lost below 500 entries, tied at 500 and won
 10% at 1,000 and 36% at 2,000; with 2 cores it won 13% at 500 and 21% at 1,000. The threshold is 1,000 with one worker per 500
-entries, which gave 1.77 ms instead of 2.08 ms sequential at 1,000 entries on 12 cores. Input latency (< 16 ms p99) is measured by
-the perf HUD (T061). macOS and Windows runs are manual (T062).
+entries, which gave 1.77 ms instead of 2.08 ms sequential at 1,000 entries on 12 cores. The desktop input latency is not measured (egui frames follow the compositor). macOS and Windows runs are manual (T062).
 
 ## 2. Terminal & OS Compatibility Matrix (NFR-1)
 

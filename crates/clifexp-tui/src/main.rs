@@ -14,6 +14,8 @@ use clifexp_engine as _;
 use clifexp_platform::config::{self, LoadOutcome};
 use clifexp_platform::vfs::VfsRegistry;
 use clifexp_render as _;
+#[cfg(feature = "perf-hud")]
+use clifexp_tui::perf;
 use clifexp_tui::{image, input, osc52, term_caps, terminal, ui};
 use ratatui::Terminal;
 use ratatui::backend::CrosstermBackend;
@@ -29,9 +31,21 @@ fn main() -> ExitCode {
         return ExitCode::SUCCESS;
     }
 
+    let setup = match PerfSetup::from_args(&args) {
+        Ok(setup) => setup,
+        Err(err) => {
+            let _ = writeln!(io::stderr(), "{}: {err}", env!("CARGO_PKG_NAME"));
+            return ExitCode::FAILURE;
+        }
+    };
     let loaded_config = config::load(args.config.as_deref());
-    match run(&args.start_dir(), loaded_config) {
-        Ok(()) => ExitCode::SUCCESS,
+    match run(&args.start_dir(), loaded_config, setup) {
+        Ok(notes) => {
+            for note in notes {
+                let _ = writeln!(io::stderr(), "{note}");
+            }
+            ExitCode::SUCCESS
+        }
         Err(err) => {
             let _ = writeln!(io::stderr(), "{}: {err}", env!("CARGO_PKG_NAME"));
             ExitCode::FAILURE
@@ -39,7 +53,34 @@ fn main() -> ExitCode {
     }
 }
 
-fn run(start_dir: &Path, loaded_config: LoadOutcome) -> io::Result<()> {
+#[derive(Default)]
+#[cfg_attr(not(feature = "perf-hud"), derive(Clone, Copy))]
+struct PerfSetup {
+    #[cfg(feature = "perf-hud")]
+    replay: Option<(Vec<clifexp_core::input::KeyInput>, std::time::Duration)>,
+}
+
+impl PerfSetup {
+    #[cfg(feature = "perf-hud")]
+    fn from_args(args: &cli::Args) -> io::Result<Self> {
+        let replay = match &args.replay {
+            Some(path) => Some((
+                perf::load_replay(path)?,
+                std::time::Duration::from_millis(args.replay_interval_ms),
+            )),
+            None => None,
+        };
+        Ok(Self { replay })
+    }
+
+    #[cfg(not(feature = "perf-hud"))]
+    #[allow(clippy::unnecessary_wraps)]
+    fn from_args(_args: &cli::Args) -> io::Result<Self> {
+        Ok(Self::default())
+    }
+}
+
+fn run(start_dir: &Path, loaded_config: LoadOutcome, setup: PerfSetup) -> io::Result<Vec<String>> {
     terminal::install_panic_hook();
 
     let (event_tx, event_rx) = crossbeam_channel::unbounded::<AppEvent>();
@@ -53,7 +94,7 @@ fn run(start_dir: &Path, loaded_config: LoadOutcome) -> io::Result<()> {
     let guard = terminal::TerminalGuard::enter()
         .map_err(|err| io::Error::new(err.kind(), format!("cannot start the UI: {err}")))?;
 
-    let result = run_ui(start_dir, loaded_config, &event_tx, &event_rx);
+    let result = run_ui(start_dir, loaded_config, setup, &event_tx, &event_rx);
     drop(guard);
     result
 }
@@ -61,9 +102,10 @@ fn run(start_dir: &Path, loaded_config: LoadOutcome) -> io::Result<()> {
 fn run_ui(
     start_dir: &Path,
     loaded_config: LoadOutcome,
+    setup: PerfSetup,
     event_tx: &crossbeam_channel::Sender<AppEvent>,
     event_rx: &crossbeam_channel::Receiver<AppEvent>,
-) -> io::Result<()> {
+) -> io::Result<Vec<String>> {
     let mut app = AppState::new(start_dir.to_path_buf());
     app.apply_loaded_config(loaded_config);
     app.config.no_color = ui::no_color_from_env();
@@ -105,7 +147,22 @@ fn run_ui(
     })?;
     panic_if_requested();
 
-    input::spawn_input_thread(event_tx.clone())?;
+    #[cfg(feature = "perf-hud")]
+    let recorder = perf::Recorder::new();
+    #[cfg(feature = "perf-hud")]
+    let on_key = {
+        let recorder = Arc::clone(&recorder);
+        move |key: &clifexp_core::input::KeyInput| recorder.key_read(std::time::Instant::now(), key)
+    };
+    #[cfg(not(feature = "perf-hud"))]
+    let on_key = |_: &clifexp_core::input::KeyInput| {};
+    #[cfg(not(feature = "perf-hud"))]
+    let _ = setup;
+    input::spawn_input_thread(event_tx.clone(), on_key)?;
+    #[cfg(feature = "perf-hud")]
+    if let Some((keys, interval)) = setup.replay {
+        perf::spawn_replay(keys, interval, event_tx.clone(), Arc::clone(&recorder))?;
+    }
     let tick = TickThread::spawn(event_tx.clone(), event::TICK_INTERVAL)?;
     let mut runtime = EffectRuntime::new(&Arc::new(VfsRegistry::with_local()), event_tx)?;
 
@@ -117,7 +174,13 @@ fn run_ui(
         &mut app,
         event_rx,
         |s, ev| {
+            #[cfg(feature = "perf-hud")]
+            let is_key = matches!(ev, AppEvent::Key(_));
             let effects = state::update(s, ev);
+            #[cfg(feature = "perf-hud")]
+            if is_key {
+                recorder.key_handled(std::time::Instant::now(), s.dirty);
+            }
             tick.set_fast(s.needs_short_tick());
             effects
         },
@@ -135,8 +198,16 @@ fn run_ui(
                     height: view_box.1,
                 });
             }
+            #[cfg(feature = "perf-hud")]
+            let hud = recorder.summary();
             images.begin_frame();
-            term.draw(|frame| ui::draw(s, frame, &mut images))?;
+            term.draw(|frame| {
+                ui::draw(s, frame, &mut images);
+                #[cfg(feature = "perf-hud")]
+                perf::render_hud(frame, hud);
+            })?;
+            #[cfg(feature = "perf-hud")]
+            recorder.frame_flushed(std::time::Instant::now());
             if images.end_frame() {
                 if images.support.protocol == image::Protocol::Kitty {
                     term.backend_mut().write_all(image::KITTY_DELETE_ALL.as_bytes())?;
@@ -165,7 +236,10 @@ fn run_ui(
     if let Some(msg) = app.fatal_error {
         return Err(io::Error::other(msg));
     }
-    Ok(())
+    #[cfg(feature = "perf-hud")]
+    return Ok(vec![recorder.finish()?]);
+    #[cfg(not(feature = "perf-hud"))]
+    Ok(Vec::new())
 }
 
 fn home_dir_from_env() -> Option<PathBuf> {

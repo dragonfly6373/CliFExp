@@ -19,6 +19,16 @@ pub struct Args {
     /// Print the default configuration as TOML and exit.
     #[arg(long)]
     pub print_default_config: bool,
+
+    /// Replay the keys of a script file, one every `--replay-interval-ms` (perf-hud builds only).
+    #[cfg(feature = "perf-hud")]
+    #[arg(long, value_name = "FILE", hide = true)]
+    pub replay: Option<PathBuf>,
+
+    /// Milliseconds between replayed keys.
+    #[cfg(feature = "perf-hud")]
+    #[arg(long, value_name = "MS", default_value_t = 20, hide = true)]
+    pub replay_interval_ms: u64,
 }
 
 impl Args {

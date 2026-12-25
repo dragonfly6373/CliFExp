@@ -2,6 +2,8 @@ pub mod ascii;
 pub mod image;
 pub mod input;
 pub mod osc52;
+#[cfg(feature = "perf-hud")]
+pub mod perf;
 pub mod term_caps;
 pub mod terminal;
 pub mod ui;

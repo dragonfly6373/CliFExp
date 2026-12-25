@@ -63,6 +63,8 @@ and document the known limitations. Windows Command Prompt (conhost) is a **requ
   - T060: the first `Bench` workflow run (a pull request labeled `perf` and the nightly run on the default branch) passes and
     saves a baseline; `cargo bench` plus `scripts/check-bench-budgets.py` on macOS and Windows, TUI startup and RSS with a 10k
     dir there, results recorded in quality-and-nfr.md §1.
+  - T061: `scripts/perf-replay.py` with a release `perf-hud` build on macOS (pty) and, on Windows, a manual `--replay` run in
+    Windows Terminal and conhost; the HUD stays readable in each terminal of the matrix.
   - T124: on GNOME Wayland, KDE, Windows and macOS the Settings row Appearance switches the main, document and image windows at
     once and `system` follows an OS light/dark switch live. Not clicked on Linux either: the ☰ menu Style row (System | Dark | Light).
 

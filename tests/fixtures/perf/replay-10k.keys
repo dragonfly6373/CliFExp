@@ -1,0 +1,114 @@
+# T061 input-latency replay: 1,000 keystrokes against a 10,000-entry folder (quality-and-nfr.md §1),
+# then :q. Moves, half pages, gg/G, live filter typing with backspace, command line typing and Esc.
+# Syntax: each character is a key; <Name>, <C-x>, <A-x>, <S-x> are special keys; # starts a comment line.
+jjjjjjjjjjjjjjjjjjjj
+kkkkkkkkkk
+<C-d> <C-d> <C-d> <C-u> <C-u>
+G gg
+/file_00
+<BS> <BS> <BS> <Esc> <Esc>
+:ls<BS><BS><BS><Esc>
+jjjjjjjjjjjj
+<Down> <Down> <Down> <Down> <Down> <Down> <Down> <Down> <Down> <Down> <Up> <Up> <Up> <Up> <Up>
+<PageDown> <PageUp> <End> <Home>
+kkkkkkkkkkk
+jjjjjjjjjjjjjjjjjjjj
+kkkkkkkkkk
+<C-d> <C-d> <C-d> <C-u> <C-u>
+G gg
+/file_01
+<BS> <BS> <BS> <Esc> <Esc>
+:ls<BS><BS><BS><Esc>
+jjjjjjjjjjjj
+<Down> <Down> <Down> <Down> <Down> <Down> <Down> <Down> <Down> <Down> <Up> <Up> <Up> <Up> <Up>
+<PageDown> <PageUp> <End> <Home>
+kkkkkkkkkkk
+jjjjjjjjjjjjjjjjjjjj
+kkkkkkkkkk
+<C-d> <C-d> <C-d> <C-u> <C-u>
+G gg
+/file_02
+<BS> <BS> <BS> <Esc> <Esc>
+:ls<BS><BS><BS><Esc>
+jjjjjjjjjjjj
+<Down> <Down> <Down> <Down> <Down> <Down> <Down> <Down> <Down> <Down> <Up> <Up> <Up> <Up> <Up>
+<PageDown> <PageUp> <End> <Home>
+kkkkkkkkkkk
+jjjjjjjjjjjjjjjjjjjj
+kkkkkkkkkk
+<C-d> <C-d> <C-d> <C-u> <C-u>
+G gg
+/file_03
+<BS> <BS> <BS> <Esc> <Esc>
+:ls<BS><BS><BS><Esc>
+jjjjjjjjjjjj
+<Down> <Down> <Down> <Down> <Down> <Down> <Down> <Down> <Down> <Down> <Up> <Up> <Up> <Up> <Up>
+<PageDown> <PageUp> <End> <Home>
+kkkkkkkkkkk
+jjjjjjjjjjjjjjjjjjjj
+kkkkkkkkkk
+<C-d> <C-d> <C-d> <C-u> <C-u>
+G gg
+/file_04
+<BS> <BS> <BS> <Esc> <Esc>
+:ls<BS><BS><BS><Esc>
+jjjjjjjjjjjj
+<Down> <Down> <Down> <Down> <Down> <Down> <Down> <Down> <Down> <Down> <Up> <Up> <Up> <Up> <Up>
+<PageDown> <PageUp> <End> <Home>
+kkkkkkkkkkk
+jjjjjjjjjjjjjjjjjjjj
+kkkkkkkkkk
+<C-d> <C-d> <C-d> <C-u> <C-u>
+G gg
+/file_05
+<BS> <BS> <BS> <Esc> <Esc>
+:ls<BS><BS><BS><Esc>
+jjjjjjjjjjjj
+<Down> <Down> <Down> <Down> <Down> <Down> <Down> <Down> <Down> <Down> <Up> <Up> <Up> <Up> <Up>
+<PageDown> <PageUp> <End> <Home>
+kkkkkkkkkkk
+jjjjjjjjjjjjjjjjjjjj
+kkkkkkkkkk
+<C-d> <C-d> <C-d> <C-u> <C-u>
+G gg
+/file_06
+<BS> <BS> <BS> <Esc> <Esc>
+:ls<BS><BS><BS><Esc>
+jjjjjjjjjjjj
+<Down> <Down> <Down> <Down> <Down> <Down> <Down> <Down> <Down> <Down> <Up> <Up> <Up> <Up> <Up>
+<PageDown> <PageUp> <End> <Home>
+kkkkkkkkkkk
+jjjjjjjjjjjjjjjjjjjj
+kkkkkkkkkk
+<C-d> <C-d> <C-d> <C-u> <C-u>
+G gg
+/file_07
+<BS> <BS> <BS> <Esc> <Esc>
+:ls<BS><BS><BS><Esc>
+jjjjjjjjjjjj
+<Down> <Down> <Down> <Down> <Down> <Down> <Down> <Down> <Down> <Down> <Up> <Up> <Up> <Up> <Up>
+<PageDown> <PageUp> <End> <Home>
+kkkkkkkkkkk
+jjjjjjjjjjjjjjjjjjjj
+kkkkkkkkkk
+<C-d> <C-d> <C-d> <C-u> <C-u>
+G gg
+/file_08
+<BS> <BS> <BS> <Esc> <Esc>
+:ls<BS><BS><BS><Esc>
+jjjjjjjjjjjj
+<Down> <Down> <Down> <Down> <Down> <Down> <Down> <Down> <Down> <Down> <Up> <Up> <Up> <Up> <Up>
+<PageDown> <PageUp> <End> <Home>
+kkkkkkkkkkk
+jjjjjjjjjjjjjjjjjjjj
+kkkkkkkkkk
+<C-d> <C-d> <C-d> <C-u> <C-u>
+G gg
+/file_09
+<BS> <BS> <BS> <Esc> <Esc>
+:ls<BS><BS><BS><Esc>
+jjjjjjjjjjjj
+<Down> <Down> <Down> <Down> <Down> <Down> <Down> <Down> <Down> <Down> <Up> <Up> <Up> <Up> <Up>
+<PageDown> <PageUp> <End> <Home>
+kkkkkkkkkkk
+:q<Enter>

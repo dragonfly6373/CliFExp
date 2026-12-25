@@ -59,11 +59,18 @@ fn key_kind(kind: KeyEventKind) -> KeyKind {
     }
 }
 
-pub fn spawn_input_thread(tx: Sender<AppEvent>) -> io::Result<()> {
+pub fn spawn_input_thread(
+    tx: Sender<AppEvent>,
+    on_key: impl Fn(&KeyInput) + Send + 'static,
+) -> io::Result<()> {
     thread::Builder::new().name("input".into()).spawn(move || {
         loop {
             let event = match term_event::read() {
-                Ok(Event::Key(key)) => AppEvent::Key(key_input(key)),
+                Ok(Event::Key(key)) => {
+                    let key = key_input(key);
+                    on_key(&key);
+                    AppEvent::Key(key)
+                }
                 Ok(Event::Resize(w, h)) => AppEvent::Resize(w, h),
                 Ok(Event::Paste(text)) => AppEvent::Paste(text),
                 Ok(_) => continue,
