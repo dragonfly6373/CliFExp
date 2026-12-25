@@ -1,6 +1,6 @@
 # ADR 0023: Document preview in the preview pane and in document windows, with Formatted / Source view modes
 
-- **Status:** Accepted (PO decisions 2026-12-24, including the TUI behaviour in §Decision 6).
+- **Status:** Accepted (PO decisions 2026-12-24, including the TUI behaviour in §Decision 6). Amended 2026-12-25 for image windows (§Amendment 2026-12-25, T123).
 - **Date:** 2026-12-24
 - **Amends:** adr/0009 (the one `DocViewer` is hosted by the preview pane and by document windows), FR-1.2 / FR-1.2b / FR-4.1
   on the desktop (documents do not open in tabs there; see §Decision 5), `product-scope.md`, `previews-and-renderers.md` §1/§3,
@@ -125,6 +125,20 @@ pane in Source), `6_document_window.png` (window with find bar and TOC) and `7_d
 - The `PREVIEW` badge is not used for documents; document windows have no status bar. The pane keeps `NORMAL`.
 - Phase 5 exit adds: switching the view mode keeps the first visible source line, and (desktop) a document window opens from
   a double-click, from the context menu and from `Enter`, reloads, and closes with the main window.
+
+## Amendment 2026-12-25: image windows (T123, PO decisions)
+Decisions 1 and 5 keep images in the image modal. On the desktop an image can now also open in its own **image window**, which
+hosts the modal's viewer (canvas, `<`/`>` gallery arrows, zoom/fit/rotate/fullscreen pill and filmstrip):
+1. **Opening.** Right-click → **Open in New Window**, the modal's pop-out button (it keeps the gallery position and closes the
+   modal), the preview pane's **Open in new window** button for an image, and `:window [<image>]` always open a window.
+2. **`Enter`, a double-click and `:open <image>` follow the new `image.open_in` setting** (PO): `"modal"` (default) or `"window"`.
+   It is shown in the Settings tab. The TUI ignores it and always uses the modal.
+3. **The filmstrip is shown by default** in an image window (PO), as in the modal; `f` (OS fullscreen) hides it as the modal's
+   fullscreen does.
+4. Image and document windows share one registry and its limit of 8 windows; opening an image that a window shows focuses it.
+   The window's keys are the modal's keys plus `Esc`/`q`/`Ctrl+W` to close.
+5. T123 amends `configuration.md` §1 (`image.open_in`), `ui-layout-and-state.md` §2/§3/§4/§6 and `command-language.md` §5 (`:window`)
+   when it is built.
 
 ## Open Questions (PO)
 None. The TUI question was answered on 2026-12-24: the TUI keeps document tabs.
