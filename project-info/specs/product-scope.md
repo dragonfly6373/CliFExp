@@ -110,7 +110,8 @@ No product questions are open. Resolved by the PO on 2026-12-18 and absorbed int
 | Q7 | Single BRD | BRD v2.1 issued | input/BRD-v2.1.md |
 | Q8 | S3 credentials | AWS standard chain (incl. SSO and assumed roles) plus named `[remotes.<name>]` with `endpoint`/`credential_profile` | configuration.md §1, filesystem-platform.md §10 |
 | A13 | `:tab`/`:tabnew` with an image or an unsupported type | **PO-approved 2026-12-18.** Images (`:tabnew image.png` or `:tab image.png`) go to the floating image modal with no error. Unsupported types → `cannot open <kind> in a tab: <file>`. A bare `:tabnew` → `Usage: :tabnew <file> (multiple Explorer tabs are not supported)`. |
-| R1 | v1.0.0 platforms | **PO, 2026-12-25:** v1.0.0 is released for Linux only; the macOS and Windows checks and release targets move to T127 (v1.1 plan). CI still builds and tests on all three OSes. The remaining Linux checks (other terminals, Wayland/KDE, mouse paths) were skipped as well and moved to T127. | quality-and-nfr.md §2 and §4, T062, T127 |
+| R1 | v1.0.0 platforms | **PO, 2026-12-25:** v1.0.0 is released for Linux only; the macOS and Windows checks and release targets move to T127 (v1.1 plan). CI still builds and tests on all three OSes. The remaining Linux checks (other terminals, Wayland/KDE, mouse paths) were skipped as well and moved to T127. |
+| R2 | PDF viewer in v1.1 | **PO, 2026-12-25:** pages rendered with hayro, Page view default on the desktop, page view in the TUI too, printing through the portal with a CUPS fallback. Lifts the §4 non-goal "no raster page rendering" from v1.1 (OCR stays out). | adr/0027, T128–T131 | quality-and-nfr.md §2 and §4, T062, T127 |
 
 The interpretations A13, A16, A17 and A18 (§3) were signed off by the PO on 2026-12-18. Nothing is pending review.
 
