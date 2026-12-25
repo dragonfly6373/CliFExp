@@ -7,6 +7,7 @@ pub mod doc_window;
 mod explorer;
 mod header;
 mod image_modal;
+mod output_panel;
 mod preview;
 mod search;
 mod settings_page;
@@ -73,6 +74,7 @@ pub struct UiState {
     pub shortcut_rows: Vec<ShortcutRow>,
     pub doc_windows: doc_window::DocWindowsUi,
     pub preview_cols: Option<usize>,
+    pub panel_rows: Option<usize>,
 }
 
 impl Default for UiState {
@@ -93,6 +95,7 @@ impl Default for UiState {
             shortcut_rows: desktop_shortcuts(),
             doc_windows: doc_window::DocWindowsUi::default(),
             preview_cols: None,
+            panel_rows: None,
         }
     }
 }
@@ -249,6 +252,7 @@ pub fn draw(ui: &mut Ui, ctx: &mut DrawCtx<'_>, viewport_cells: &mut Option<(u16
             ctx.intents,
         );
     }
+    let panel = output_panel::show(ui, ctx);
     let central = egui::CentralPanel::default()
         .frame(Frame::central_panel(ui.style()).fill(palette.view))
         .show(ui, |ui| {
@@ -256,6 +260,7 @@ pub fn draw(ui: &mut Ui, ctx: &mut DrawCtx<'_>, viewport_cells: &mut Option<(u16
         })
         .response
         .rect;
+    output_panel::unfocus_on_outside_click(ui, ctx.state, panel, ctx.intents);
     image_modal::show(ui, ctx, central);
     pointer_history(ui, ctx);
     confirm(ui, ctx.state, ctx.intents);

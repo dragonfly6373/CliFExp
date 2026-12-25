@@ -13,6 +13,7 @@ pub const TOO_SMALL_MSG: &str = "Terminal too small";
 pub struct LayoutAreas {
     pub tabbar: Rect,
     pub viewport: Rect,
+    pub panel: Rect,
     pub status: Rect,
     pub cli: Rect,
 }
@@ -23,10 +24,11 @@ pub const fn is_too_small(area: Rect) -> bool {
 }
 
 #[must_use]
-pub fn split(area: Rect) -> LayoutAreas {
-    let [tabbar, viewport, status, cli] = Layout::vertical([
+pub fn split(area: Rect, panel_rows: u16) -> LayoutAreas {
+    let [tabbar, viewport, panel, status, cli] = Layout::vertical([
         Constraint::Length(1),
         Constraint::Min(0),
+        Constraint::Length(panel_rows),
         Constraint::Length(1),
         Constraint::Length(1),
     ])
@@ -34,6 +36,7 @@ pub fn split(area: Rect) -> LayoutAreas {
     LayoutAreas {
         tabbar,
         viewport,
+        panel,
         status,
         cli,
     }

@@ -49,6 +49,11 @@ and document the known limitations. Windows Command Prompt (conhost) is a **requ
   - T059: the desktop Settings page on GNOME Wayland, KDE, Windows and macOS (`Cmd+,` on macOS, clicks on the segmented
     buttons and the Zoom combo box), zoom and window size restored at launch on HiDPI and Wayland; TUI emoji and unicode icons in
     common terminals (kitty, WezTerm, GNOME Terminal, Windows Terminal, iTerm2, a CJK locale).
+  - T050: the desktop output panel on GNOME Wayland, KDE, Windows and macOS: drag its top edge (the height snaps to whole rows
+    and stays for the session), mouse hover buttons `Copy` / `Open` / `Browser`, click and double-click on a line, the title
+    buttons, a click outside taking focus away, `Copy All` and `y` reaching the system clipboard (not tried on Linux, to keep the
+    user's clipboard), and `o` opening the real default browser. TUI: OSC 52 copies in kitty, WezTerm, GNOME Terminal, Windows
+    Terminal, iTerm2 and tmux with `set-clipboard on` (checked only through a detached tmux server), and `o` with no `$BROWSER`.
 
 ## Implementation Steps
 - [ ] Prepare the checklist script and fixtures bundle

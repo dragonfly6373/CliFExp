@@ -250,6 +250,9 @@ impl eframe::App for CliFExpApp {
             self.sync_window(ui.ctx());
             ui.ctx().request_repaint();
         }
+        if let Some(text) = self.state.clipboard.take() {
+            ui.ctx().copy_text(text);
+        }
         self.state.dirty = false;
     }
 

@@ -24,6 +24,7 @@ use crate::state::keymap::{
     Action, KeyContext, PENDING_KEY_TIMEOUT, PendingKey, is_chord_prefix, lookup_chord, lookup_key,
 };
 use crate::state::output_links;
+use crate::state::output_panel;
 use crate::state::settings;
 use crate::state::types::{
     AppState, CliMode, ConfirmAction, ConfirmState, ExplorerState, Focus, ImageModalState, MessageLevel,
@@ -44,7 +45,7 @@ fn update_event(state: &mut AppState, event: AppEvent) -> Vec<Effect> {
         AppEvent::Resize(width, height) => {
             state.viewport_size = (width, height);
             doc_hosts::request_tab_resizes(state);
-            let rows = ExplorerState::visible_rows(state.viewport_size);
+            let rows = ExplorerState::visible_rows(state.view_size());
             state.explorer.ensure_cursor_visible(rows);
             schedule_preview(state, false);
             doc_hosts::refresh_peek_width(state);
@@ -79,7 +80,7 @@ fn update_event(state: &mut AppState, event: AppEvent) -> Vec<Effect> {
             Vec::new()
         }
         AppEvent::DirLoaded { req, path, result } => {
-            let visible_rows = ExplorerState::visible_rows(state.viewport_size);
+            let visible_rows = ExplorerState::visible_rows(state.view_size());
             let dir_req = state.explorer.dir_req;
             let mut effects = Vec::new();
             let applied = dir_req.accept(req, result, |res| match res {
@@ -295,6 +296,19 @@ fn update_event(state: &mut AppState, event: AppEvent) -> Vec<Effect> {
         AppEvent::DocWindowReveal(id) => doc_hosts::window_reveal(state, id),
         AppEvent::DocWindowExport(id) => doc_hosts::export_text(state, Some(DocHost::Window(id)), None),
         AppEvent::OutputLineClicked { line, open } => output_links::click(state, line, open),
+        AppEvent::OutputPanelClicked { line, open } => output_panel::click(state, line, open),
+        AppEvent::OutputPanelResized(rows) => output_panel::set_height(state, rows),
+        AppEvent::OutputPanelFocus(focused) => output_panel::set_focus(state, focused),
+        AppEvent::OutputPanelClose => output_panel::close_now(state),
+        AppEvent::UrlOpened { url, result } => {
+            if let Err(err) = result {
+                let message = format!("cannot open {url}: {err}");
+                state.messages.push((MessageLevel::Error, message.clone()));
+                state.status.set_error(message);
+                state.dirty = true;
+            }
+            Vec::new()
+        }
         AppEvent::SetSetting { id, index } => settings::set(state, id, index),
         AppEvent::ZoomChanged(percent) => settings::zoom_changed(state, percent),
         AppEvent::SettingsSaved { path, result } => {
@@ -676,7 +690,7 @@ fn edit_cli(state: &mut AppState, mode: CliMode, key: KeyInput) -> Vec<Effect> {
                 let _ = doc_hosts::clear_active_tab_search(state);
             } else if mode == CliMode::Filter {
                 state.explorer.clear_filter();
-                let rows = ExplorerState::visible_rows(state.viewport_size);
+                let rows = ExplorerState::visible_rows(state.view_size());
                 state.explorer.ensure_cursor_visible(rows);
                 schedule_preview(state, false);
             }
@@ -775,6 +789,8 @@ fn edit_cli(state: &mut AppState, mode: CliMode, key: KeyInput) -> Vec<Effect> {
 pub(super) fn active_key_context(state: &AppState) -> KeyContext {
     if matches!(state.overlay, Overlay::Image(_)) {
         KeyContext::ImageModal
+    } else if output_panel::has_focus(state) {
+        KeyContext::OutputPanel
     } else {
         match state.tabs.active_tab().kind {
             TabKind::Explorer => KeyContext::Explorer,
@@ -820,6 +836,9 @@ fn handle_viewport_key(state: &mut AppState, key: KeyInput) -> Vec<Effect> {
 }
 
 pub(super) fn dispatch_action(state: &mut AppState, action: Action) -> Vec<Effect> {
+    if let Some(effects) = output_panel::action(state, action) {
+        return effects;
+    }
     if let Some(effects) = output_links::cursor_action(state, action) {
         return effects;
     }
@@ -827,7 +846,19 @@ pub(super) fn dispatch_action(state: &mut AppState, action: Action) -> Vec<Effec
         return effects;
     }
     match action {
-        Action::OpenLink | Action::SettingNext | Action::SettingPrev => Vec::new(),
+        Action::OpenLink
+        | Action::SettingNext
+        | Action::SettingPrev
+        | Action::TogglePanel
+        | Action::ClosePanel
+        | Action::CopyLine
+        | Action::CopyOutput
+        | Action::SelectLines
+        | Action::OutputToTab
+        | Action::RerunCommand
+        | Action::PanelGrow
+        | Action::PanelShrink
+        | Action::OpenInBrowser => Vec::new(),
         Action::OpenSettings => settings::open(state),
         Action::FocusCliCommand => {
             enter_cli(state, CliMode::Command);
@@ -923,7 +954,7 @@ pub(super) fn dispatch_action(state: &mut AppState, action: Action) -> Vec<Effec
             Vec::new()
         }
         Action::CursorDown => {
-            let rows = ExplorerState::visible_rows(state.viewport_size);
+            let rows = ExplorerState::visible_rows(state.view_size());
             if state.explorer.move_cursor_down(1, rows) {
                 schedule_preview(state, false);
                 state.dirty = true;
@@ -931,7 +962,7 @@ pub(super) fn dispatch_action(state: &mut AppState, action: Action) -> Vec<Effec
             Vec::new()
         }
         Action::CursorUp => {
-            let rows = ExplorerState::visible_rows(state.viewport_size);
+            let rows = ExplorerState::visible_rows(state.view_size());
             if state.explorer.move_cursor_up(1, rows) {
                 schedule_preview(state, false);
                 state.dirty = true;
@@ -946,7 +977,7 @@ pub(super) fn dispatch_action(state: &mut AppState, action: Action) -> Vec<Effec
             Vec::new()
         }
         Action::CursorLast => {
-            let rows = ExplorerState::visible_rows(state.viewport_size);
+            let rows = ExplorerState::visible_rows(state.view_size());
             if state.explorer.move_cursor_last(rows) {
                 schedule_preview(state, false);
                 state.dirty = true;
@@ -955,7 +986,7 @@ pub(super) fn dispatch_action(state: &mut AppState, action: Action) -> Vec<Effec
         }
         Action::HalfPageDown => {
             if state.tabs.is_explorer_active() {
-                let rows = ExplorerState::visible_rows(state.viewport_size);
+                let rows = ExplorerState::visible_rows(state.view_size());
                 let step = (rows / 2).max(1);
                 if state.explorer.move_cursor_down(step, rows) {
                     schedule_preview(state, false);
@@ -971,7 +1002,7 @@ pub(super) fn dispatch_action(state: &mut AppState, action: Action) -> Vec<Effec
         }
         Action::HalfPageUp => {
             if state.tabs.is_explorer_active() {
-                let rows = ExplorerState::visible_rows(state.viewport_size);
+                let rows = ExplorerState::visible_rows(state.view_size());
                 let step = (rows / 2).max(1);
                 if state.explorer.move_cursor_up(step, rows) {
                     schedule_preview(state, false);
@@ -987,7 +1018,7 @@ pub(super) fn dispatch_action(state: &mut AppState, action: Action) -> Vec<Effec
         }
         Action::PageDown => {
             if state.tabs.is_explorer_active() {
-                let rows = ExplorerState::visible_rows(state.viewport_size);
+                let rows = ExplorerState::visible_rows(state.view_size());
                 if state.explorer.move_cursor_down(rows, rows) {
                     schedule_preview(state, false);
                     state.dirty = true;
@@ -1002,7 +1033,7 @@ pub(super) fn dispatch_action(state: &mut AppState, action: Action) -> Vec<Effec
         }
         Action::PageUp => {
             if state.tabs.is_explorer_active() {
-                let rows = ExplorerState::visible_rows(state.viewport_size);
+                let rows = ExplorerState::visible_rows(state.view_size());
                 if state.explorer.move_cursor_up(rows, rows) {
                     schedule_preview(state, false);
                     state.dirty = true;
@@ -1138,7 +1169,7 @@ pub(super) fn dispatch_action(state: &mut AppState, action: Action) -> Vec<Effec
         Action::ClearFilter => {
             if state.explorer.is_filtered() {
                 state.explorer.clear_filter();
-                let rows = ExplorerState::visible_rows(state.viewport_size);
+                let rows = ExplorerState::visible_rows(state.view_size());
                 state.explorer.ensure_cursor_visible(rows);
                 schedule_preview(state, false);
                 state.dirty = true;
@@ -1523,7 +1554,7 @@ fn select_row(state: &mut AppState, row: usize) -> bool {
         return false;
     }
     state.explorer.cursor = row;
-    let rows = ExplorerState::visible_rows(state.viewport_size);
+    let rows = ExplorerState::visible_rows(state.view_size());
     state.explorer.ensure_cursor_visible(rows);
     state.dirty = true;
     true
@@ -1576,7 +1607,7 @@ fn apply_cli_filter(state: &mut AppState) {
         return;
     }
     state.explorer.set_filter(&state.cli.buffer);
-    let rows = ExplorerState::visible_rows(state.viewport_size);
+    let rows = ExplorerState::visible_rows(state.view_size());
     state.explorer.ensure_cursor_visible(rows);
     schedule_preview(state, false);
 }

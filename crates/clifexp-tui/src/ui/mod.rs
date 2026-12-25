@@ -4,6 +4,7 @@ pub mod explorer;
 pub mod icons;
 pub mod layout;
 pub mod modal;
+pub mod panel;
 pub mod preview;
 pub mod settings;
 pub mod status;
@@ -262,7 +263,7 @@ pub fn draw(state: &AppState, frame: &mut Frame<'_>, images: &mut ImageView) {
         layout::render_too_small(frame, area, &theme);
         return;
     }
-    let areas = layout::split(area);
+    let areas = layout::split(area, state.panel_rows());
     tabbar::render(state, frame, areas.tabbar, &theme);
     match &state.tabs.active_tab().kind {
         TabKind::Explorer => {
@@ -293,6 +294,7 @@ pub fn draw(state: &AppState, frame: &mut Frame<'_>, images: &mut ImageView) {
         }
         TabKind::Settings(settings) => settings::render(state, frame, areas.viewport, *settings, &theme),
     }
+    panel::render(state, frame, areas.panel, &theme);
     status::render(state, frame, areas.status, &theme, images.protocol_name());
     cli::render(state, frame, areas.cli, &theme);
     modal::render(state, frame, area, areas.viewport, &theme, images);
@@ -306,7 +308,7 @@ pub fn image_view_box(state: &AppState, area: Rect, images: &ImageView) -> Optio
     if layout::is_too_small(area) {
         return None;
     }
-    let areas = layout::split(area);
+    let areas = layout::split(area, state.panel_rows());
     let inner = modal::inner_area(modal::outer_area(state, modal_state, area, areas.viewport));
     Some(images.pixel_box(inner))
 }

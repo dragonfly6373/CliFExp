@@ -15,6 +15,7 @@ use crate::state::help;
 use crate::state::keymap::{
     Action, KeyContext, PENDING_KEY_TIMEOUT, PendingKey, is_chord_prefix, lookup_chord, lookup_key,
 };
+use crate::state::output_panel;
 use crate::state::req::ReqId;
 use crate::state::types::{AppState, OutputTabState, TabId, TabKind};
 
@@ -40,13 +41,21 @@ fn report_step(state: &mut AppState, query: &str, outcome: Option<bool>, forward
     state.dirty = true;
 }
 
-fn output_reveal(out: &mut OutputTabState, rows: usize) {
+fn output_reveal(out: &mut OutputTabState, rows: usize, cursor: bool) {
     if let Some(found) = out.search.current_match() {
         out.scroll = reveal(out.scroll, found.line, rows).min(out.doc.len().saturating_sub(1));
-        if !out.links.is_empty() {
+        if cursor || out.has_targets() {
             out.cursor = found.line;
         }
     }
+}
+
+fn focused_panel(state: &mut AppState) -> Option<(&mut OutputTabState, usize)> {
+    if !output_panel::has_focus(state) {
+        return None;
+    }
+    let rows = state.panel_content_rows();
+    state.output_panel.result.as_mut().map(|out| (out, rows))
 }
 
 pub(super) const NO_PAGES: &str = "pages are available in PDF documents";
@@ -163,6 +172,9 @@ fn export_failed(state: &mut AppState, message: &str) -> Vec<Effect> {
 }
 
 pub(super) fn active_tab_search(state: &AppState) -> Option<&DocSearch> {
+    if output_panel::has_focus(state) {
+        return state.output_panel.result.as_ref().map(|out| &out.search);
+    }
     match &state.tabs.active_tab().kind {
         TabKind::Document(doc) => Some(&doc.view.search),
         TabKind::Output(out) => Some(&out.search),
@@ -171,12 +183,20 @@ pub(super) fn active_tab_search(state: &AppState) -> Option<&DocSearch> {
 }
 
 pub(super) fn search_active_tab(state: &mut AppState, query: &str) -> bool {
+    if let Some((out, rows)) = focused_panel(state) {
+        let changed = out.search.set_query(query, Some(&out.doc), out.scroll);
+        output_reveal(out, rows, true);
+        if changed {
+            state.dirty = true;
+        }
+        return changed;
+    }
     let rows = host_rows(state, DocHost::Tab(state.tabs.active_id()));
     let changed = match &mut state.tabs.active_tab_mut().kind {
         TabKind::Document(doc) => doc.view.set_search(query, rows),
         TabKind::Output(out) => {
             let changed = out.search.set_query(query, Some(&out.doc), out.scroll);
-            output_reveal(out, rows);
+            output_reveal(out, rows, false);
             changed
         }
         TabKind::Explorer | TabKind::Settings(_) => false,
@@ -199,12 +219,20 @@ pub(super) fn report_search(state: &mut AppState) {
 }
 
 pub(super) fn step_active_tab_search(state: &mut AppState, forward: bool) {
+    if let Some((out, rows)) = focused_panel(state) {
+        let outcome = out.search.step(forward).map(|(_, wrapped)| wrapped);
+        output_reveal(out, rows, true);
+        let query = out.search.query.clone();
+        state.dirty = true;
+        report_step(state, &query, outcome, forward);
+        return;
+    }
     let rows = host_rows(state, DocHost::Tab(state.tabs.active_id()));
     let (query, outcome) = match &mut state.tabs.active_tab_mut().kind {
         TabKind::Document(doc) => (doc.view.search.query.clone(), doc.view.step_search(forward, rows)),
         TabKind::Output(out) => {
             let outcome = out.search.step(forward).map(|(_, wrapped)| wrapped);
-            output_reveal(out, rows);
+            output_reveal(out, rows, false);
             (out.search.query.clone(), outcome)
         }
         TabKind::Explorer | TabKind::Settings(_) => return,
@@ -213,6 +241,13 @@ pub(super) fn step_active_tab_search(state: &mut AppState, forward: bool) {
 }
 
 pub(super) fn clear_active_tab_search(state: &mut AppState) -> bool {
+    if let Some((out, _)) = focused_panel(state) {
+        let cleared = out.search.clear();
+        if cleared {
+            state.dirty = true;
+        }
+        return cleared;
+    }
     let cleared = match &mut state.tabs.active_tab_mut().kind {
         TabKind::Document(doc) => doc.view.search.clear(),
         TabKind::Output(out) => out.search.clear(),

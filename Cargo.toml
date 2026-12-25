@@ -75,6 +75,8 @@ time = { version = "0.3.55", default-features = false, features = ["std", "local
 toml = "0.8.23"
 # Settings page writes (T059): edits config.toml in place and keeps the user's comments. The version toml 0.8 already uses.
 toml_edit = "0.22.27"
+# Output panel URLs (T050): opens http(s) links in the default browser without a shell. Already in the graph through eframe.
+webbrowser = "1.2.8"
 # OS trash for `rm` (adr/0017, adr/0019 §4). Unmaintained upstream, so pinned and used only behind
 # clifexp_platform::trash::TrashBackend. Default features: freedesktop without D-Bus.
 trash = "=5.4.2"

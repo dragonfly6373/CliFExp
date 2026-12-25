@@ -1188,7 +1188,7 @@ fn ascii_modal_view_box_uses_one_by_two_pixel_cells() {
             _ => unreachable!(),
         },
         Rect::new(0, 0, 60, 20),
-        layout::split(Rect::new(0, 0, 60, 20)).viewport,
+        layout::split(Rect::new(0, 0, 60, 20), 0).viewport,
     ));
     assert_eq!(
         view_box,
@@ -1683,4 +1683,133 @@ fn settings_tab_ascii_100x30() {
     let snapshot = render_snapshot(&state, 100, 30);
     assert!(snapshot.contains("<emoji>"));
     insta::assert_snapshot!(snapshot);
+}
+
+fn ran(state: &mut AppState, line: &str, stdout: &[&str], links: Vec<clifexp_engine::exec::OutputLink>) {
+    let _ = update(
+        state,
+        AppEvent::Action(clifexp_core::state::Action::FocusCliCommand),
+    );
+    let _ = update(state, AppEvent::Paste(line.to_owned()));
+    let effects = update(
+        state,
+        AppEvent::Key(clifexp_core::input::KeyInput::new(
+            clifexp_core::input::KeyCode::Enter,
+            clifexp_core::input::KeyModifiers::NONE,
+        )),
+    );
+    let Some(clifexp_core::state::Effect::RunCommand(request)) = effects.first() else {
+        panic!("expected RunCommand, got {effects:?}");
+    };
+    let mut outcome = clifexp_engine::exec::CommandOutcome::new(line);
+    outcome.stdout = stdout.iter().map(|s| (*s).to_owned()).collect();
+    outcome.links = links;
+    let _ = update(
+        state,
+        AppEvent::CommandDone {
+            req: request.req,
+            line: line.to_owned(),
+            outcome,
+        },
+    );
+}
+
+fn panel_state() -> AppState {
+    let mut state = rich_explorer_state();
+    let _ = update(&mut state, AppEvent::Resize(100, 24));
+    let links = vec![clifexp_engine::exec::OutputLink {
+        line: 0,
+        path: PathBuf::from("/home/user/projects/clifexp/src/main.rs"),
+        line_number: Some(12),
+    }];
+    ran(
+        &mut state,
+        "grep -rn fn src",
+        &[
+            "src/main.rs:12:fn main() {",
+            "src/lib.rs:3:pub fn run() {}",
+            "docs: https://example.com/clifexp",
+            "src/ui.rs:40:fn draw() {}",
+        ],
+        links,
+    );
+    let _ = update(&mut state, ch_key('j'));
+    state
+}
+
+fn ch_key(ch: char) -> AppEvent {
+    AppEvent::Key(clifexp_core::input::KeyInput::new(
+        clifexp_core::input::KeyCode::Char(ch),
+        clifexp_core::input::KeyModifiers::NONE,
+    ))
+}
+
+#[test]
+fn output_panel_expanded_100x24() {
+    let state = panel_state();
+    assert!(state.tabs.is_explorer_active());
+    let snapshot = render_snapshot(&state, 100, 24);
+    assert!(snapshot.contains("$ grep -rn fn src"));
+    assert!(snapshot.contains("4 lines"));
+    assert!(snapshot.contains("r: Re-run"));
+    assert!(snapshot.contains("README.md"));
+    assert!(snapshot.contains(crate::ui::panel::PANEL_HINT));
+    insta::assert_snapshot!(snapshot);
+}
+
+#[test]
+fn output_panel_collapsed_100x24() {
+    let mut state = panel_state();
+    let _ = update(
+        &mut state,
+        AppEvent::Key(clifexp_core::input::KeyInput::new(
+            clifexp_core::input::KeyCode::Esc,
+            clifexp_core::input::KeyModifiers::NONE,
+        )),
+    );
+    let collapsed = render_snapshot(&state, 100, 24);
+    assert!(!collapsed.contains("$ grep"));
+    let mut fresh = rich_explorer_state();
+    let _ = update(&mut fresh, AppEvent::Resize(100, 24));
+    assert_eq!(collapsed, render_snapshot(&fresh, 100, 24));
+    insta::assert_snapshot!(collapsed);
+}
+
+#[test]
+fn output_panel_running_with_a_selection_ascii_100x24() {
+    let mut state = panel_state();
+    state.config.ascii = true;
+    let _ = update(&mut state, ch_key('v'));
+    let _ = update(&mut state, ch_key('j'));
+    let _ = update(&mut state, ch_key('r'));
+    assert_eq!(state.commands.running.len(), 1);
+    let snapshot = render_snapshot(&state, 100, 24);
+    assert!(snapshot.contains("running...  Ctrl+C: Stop"));
+    assert!(snapshot.contains("2 selected"));
+    insta::assert_snapshot!(snapshot);
+}
+
+#[test]
+fn output_panel_no_color_100x24() {
+    let mut state = panel_state();
+    state.config.no_color = true;
+    let (buffer, _) = render_frame(&state, 100, 24);
+    assert_no_ansi_colors(&buffer);
+}
+
+#[test]
+fn output_panel_resized_with_keys_100x24() {
+    let mut state = panel_state();
+    for _ in 0..3 {
+        let _ = update(&mut state, ch_key('-'));
+    }
+    assert_eq!(state.panel_rows(), 5);
+    let (buffer, _) = render_frame(&state, 100, 24);
+    let row = |y: u16| {
+        (0..100)
+            .map(|x| buffer[(x, y)].symbol().to_owned())
+            .collect::<String>()
+    };
+    assert!(row(17).contains("$ grep -rn fn src"));
+    assert!(row(21).contains("src/ui.rs:40"));
 }

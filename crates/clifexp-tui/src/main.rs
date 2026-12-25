@@ -14,7 +14,7 @@ use clifexp_engine as _;
 use clifexp_platform::config::{self, LoadOutcome};
 use clifexp_platform::vfs::VfsRegistry;
 use clifexp_render as _;
-use clifexp_tui::{image, input, term_caps, terminal, ui};
+use clifexp_tui::{image, input, osc52, term_caps, terminal, ui};
 use ratatui::Terminal;
 use ratatui::backend::CrosstermBackend;
 use ratatui::layout::Rect;
@@ -146,6 +146,11 @@ fn run_ui(
                 images.begin_frame();
                 term.draw(|frame| ui::draw(s, frame, &mut images))?;
                 let _ = images.end_frame();
+            }
+            if let Some(text) = s.clipboard.take() {
+                term.backend_mut()
+                    .write_all(osc52::copy_sequence(&text).as_bytes())?;
+                term.backend_mut().flush()?;
             }
             s.dirty = false;
             Ok(())

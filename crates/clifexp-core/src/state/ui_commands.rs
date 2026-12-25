@@ -27,6 +27,7 @@ pub(super) const VIEW_USAGE: &str = "Usage: :view <formatted|source|toggle>";
 pub(super) const EXPLORER_CLOSE_ERROR: &str = "cannot close Explorer";
 pub(super) const SETTINGS_USAGE: &str = "Usage: :settings [next|prev]";
 pub(super) const SETTINGS_NOT_OPEN: &str = "the Settings tab is not active";
+pub(super) const OUTPUT_USAGE: &str = "Usage: :output [close|tab|copy [all]|select|browse|rerun|grow|shrink]";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Kind {
@@ -43,6 +44,7 @@ enum Kind {
     Reload,
     Help,
     Settings,
+    Output,
     Messages,
     Log,
     Toc,
@@ -173,6 +175,13 @@ pub(super) const UI_COMMANDS: &[UiCommand] = &[
         &[],
         ":settings [next|prev]",
         "open the Settings tab, or change the selected setting",
+    ),
+    ui(
+        Kind::Output,
+        "output",
+        &[],
+        ":output [close|tab|copy [all]|select|browse|rerun|grow|shrink]",
+        "show the command output panel, or act on its result",
     ),
     ui(
         Kind::Messages,
@@ -345,7 +354,10 @@ fn by_context(
     let action = match active_key_context(state) {
         KeyContext::Explorer | KeyContext::Global => explorer,
         KeyContext::ImageModal => modal,
-        KeyContext::DocumentTab | KeyContext::DocumentWindow | KeyContext::Settings => doc,
+        KeyContext::DocumentTab
+        | KeyContext::DocumentWindow
+        | KeyContext::Settings
+        | KeyContext::OutputPanel => doc,
     };
     action.map_or_else(Vec::new, |action| dispatch_action(state, action))
 }
@@ -372,7 +384,10 @@ fn run(state: &mut AppState, verb: &str, arg: Option<String>) -> Vec<Effect> {
             None if active_key_context(state) == KeyContext::Explorer => {
                 dispatch_action(state, Action::OpenSelected)
             }
-            None if matches!(state.tabs.active_tab().kind, TabKind::Output(ref out) if !out.links.is_empty()) => {
+            None if active_key_context(state) == KeyContext::OutputPanel => {
+                dispatch_action(state, Action::OpenLink)
+            }
+            None if matches!(state.tabs.active_tab().kind, TabKind::Output(ref out) if out.has_targets()) => {
                 dispatch_action(state, Action::OpenLink)
             }
             None => fail(state, "Usage: :open <file>"),
@@ -383,6 +398,7 @@ fn run(state: &mut AppState, verb: &str, arg: Option<String>) -> Vec<Effect> {
             KeyContext::DocumentTab | KeyContext::DocumentWindow | KeyContext::Settings => {
                 dispatch_action(state, Action::CloseTab)
             }
+            KeyContext::OutputPanel => dispatch_action(state, Action::ClosePanel),
         },
         Kind::Quit => request_quit(state),
         Kind::Tab => match arg {
@@ -412,6 +428,7 @@ fn run(state: &mut AppState, verb: &str, arg: Option<String>) -> Vec<Effect> {
             Some("next" | "prev") => fail(state, SETTINGS_NOT_OPEN),
             Some(_) => fail(state, SETTINGS_USAGE),
         },
+        Kind::Output => output(state, arg.as_deref()),
         Kind::Messages => messages(state),
         Kind::Log => log(state),
         Kind::Toc => dispatch_action(state, Action::ToggleToc),
@@ -431,6 +448,24 @@ fn run(state: &mut AppState, verb: &str, arg: Option<String>) -> Vec<Effect> {
         Kind::Rotate => by_context(state, None, Some(Action::ImageRotate), None),
         Kind::Fullscreen => by_context(state, None, Some(Action::ImageFullscreen), None),
     }
+}
+
+fn output(state: &mut AppState, arg: Option<&str>) -> Vec<Effect> {
+    let words: Vec<&str> = arg.map(str::split_whitespace).into_iter().flatten().collect();
+    let action = match words.as_slice() {
+        [] => Action::TogglePanel,
+        ["close"] => Action::ClosePanel,
+        ["tab"] => Action::OutputToTab,
+        ["copy"] => Action::CopyLine,
+        ["copy", "all"] => Action::CopyOutput,
+        ["select"] => Action::SelectLines,
+        ["browse"] => Action::OpenInBrowser,
+        ["rerun"] => Action::RerunCommand,
+        ["grow"] => Action::PanelGrow,
+        ["shrink"] => Action::PanelShrink,
+        _ => return fail(state, OUTPUT_USAGE),
+    };
+    dispatch_action(state, action)
 }
 
 fn view(state: &mut AppState, arg: Option<&str>) -> Vec<Effect> {
@@ -736,7 +771,7 @@ mod tests {
     use crate::state::doc_windows::DocHost;
     use crate::state::keymap::{
         DOCUMENT_TAB_BINDINGS, DOCUMENT_TAB_CHORDS, EXPLORER_BINDINGS, EXPLORER_CHORDS, GLOBAL_BINDINGS,
-        GLOBAL_CHORDS, IMAGE_MODAL_BINDINGS,
+        GLOBAL_CHORDS, IMAGE_MODAL_BINDINGS, OUTPUT_PANEL_BINDINGS, OUTPUT_PANEL_CHORDS,
     };
     use crate::state::types::{ImageModalState, TabKind};
 
@@ -745,9 +780,10 @@ mod tests {
         Explorer,
         Modal,
         Doc,
+        Panel,
     }
 
-    const CONTEXTS: [Ctx; 3] = [Ctx::Explorer, Ctx::Modal, Ctx::Doc];
+    const CONTEXTS: [Ctx; 4] = [Ctx::Explorer, Ctx::Modal, Ctx::Doc, Ctx::Panel];
 
     fn entry(name: &str, kind: EntryKind) -> Entry {
         Entry {
@@ -803,6 +839,13 @@ mod tests {
             }
             Ctx::Doc => {
                 let _ = state.tabs.select(1);
+            }
+            Ctx::Panel => {
+                let lines = (0..30)
+                    .map(|n| format!("line {n} https://example.com/{n}"))
+                    .collect();
+                super::super::output_panel::show(&mut state, "ls -1".to_owned(), lines, Vec::new());
+                let _ = super::super::output_panel::move_cursor(&mut state, 12);
             }
         }
         state
@@ -878,7 +921,8 @@ mod tests {
 
     fn snapshot(state: &AppState, effects: &[Effect]) -> String {
         format!(
-            "{:?}|{:?}|{}|{}|{:?}|{}|{effects:?}",
+            "{:?}|{:?}|{:?}|{}|{}|{:?}|{}|{effects:?}",
+            state.output_panel,
             state.tabs,
             state.overlay,
             state.explorer.cursor,
@@ -1466,6 +1510,10 @@ mod tests {
             (Ctx::Doc, Action::HalfPageUp),
             (Ctx::Doc, Action::FocusToc),
             (Ctx::Doc, Action::OpenLink),
+            (Ctx::Panel, Action::ScrollDown),
+            (Ctx::Panel, Action::ScrollUp),
+            (Ctx::Panel, Action::HalfPageDown),
+            (Ctx::Panel, Action::HalfPageUp),
         ];
         let mut checked = 0;
         for ctx in CONTEXTS {
@@ -1473,6 +1521,7 @@ mod tests {
                 Ctx::Explorer => (EXPLORER_BINDINGS, EXPLORER_CHORDS),
                 Ctx::Modal => (IMAGE_MODAL_BINDINGS, &[]),
                 Ctx::Doc => (DOCUMENT_TAB_BINDINGS, DOCUMENT_TAB_CHORDS),
+                Ctx::Panel => (OUTPUT_PANEL_BINDINGS, OUTPUT_PANEL_CHORDS),
             };
             let actions = bindings
                 .iter()

@@ -1,6 +1,7 @@
 # ADR 0006: Command output goes to the status line or a reusable Output tab
 
-- **Status:** Accepted
+- **Status:** Accepted; superseded in part by adr/0021 (2026-12-25): multi-line output goes to the output panel, and the
+  Output tab keeps very large results, `:messages`, `:log` and results moved there
 - **Date:** 2026-12-18
 
 ## Context

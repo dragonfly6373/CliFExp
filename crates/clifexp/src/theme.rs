@@ -172,7 +172,7 @@ pub const fn mode_color(mode: Mode) -> Color32 {
     match mode {
         Mode::Normal => ACCENT,
         Mode::Viewer => GREEN,
-        Mode::Command => ORANGE,
+        Mode::Command | Mode::Output => ORANGE,
         Mode::Preview => PURPLE,
     }
 }

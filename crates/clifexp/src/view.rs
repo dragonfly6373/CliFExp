@@ -13,6 +13,7 @@ pub enum Mode {
     Viewer,
     Command,
     Preview,
+    Output,
 }
 
 impl Mode {
@@ -22,6 +23,7 @@ impl Mode {
             Self::Viewer => "VIEWER",
             Self::Command => "COMMAND",
             Self::Preview => "PREVIEW",
+            Self::Output => "OUTPUT",
         }
     }
 }
@@ -29,7 +31,11 @@ impl Mode {
 pub fn mode(state: &AppState) -> Mode {
     if matches!(state.focus, Focus::Cli(_)) {
         Mode::Command
-    } else if matches!(state.overlay, Overlay::Image(_)) || !state.tabs.is_explorer_active() {
+    } else if matches!(state.overlay, Overlay::Image(_)) {
+        Mode::Viewer
+    } else if state.output_panel.focused && state.output_panel.shown().is_some() {
+        Mode::Output
+    } else if !state.tabs.is_explorer_active() {
         Mode::Viewer
     } else {
         Mode::Normal
@@ -179,6 +185,26 @@ pub fn status_view(state: &AppState) -> StatusView {
         (
             context,
             vec![("n/p", "next/prev"), ("Esc", "close")],
+            vec![tab_seg],
+        )
+    } else if let Some(out) = state.output_panel.shown().filter(|_| state.output_panel.focused) {
+        let mut context = vec![
+            out.command.clone(),
+            format!("Line {}/{}", out.cursor + 1, out.lines.len().max(1)),
+        ];
+        if let Some((first, last)) = state.output_panel.selection() {
+            context.push(format!("{} selected", last - first + 1));
+        }
+        (
+            context,
+            vec![
+                ("Enter", "open"),
+                ("o", "browser"),
+                ("y", "copy"),
+                ("v", "select"),
+                ("t", "tab"),
+                ("Esc", "close"),
+            ],
             vec![tab_seg],
         )
     } else {
@@ -350,7 +376,7 @@ fn doc_position((line, total, pct): (usize, usize, usize)) -> String {
 mod tests {
     use clifexp_core::event::AppEvent;
     use clifexp_core::input::{KeyCode, KeyInput, KeyModifiers};
-    use clifexp_core::state::{self, ImageModalState};
+    use clifexp_core::state::{self, ImageModalState, OutputPanelState, OutputTabState};
     use clifexp_platform::meta::{Entry, EntryKind};
 
     use super::*;
@@ -442,6 +468,28 @@ mod tests {
         let _ = s.tabs.open_doc(PathBuf::from("/a.md"));
         assert_eq!(mode(&s), Mode::Viewer);
         assert_eq!(Mode::Preview.label(), "PREVIEW");
+    }
+
+    #[test]
+    fn a_focused_output_panel_has_its_own_mode_and_hints() {
+        let mut s = state();
+        s.output_panel = OutputPanelState {
+            result: Some(OutputTabState::new(
+                "ls -1".to_owned(),
+                vec!["a".into(), "b".into()],
+            )),
+            open: true,
+            focused: true,
+            ..OutputPanelState::default()
+        };
+        assert_eq!(mode(&s), Mode::Output);
+        assert_eq!(Mode::Output.label(), "OUTPUT");
+        let status = status_view(&s);
+        assert_eq!(status.context, vec!["ls -1".to_owned(), "Line 1/2".to_owned()]);
+        assert!(status.hints.contains(&("o", "browser")));
+        s.output_panel.focused = false;
+        assert_eq!(mode(&s), Mode::Normal);
+        assert_ne!(status_view(&s).context[0], "ls -1");
     }
 
     #[test]

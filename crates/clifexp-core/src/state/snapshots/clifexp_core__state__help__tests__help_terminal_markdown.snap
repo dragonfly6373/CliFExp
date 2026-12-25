@@ -107,6 +107,32 @@ Press a key below, or type a command after `:` on the command line. `:help <comm
 | `q` | Close Tab | `:tabclose` |
 | `g g` | First Setting |  |
 
+### Command Output
+
+| Keys | Action | Command |
+| --- | --- | --- |
+| `g o` | Show or Leave Command Output | `:output` |
+| `j` `Down` | Next Line |  |
+| `k` `Up` | Previous Line |  |
+| `Ctrl+d` | Half Page Down |  |
+| `Ctrl+u` | Half Page Up |  |
+| `Page Down` | Page Down | `:pagedown` |
+| `Page Up` | Page Up | `:pageup` |
+| `Home` `g g` | First Line | `:top` |
+| `End` `G` | Last Line | `:bottom` |
+| `Enter` | Open Result (File at Line, Folder or Web Address) | `:open` |
+| `o` | Open Web Address in Browser | `:output browse` |
+| `y` | Copy Line or Selection | `:output copy` |
+| `Y` | Copy All Output | `:output copy all` |
+| `v` | Select Lines | `:output select` |
+| `t` | Open Output in Tab | `:output tab` |
+| `r` | Run Command Again | `:output rerun` |
+| `+` `=` | Taller Output Panel | `:output grow` |
+| `-` | Shorter Output Panel | `:output shrink` |
+| `n` | Next Match | `:search-next` |
+| `N` | Previous Match | `:search-prev` |
+| `Esc` `q` | Clear Selection or Search, Close Output | `:output close` |
+
 ### General
 
 | Keys | Action | Command |
@@ -170,6 +196,10 @@ Commands that start with `:` act on CliFExp itself; type them on the command lin
 ### :settings
 
 `:settings [next|prev]`: open the Settings tab, or change the selected setting.
+
+### :output
+
+`:output [close|tab|copy [all]|select|browse|rerun|grow|shrink]`: show the command output panel, or act on its result.
 
 ### :messages
 

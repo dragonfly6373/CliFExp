@@ -182,6 +182,17 @@ pub enum AppEvent {
         line: usize,
         open: bool,
     },
+    OutputPanelClicked {
+        line: usize,
+        open: bool,
+    },
+    OutputPanelResized(usize),
+    OutputPanelFocus(bool),
+    OutputPanelClose,
+    UrlOpened {
+        url: String,
+        result: Result<(), String>,
+    },
     SetSetting {
         id: SettingId,
         index: usize,
@@ -333,6 +344,7 @@ pub enum Effect {
         path: PathBuf,
         edits: Vec<SettingEdit>,
     },
+    OpenUrl(String),
     RunCommand(CommandRequest),
     CancelCommands,
     Quit,

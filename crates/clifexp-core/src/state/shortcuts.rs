@@ -18,13 +18,15 @@ pub enum ShortcutSection {
     Document,
     /// The Settings tab.
     Settings,
+    /// The command output panel.
+    CommandOutput,
     /// Help, quitting and other app-wide keys.
     General,
 }
 
 impl ShortcutSection {
     /// All sections in display order.
-    pub const ALL: [Self; 8] = [
+    pub const ALL: [Self; 9] = [
         Self::Navigation,
         Self::CommandLine,
         Self::View,
@@ -32,6 +34,7 @@ impl ShortcutSection {
         Self::ImageViewer,
         Self::Document,
         Self::Settings,
+        Self::CommandOutput,
         Self::General,
     ];
 
@@ -46,6 +49,7 @@ impl ShortcutSection {
             Self::ImageViewer => "Image Viewer",
             Self::Document => "Document",
             Self::Settings => "Settings",
+            Self::CommandOutput => "Command Output",
             Self::General => "General",
         }
     }
@@ -156,6 +160,16 @@ impl Action {
             Self::OpenSettings => "Settings",
             Self::SettingNext => "Next Value",
             Self::SettingPrev => "Previous Value",
+            Self::TogglePanel => "Show or Leave Command Output",
+            Self::ClosePanel => "Clear Selection or Search, Close Output",
+            Self::CopyLine => "Copy Line or Selection",
+            Self::CopyOutput => "Copy All Output",
+            Self::SelectLines => "Select Lines",
+            Self::OutputToTab => "Open Output in Tab",
+            Self::RerunCommand => "Run Command Again",
+            Self::PanelGrow => "Taller Output Panel",
+            Self::PanelShrink => "Shorter Output Panel",
+            Self::OpenInBrowser => "Open Web Address in Browser",
         }
     }
 
@@ -195,6 +209,16 @@ impl Action {
             | Self::ClearSearch
             | Self::OpenLink => ShortcutSection::Document,
             Self::SettingNext | Self::SettingPrev => ShortcutSection::Settings,
+            Self::TogglePanel
+            | Self::ClosePanel
+            | Self::CopyLine
+            | Self::CopyOutput
+            | Self::SelectLines
+            | Self::OutputToTab
+            | Self::RerunCommand
+            | Self::PanelGrow
+            | Self::PanelShrink
+            | Self::OpenInBrowser => ShortcutSection::CommandOutput,
             Self::CursorDown
             | Self::CursorUp
             | Self::CursorFirst
@@ -212,13 +236,14 @@ impl Action {
     }
 }
 
-const CONTEXTS: [KeyContext; 6] = [
+const CONTEXTS: [KeyContext; 7] = [
     KeyContext::Global,
     KeyContext::Explorer,
     KeyContext::ImageModal,
     KeyContext::DocumentTab,
     KeyContext::DocumentWindow,
     KeyContext::Settings,
+    KeyContext::OutputPanel,
 ];
 
 struct Extra {
@@ -435,6 +460,11 @@ const fn label_in(ctx: KeyContext, action: Action) -> &'static str {
         (KeyContext::Settings, Action::ScrollUp) => "Previous Setting",
         (KeyContext::Settings, Action::ScrollTop) => "First Setting",
         (KeyContext::Settings, Action::ScrollBottom) => "Last Setting",
+        (KeyContext::OutputPanel, Action::ScrollDown) => "Next Line",
+        (KeyContext::OutputPanel, Action::ScrollUp) => "Previous Line",
+        (KeyContext::OutputPanel, Action::ScrollTop) => "First Line",
+        (KeyContext::OutputPanel, Action::ScrollBottom) => "Last Line",
+        (KeyContext::OutputPanel, Action::OpenLink) => "Open Result (File at Line, Folder or Web Address)",
         _ => action.label(),
     }
 }
@@ -445,6 +475,10 @@ const fn cli_in(ctx: KeyContext, action: Action) -> Option<&'static str> {
             KeyContext::Settings,
             Action::ScrollDown | Action::ScrollUp | Action::ScrollTop | Action::ScrollBottom,
         ) => None,
+        (
+            KeyContext::OutputPanel,
+            Action::ScrollDown | Action::ScrollUp | Action::HalfPageDown | Action::HalfPageUp,
+        ) => None,
         _ => Some(action.cli_command()),
     }
 }
@@ -454,6 +488,7 @@ const fn section_in(ctx: KeyContext, action: Action) -> ShortcutSection {
         KeyContext::ImageModal => ShortcutSection::ImageViewer,
         KeyContext::DocumentTab | KeyContext::DocumentWindow => ShortcutSection::Document,
         KeyContext::Settings => ShortcutSection::Settings,
+        KeyContext::OutputPanel => ShortcutSection::CommandOutput,
         KeyContext::Global | KeyContext::Explorer => action.section(),
     }
 }

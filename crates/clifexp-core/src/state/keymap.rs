@@ -29,6 +29,8 @@ pub enum KeyContext {
     DocumentWindow,
     /// Bindings active in the Settings tab.
     Settings,
+    /// Bindings active while the command output panel has focus.
+    OutputPanel,
 }
 
 /// High-level UI action dispatched from keymaps or CLI commands.
@@ -138,6 +140,26 @@ pub enum Action {
     SettingNext,
     /// Change the selected setting to its previous value.
     SettingPrev,
+    /// Show and focus the command output panel, or give focus back to the view.
+    TogglePanel,
+    /// Clear the panel selection or search, or close the panel.
+    ClosePanel,
+    /// Copy the selected lines, or the cursor line, of the output panel.
+    CopyLine,
+    /// Copy the whole output panel result.
+    CopyOutput,
+    /// Start or end a line selection in the output panel.
+    SelectLines,
+    /// Move the output panel result into the Output tab.
+    OutputToTab,
+    /// Run the output panel's command again.
+    RerunCommand,
+    /// Make the output panel taller.
+    PanelGrow,
+    /// Make the output panel shorter.
+    PanelShrink,
+    /// Open the web address on the output panel's cursor line in the browser.
+    OpenInBrowser,
 }
 
 impl Action {
@@ -195,6 +217,16 @@ impl Action {
         Self::OpenSettings,
         Self::SettingNext,
         Self::SettingPrev,
+        Self::TogglePanel,
+        Self::ClosePanel,
+        Self::CopyLine,
+        Self::CopyOutput,
+        Self::SelectLines,
+        Self::OutputToTab,
+        Self::RerunCommand,
+        Self::PanelGrow,
+        Self::PanelShrink,
+        Self::OpenInBrowser,
     ];
 
     /// CLI command equivalent for this action (FR-1.4).
@@ -241,6 +273,16 @@ impl Action {
             Self::OpenSettings => ":settings",
             Self::SettingNext => ":settings next",
             Self::SettingPrev => ":settings prev",
+            Self::TogglePanel => ":output",
+            Self::ClosePanel => ":output close",
+            Self::CopyLine => ":output copy",
+            Self::CopyOutput => ":output copy all",
+            Self::SelectLines => ":output select",
+            Self::OutputToTab => ":output tab",
+            Self::RerunCommand => ":output rerun",
+            Self::PanelGrow => ":output grow",
+            Self::PanelShrink => ":output shrink",
+            Self::OpenInBrowser => ":output browse",
         }
     }
 }
@@ -819,6 +861,11 @@ pub const GLOBAL_CHORDS: &[ChordBinding] = &[
         second: 's',
         action: Action::OpenSettings,
     },
+    ChordBinding {
+        prefix: 'g',
+        second: 'o',
+        action: Action::TogglePanel,
+    },
 ];
 
 /// Explorer two-key chord bindings.
@@ -899,6 +946,142 @@ pub const SETTINGS_BINDINGS: &[KeyBinding] = &[
     },
 ];
 
+/// Output panel single-key bindings.
+pub const OUTPUT_PANEL_BINDINGS: &[KeyBinding] = &[
+    KeyBinding {
+        code: KeyCode::Char('j'),
+        modifiers: NONE,
+        action: Action::ScrollDown,
+    },
+    KeyBinding {
+        code: KeyCode::Down,
+        modifiers: NONE,
+        action: Action::ScrollDown,
+    },
+    KeyBinding {
+        code: KeyCode::Char('k'),
+        modifiers: NONE,
+        action: Action::ScrollUp,
+    },
+    KeyBinding {
+        code: KeyCode::Up,
+        modifiers: NONE,
+        action: Action::ScrollUp,
+    },
+    KeyBinding {
+        code: KeyCode::Char('d'),
+        modifiers: CTRL,
+        action: Action::HalfPageDown,
+    },
+    KeyBinding {
+        code: KeyCode::Char('u'),
+        modifiers: CTRL,
+        action: Action::HalfPageUp,
+    },
+    KeyBinding {
+        code: KeyCode::PageDown,
+        modifiers: NONE,
+        action: Action::PageDown,
+    },
+    KeyBinding {
+        code: KeyCode::PageUp,
+        modifiers: NONE,
+        action: Action::PageUp,
+    },
+    KeyBinding {
+        code: KeyCode::Home,
+        modifiers: NONE,
+        action: Action::ScrollTop,
+    },
+    KeyBinding {
+        code: KeyCode::End,
+        modifiers: NONE,
+        action: Action::ScrollBottom,
+    },
+    KeyBinding {
+        code: KeyCode::Char('G'),
+        modifiers: NONE,
+        action: Action::ScrollBottom,
+    },
+    KeyBinding {
+        code: KeyCode::Enter,
+        modifiers: NONE,
+        action: Action::OpenLink,
+    },
+    KeyBinding {
+        code: KeyCode::Char('o'),
+        modifiers: NONE,
+        action: Action::OpenInBrowser,
+    },
+    KeyBinding {
+        code: KeyCode::Char('y'),
+        modifiers: NONE,
+        action: Action::CopyLine,
+    },
+    KeyBinding {
+        code: KeyCode::Char('Y'),
+        modifiers: NONE,
+        action: Action::CopyOutput,
+    },
+    KeyBinding {
+        code: KeyCode::Char('v'),
+        modifiers: NONE,
+        action: Action::SelectLines,
+    },
+    KeyBinding {
+        code: KeyCode::Char('t'),
+        modifiers: NONE,
+        action: Action::OutputToTab,
+    },
+    KeyBinding {
+        code: KeyCode::Char('r'),
+        modifiers: NONE,
+        action: Action::RerunCommand,
+    },
+    KeyBinding {
+        code: KeyCode::Char('+'),
+        modifiers: NONE,
+        action: Action::PanelGrow,
+    },
+    KeyBinding {
+        code: KeyCode::Char('='),
+        modifiers: NONE,
+        action: Action::PanelGrow,
+    },
+    KeyBinding {
+        code: KeyCode::Char('-'),
+        modifiers: NONE,
+        action: Action::PanelShrink,
+    },
+    KeyBinding {
+        code: KeyCode::Char('n'),
+        modifiers: NONE,
+        action: Action::SearchNext,
+    },
+    KeyBinding {
+        code: KeyCode::Char('N'),
+        modifiers: NONE,
+        action: Action::SearchPrev,
+    },
+    KeyBinding {
+        code: KeyCode::Esc,
+        modifiers: NONE,
+        action: Action::ClosePanel,
+    },
+    KeyBinding {
+        code: KeyCode::Char('q'),
+        modifiers: NONE,
+        action: Action::ClosePanel,
+    },
+];
+
+/// Output panel two-key chord bindings.
+pub const OUTPUT_PANEL_CHORDS: &[ChordBinding] = &[ChordBinding {
+    prefix: 'g',
+    second: 'g',
+    action: Action::ScrollTop,
+}];
+
 /// Returns the single-key bindings table for `ctx`.
 #[must_use]
 pub const fn bindings_for(ctx: KeyContext) -> &'static [KeyBinding] {
@@ -909,6 +1092,7 @@ pub const fn bindings_for(ctx: KeyContext) -> &'static [KeyBinding] {
         KeyContext::DocumentTab => DOCUMENT_TAB_BINDINGS,
         KeyContext::DocumentWindow => DOCUMENT_WINDOW_BINDINGS,
         KeyContext::Settings => SETTINGS_BINDINGS,
+        KeyContext::OutputPanel => OUTPUT_PANEL_BINDINGS,
     }
 }
 
@@ -920,6 +1104,7 @@ pub const fn chords_for(ctx: KeyContext) -> &'static [ChordBinding] {
         KeyContext::Explorer => EXPLORER_CHORDS,
         KeyContext::ImageModal => &[],
         KeyContext::DocumentTab | KeyContext::DocumentWindow | KeyContext::Settings => DOCUMENT_TAB_CHORDS,
+        KeyContext::OutputPanel => OUTPUT_PANEL_CHORDS,
     }
 }
 

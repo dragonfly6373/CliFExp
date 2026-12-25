@@ -14,6 +14,7 @@ use crate::event::{
 };
 use crate::export::ExportTextHandler;
 use crate::image::DecodeImageHandler;
+use crate::launch::OpenUrlHandler;
 use crate::preview::LoadPreviewHandler;
 use crate::settings_store::SaveSettingsHandler;
 use crate::state::DocHost;
@@ -65,6 +66,7 @@ impl EffectRuntime {
         registry.register(RenderDocHandler::new(Arc::clone(vfs)));
         registry.register(ExportTextHandler::new(Arc::clone(vfs)));
         registry.register(SaveSettingsHandler);
+        registry.register(OpenUrlHandler);
         registry.register(images);
         let _ = std::thread::Builder::new()
             .name("syntax-warmup".to_owned())
@@ -133,7 +135,10 @@ impl EffectRuntime {
                     token.cancel();
                 }
             }
-            Effect::LoadDir { .. } | Effect::ExportText { .. } | Effect::SaveSettings { .. } => {
+            Effect::LoadDir { .. }
+            | Effect::ExportText { .. }
+            | Effect::SaveSettings { .. }
+            | Effect::OpenUrl(_) => {
                 let _ = self.pool.submit(effect);
             }
         }

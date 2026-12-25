@@ -290,17 +290,30 @@ job as `(done_bytes, total_bytes)` when the total is knowable via a pre-scan, ot
   Linux/Windows; on macOS restore relies on the recorded trash path). `DeletePermanent` cannot be undone, and `:undo` says so. Remote operations (v2.5) are journaled as non-undoable, and `:undo` gives `cannot undo remote operation` (FR-6.4).
   Before applying an inverse, the engine verifies preconditions (the destination doesn't exist, the source is unchanged). On a mismatch it refuses and leaves the stack intact.
 
-## 10. Output Routing (adr/0006)
+## 10. Output Routing (adr/0006, adr/0021)
 
 | stdout lines | Destination |
 |---|---|
 | 0 | Status line `✓ <command>` (info) |
 | 1 | Status line (info) |
-| ≥ 2 or `--help` | **Output tab**: one reusable tab titled `Output`, content replaced on each run, header `$ <command line>` |
-| errors | Status line (error, sticky until next key); multi-error details are appended to the Output tab |
+| ≥ 2 or `--help` | **Output panel** above the CLI line (T050): it keeps the last result, titled `$ <command line>` |
+| more than 10 000 | The reusable **Output tab** (header `$ <command line>`), with the status `N lines: opened in the Output tab` |
+| errors | Status line (error, sticky until next key); with 2 or more error or output lines the details go to the panel too |
 
-The Output tab is a normal document tab: it is scrollable, `/` search works, and `:export txt` saves it.
-`grep -n` results are rendered so that `Enter` on a result line opens that file in a tab at that line (T058).
+The Output tab is a normal document tab: it is scrollable, `/` search works, and `:export txt` saves it. It is still used for
+`:messages`, `:log`, very large results and results moved there from the panel (`t`, `:output tab`).
+
+Output panel as built (T050): the CLI input stays one line. A result opens the panel and gives it focus (key context
+`OutputPanel`); the Explorer or document stays visible above it. In the TUI the panel takes a title row plus `height` rows
+between the viewport and the status line (default 10, at least 3, and the view keeps at least 3 rows); the desktop draws it as
+a resizable bottom panel above the CLI bar (drag its top edge; the row count is kept in step with the state). The height is
+kept for the session, also after the panel closes. Result lines are typed: the builtin's links (path, file:line) plus any
+`http://`/`https://` address found in a line (`OutputTabState.urls`, trailing `.,;:!?)]}'">` dropped; the platform only
+opens http(s) addresses, through `webbrowser`, never a shell). `:output [close|tab|copy [all]|select|browse|rerun|grow|shrink]`
+gives every panel action a command; keys are listed in ui-layout-and-state.md §6. A running command shows `Stop` (the same as
+`Ctrl+C`/`:cancel`), a finished one `Re-run`; re-running while a command runs warns `a command is running; Ctrl+C stops it`.
+Copies go to the system clipboard: the desktop through egui, the TUI through an OSC 52 escape sequence written after the frame.
+`grep -n` results are rendered so that `Enter` on a result line opens that file at that line (T058).
 
 Result links as built (T058): while the Output tab has result links (grep, find, du) it shows a line cursor (the TUI reverses
 the row, the desktop fills it with the selection colour). It starts on the first result; `j`/`k`, `Ctrl+d`/`Ctrl+u`,
@@ -314,7 +327,8 @@ normal open resolution (`OpenMode::Link(line)`):
 - A directory becomes the Explorer folder and the Explorer tab is focused.
 - A line without a link reports `no result on this line`.
 The TUI status bar adds `Enter: Open Result`; on the desktop a click moves the cursor and a double-click opens the result.
-Output without links scrolls as before.
+Output without links or web addresses scrolls as before. The same cursor and `Enter` work in the output panel, where the
+cursor is always shown while the panel has focus.
 
 ### Navigation builtins (T034, `clifexp_engine::builtins::nav`)
 - `cd [DIR]`: no DIR → `ExecContext.home`; `-` → `ExecContext.oldpwd` (the top of the Explorer's Back history), printed like bash, or

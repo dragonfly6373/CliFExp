@@ -1,0 +1,86 @@
+---
+source: crates/clifexp-tui/src/ui/tests.rs
+expression: snapshot
+---
+┌────────────────────────────────────────────────────────────────────────────────────────────────────┐
+│[1: Explorer ~/projects/clifexp]                                                                    │
+│  Name                                                  Size| Cargo.toml                            │
+│  crates/                                                  -|                                       │
+│  Cargo.toml                                            2.5K|                                       │
+│  README.md                                              15K|                                       │
+│                                                            |                                       │
+│                                                            |                                       │
+│                                                            |                                       │
+│                                                            |                                       │
+│                                                            |                                       │
+│                                                            |                                       │
+│ $ grep -rn fn src  4 lines                                                running...  Ctrl+C: Stop │
+│src/main.rs:12:fn main() {                                                                          │
+│src/lib.rs:3:pub fn run() {}                                                                        │
+│docs: https://example.com/clifexp                                                                   │
+│src/ui.rs:40:fn draw() {}                                                                           │
+│                                                                                                    │
+│                                                                                                    │
+│                                                                                                    │
+│                                                                                                    │
+│                                                                                                    │
+│                                                                                                    │
+│Output | Line 3/4 | 2 selected | +/-: Resize  g o: Back to View                                     │
+│Press : for commands, / to search, Enter: Open, o: Browser, y: Copy, v: Select, t: Tab, Esc: Close  │
+└────────────────────────────────────────────────────────────────────────────────────────────────────┘
+styles:
+  row 0 [0..32]: fg=Cyan bg=DarkGray mod=BOLD|REVERSED
+  row 0 [32..100]: fg=White bg=DarkGray
+  row 1 [0..60]: fg=DarkGray mod=BOLD
+  row 1 [60..61]: fg=DarkGray
+  row 1 [61..62]: default
+  row 1 [62..72]: fg=DarkGray mod=BOLD
+  row 1 [72..100]: default
+  row 2 [0..60]: fg=Blue mod=BOLD
+  row 2 [60..61]: fg=DarkGray
+  row 2 [61..100]: default
+  row 3 [0..60]: mod=REVERSED
+  row 3 [60..61]: fg=DarkGray
+  row 3 [61..100]: default
+  row 4 [0..60]: default
+  row 4 [60..61]: fg=DarkGray
+  row 4 [61..100]: default
+  row 5 [0..60]: default
+  row 5 [60..61]: fg=DarkGray
+  row 5 [61..100]: default
+  row 6 [0..60]: default
+  row 6 [60..61]: fg=DarkGray
+  row 6 [61..100]: default
+  row 7 [0..60]: default
+  row 7 [60..61]: fg=DarkGray
+  row 7 [61..100]: default
+  row 8 [0..60]: default
+  row 8 [60..61]: fg=DarkGray
+  row 8 [61..100]: default
+  row 9 [0..60]: default
+  row 9 [60..61]: fg=DarkGray
+  row 9 [61..100]: default
+  row 10 [0..60]: default
+  row 10 [60..61]: fg=DarkGray
+  row 10 [61..100]: default
+  row 11 [0..19]: fg=Cyan bg=DarkGray mod=BOLD|REVERSED
+  row 11 [19..100]: fg=White bg=DarkGray
+  row 12 [0..100]: default
+  row 13 [0..100]: mod=REVERSED
+  row 14 [0..100]: mod=REVERSED
+  row 15 [0..100]: default
+  row 16 [0..100]: default
+  row 17 [0..100]: default
+  row 18 [0..100]: default
+  row 19 [0..100]: default
+  row 20 [0..100]: default
+  row 21 [0..100]: default
+  row 22 [0..6]: fg=White bg=DarkGray
+  row 22 [6..9]: fg=Gray bg=DarkGray
+  row 22 [9..17]: fg=White bg=DarkGray
+  row 22 [17..20]: fg=Gray bg=DarkGray
+  row 22 [20..30]: fg=White bg=DarkGray
+  row 22 [30..33]: fg=Gray bg=DarkGray
+  row 22 [33..100]: fg=White bg=DarkGray
+  row 23 [0..98]: fg=DarkGray
+  row 23 [98..100]: default

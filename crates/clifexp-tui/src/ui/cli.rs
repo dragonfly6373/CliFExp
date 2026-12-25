@@ -87,6 +87,9 @@ fn idle_line<'a>(state: &'a AppState, theme: &Theme) -> Line<'a> {
             Span::styled(&line[end..], theme.cli_text),
         ]);
     }
+    if state.output_panel.focused && state.output_panel.shown().is_some() {
+        return Line::styled(crate::ui::panel::PANEL_HINT, theme.cli_hint);
+    }
     let hint = match state.tabs.active_tab().kind {
         TabKind::Explorer => IDLE_HINT,
         TabKind::Document(_) | TabKind::Output(_) => DOC_IDLE_HINT,

@@ -3,6 +3,7 @@
 //! This crate sits at the bottom of the dependency graph (adr/0002). It depends only on `std` and OS shims,
 //! and never on terminal crates.
 
+pub mod browser;
 pub mod clipboard;
 pub mod config;
 pub mod console;

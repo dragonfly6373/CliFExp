@@ -6,6 +6,7 @@ use crate::command::{CommandRequest, ReplyTx};
 use crate::event::Effect;
 use crate::state::cli::CliErrorCaret;
 use crate::state::history::NavMove;
+use crate::state::output_panel;
 use crate::state::req::ReqId;
 use crate::state::types::{
     AppState, ConfirmAction, ConfirmState, MessageLevel, Overlay, RunningCommand, TabKind,
@@ -169,22 +170,13 @@ fn show_output(state: &mut AppState, outcome: &CommandOutcome, body: Vec<String>
     if matches!(state.overlay, Overlay::Image(_)) {
         state.overlay = Overlay::None;
     }
-    let mut lines = Vec::with_capacity(body.len() + 1);
-    lines.push(format!("$ {}", outcome.command_line));
-    lines.extend(body);
-    let _ = state
-        .tabs
-        .open_or_replace_output(outcome.command_line.clone(), lines);
-    if let TabKind::Output(out) = &mut state.tabs.active_tab_mut().kind {
-        out.links = outcome
-            .links
-            .iter()
-            .map(|link| OutputLink {
-                line: link.line + 1,
-                ..link.clone()
-            })
-            .collect();
-        out.cursor = out.links.first().map_or(0, |link| link.line);
+    let command = outcome.command_line.clone();
+    if body.len() > output_panel::PANEL_LINE_LIMIT {
+        let count = body.len();
+        output_panel::open_in_tab(state, command, body, &outcome.links, None);
+        state.set_info(format!("{count} lines: opened in the Output tab"));
+    } else {
+        output_panel::show(state, command, body, outcome.links.clone());
     }
 }
 
@@ -247,11 +239,8 @@ mod tests {
         update(state, AppEvent::CommandDone { req, line, outcome })
     }
 
-    fn output_lines(state: &AppState) -> Option<Vec<String>> {
-        match &state.tabs.active_tab().kind {
-            TabKind::Output(out) => Some(out.lines.clone()),
-            _ => None,
-        }
+    fn panel_lines(state: &AppState) -> Option<Vec<String>> {
+        state.output_panel.shown().map(|out| out.lines.clone())
     }
 
     fn new_state() -> AppState {
@@ -284,7 +273,7 @@ mod tests {
     }
 
     #[test]
-    fn output_links_follow_the_header_line() {
+    fn output_links_keep_their_lines_in_the_panel_and_follow_the_header_in_the_tab() {
         let mut state = new_state();
         let req = submit(&mut state, "grep -rn x");
         let mut found = outcome("grep -rn x", &["a:1:x", "b:2:x"]);
@@ -294,6 +283,11 @@ mod tests {
             line_number: Some(2),
         }];
         let _ = done(&mut state, req, found);
+        let out = state.output_panel.shown().expect("panel");
+        assert_eq!(out.lines[1], "b:2:x");
+        assert_eq!(out.links[0].line, 1);
+
+        let _ = update(&mut state, AppEvent::Action(crate::state::Action::OutputToTab));
         let TabKind::Output(out) = &state.tabs.active_tab().kind else {
             panic!("expected the Output tab");
         };
@@ -303,10 +297,28 @@ mod tests {
 
         let req = submit(&mut state, "ls -1");
         let _ = done(&mut state, req, outcome("ls -1", &["a", "b"]));
+        assert!(state.output_panel.shown().expect("panel").links.is_empty());
+    }
+
+    #[test]
+    fn very_large_results_go_to_the_output_tab() {
+        let mut state = new_state();
+        let req = submit(&mut state, "find /");
+        let lines: Vec<String> = (0..=output_panel::PANEL_LINE_LIMIT)
+            .map(|n| n.to_string())
+            .collect();
+        let mut big = CommandOutcome::new("find /");
+        big.stdout = lines;
+        let _ = done(&mut state, req, big);
+        assert!(state.output_panel.shown().is_none());
         let TabKind::Output(out) = &state.tabs.active_tab().kind else {
             panic!("expected the Output tab");
         };
-        assert!(out.links.is_empty());
+        assert_eq!(out.lines.len(), output_panel::PANEL_LINE_LIMIT + 2);
+        assert_eq!(
+            state.status.message.clone().unwrap().text,
+            "10001 lines: opened in the Output tab"
+        );
     }
 
     #[test]
@@ -332,14 +344,14 @@ mod tests {
         warned.warnings = vec!["rm: w".to_owned()];
         let _ = done(&mut state, req, warned);
         assert_eq!(
-            output_lines(&state).unwrap(),
-            vec!["$ rm -v a b", "removed 'a'", "removed 'b'", "rm: w"]
+            panel_lines(&state).unwrap(),
+            vec!["removed 'a'", "removed 'b'", "rm: w"]
         );
         assert_eq!(state.status.message.clone().unwrap().level, MessageLevel::Warn);
     }
 
     #[test]
-    fn zero_one_and_many_lines_route_to_status_or_output_tab() {
+    fn zero_one_and_many_lines_route_to_status_or_output_panel() {
         let mut state = new_state();
         let req = submit(&mut state, "touch a");
         let _ = done(&mut state, req, outcome("touch a", &[]));
@@ -356,32 +368,29 @@ mod tests {
         assert_eq!(state.status.message.clone().unwrap().text, "/w");
         assert!(state.tabs.is_explorer_active());
 
+        assert!(state.output_panel.shown().is_none());
+
         let req = submit(&mut state, "ls -l");
         let _ = done(&mut state, req, outcome("ls -l", &["a", "b"]));
-        assert_eq!(output_lines(&state).unwrap(), vec!["$ ls -l", "a", "b"]);
+        assert_eq!(panel_lines(&state).unwrap(), vec!["a", "b"]);
+        assert_eq!(state.output_panel.result.as_ref().unwrap().command, "ls -l");
+        assert!(state.output_panel.focused);
+        assert!(state.tabs.is_explorer_active());
         let req = submit(&mut state, "ls -1");
         let _ = done(&mut state, req, outcome("ls -1", &["x", "y", "z"]));
-        assert_eq!(output_lines(&state).unwrap(), vec!["$ ls -1", "x", "y", "z"]);
-        let outputs = state
-            .tabs
-            .tabs
-            .iter()
-            .filter(|tab| matches!(tab.kind, TabKind::Output(_)))
-            .count();
-        assert_eq!(outputs, 1);
+        assert_eq!(panel_lines(&state).unwrap(), vec!["x", "y", "z"]);
+        assert_eq!(state.tabs.len(), 1);
     }
 
     #[test]
-    fn help_always_goes_to_the_output_tab() {
+    fn help_always_goes_to_the_output_panel() {
         let mut state = new_state();
         let req = submit(&mut state, "echo --help");
         let mut help = outcome("echo --help", &["Usage: echo"]);
         help.help = true;
         let _ = done(&mut state, req, help);
-        assert_eq!(
-            output_lines(&state).unwrap(),
-            vec!["$ echo --help", "Usage: echo"]
-        );
+        assert_eq!(panel_lines(&state).unwrap(), vec!["Usage: echo"]);
+        assert!(state.tabs.is_explorer_active());
     }
 
     #[test]
@@ -416,7 +425,7 @@ mod tests {
     }
 
     #[test]
-    fn several_errors_append_details_to_the_output_tab() {
+    fn several_errors_append_details_to_the_output_panel() {
         let mut state = new_state();
         let req = submit(&mut state, "rm a b c");
         let mut out = failed(
@@ -431,9 +440,8 @@ mod tests {
             "rm: a: permission denied"
         );
         assert_eq!(
-            output_lines(&state).unwrap(),
+            panel_lines(&state).unwrap(),
             vec![
-                "$ rm a b c",
                 "removed c",
                 "rm: a: permission denied",
                 "rm: b: permission denied"

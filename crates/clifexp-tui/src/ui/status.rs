@@ -123,6 +123,21 @@ fn build_segments(state: &AppState, theme: &Theme, image_protocol: &str) -> Vec<
         segs.push("n/p: Next/Prev  Esc: Close".to_owned());
         return segs;
     }
+    if state.output_panel.focused
+        && let Some(out) = state.output_panel.shown()
+    {
+        let total = out.total_lines().max(1);
+        let mut segs = vec![
+            "Output".to_owned(),
+            format!("Line {}/{total}", (out.cursor + 1).min(total)),
+        ];
+        segs.extend(out.search.status());
+        if let Some((first, last)) = state.output_panel.selection() {
+            segs.push(format!("{} selected", last - first + 1));
+        }
+        segs.push("+/-: Resize  g o: Back to View".to_owned());
+        return segs;
+    }
 
     match &state.tabs.active_tab().kind {
         TabKind::Explorer => {
@@ -205,7 +220,7 @@ fn build_segments(state: &AppState, theme: &Theme, image_protocol: &str) -> Vec<
                 line_seg,
             ];
             segs.extend(out.search.status());
-            if !out.links.is_empty() {
+            if out.has_targets() {
                 segs.push("Enter: Open Result".to_owned());
             }
             segs.push("Ctrl+Tab: Next Tab  :q Close Tab".to_owned());

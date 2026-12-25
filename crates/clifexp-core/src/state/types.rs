@@ -326,6 +326,26 @@ pub struct OutputTabState {
     pub links: Vec<OutputLink>,
     /// Line cursor, a display line, shown and moved by the scroll keys while the tab has result links.
     pub cursor: usize,
+    /// Web addresses found in `lines`, opened in the browser (T050).
+    pub urls: Vec<OutputUrl>,
+}
+
+/// Web address on one output line.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct OutputUrl {
+    /// Line index into `OutputTabState::lines`.
+    pub line: usize,
+    /// The `http://` or `https://` address.
+    pub url: String,
+}
+
+/// What a result line opens.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ResultTarget<'a> {
+    /// A path, or a file at a line, produced by the command.
+    Link(&'a OutputLink),
+    /// A web address found in the line.
+    Url(&'a str),
 }
 
 impl OutputTabState {
@@ -338,7 +358,37 @@ impl OutputTabState {
     /// Display line of the cursor while the tab has result links.
     #[must_use]
     pub fn link_cursor(&self) -> Option<usize> {
-        (!self.links.is_empty()).then_some(self.cursor)
+        self.has_targets().then_some(self.cursor)
+    }
+
+    /// Whether any line opens a path, a file at a line or a web address.
+    #[must_use]
+    pub fn has_targets(&self) -> bool {
+        !self.links.is_empty() || !self.urls.is_empty()
+    }
+
+    /// Web address found on display line `line`.
+    #[must_use]
+    pub fn url_at(&self, line: usize) -> Option<&str> {
+        self.urls
+            .iter()
+            .find(|url| url.line == line)
+            .map(|url| url.url.as_str())
+    }
+
+    /// What display line `line` opens; command links come before web addresses.
+    #[must_use]
+    pub fn target_at(&self, line: usize) -> Option<ResultTarget<'_>> {
+        self.links
+            .iter()
+            .find(|link| link.line == line)
+            .map(ResultTarget::Link)
+            .or_else(|| {
+                self.urls
+                    .iter()
+                    .find(|url| url.line == line)
+                    .map(|url| ResultTarget::Url(&url.url))
+            })
     }
 
     /// Result link on the cursor line.
@@ -351,12 +401,95 @@ impl OutputTabState {
     #[must_use]
     pub fn new(command: String, lines: Vec<String>) -> Self {
         let doc = Arc::new(output_doc(&lines));
+        let urls = lines
+            .iter()
+            .enumerate()
+            .filter_map(|(line, text)| {
+                first_url(text).map(|url| OutputUrl {
+                    line,
+                    url: url.to_owned(),
+                })
+            })
+            .collect();
         Self {
             command,
             lines,
             doc,
+            urls,
             ..Self::default()
         }
+    }
+}
+
+const URL_SCHEMES: [&str; 2] = ["https://", "http://"];
+const URL_TRAILING: &[char] = &['.', ',', ';', ':', '!', '?', ')', ']', '}', '"', '\'', '>'];
+
+/// First `http://` or `https://` address in `text`, without trailing punctuation.
+#[must_use]
+pub fn first_url(text: &str) -> Option<&str> {
+    let start = URL_SCHEMES.iter().filter_map(|scheme| text.find(scheme)).min()?;
+    let rest = &text[start..];
+    let end = rest
+        .find(|ch: char| ch.is_whitespace() || matches!(ch, '<' | '"' | '`'))
+        .unwrap_or(rest.len());
+    let url = rest[..end].trim_end_matches(URL_TRAILING);
+    URL_SCHEMES
+        .iter()
+        .any(|scheme| url.len() > scheme.len() && url.starts_with(scheme))
+        .then_some(url)
+}
+
+/// Content rows of the output panel until it is resized.
+pub const OUTPUT_PANEL_ROWS: usize = 10;
+
+/// Fewest content rows of the output panel.
+pub const OUTPUT_PANEL_MIN_ROWS: usize = 3;
+
+/// Most content rows of the output panel.
+pub const OUTPUT_PANEL_MAX_ROWS: usize = 200;
+
+/// Rows of the active view the terminal keeps when the output panel grows.
+pub const OUTPUT_PANEL_VIEW_ROWS: u16 = 3;
+
+/// Expandable command output panel above the CLI input line (adr/0021, T050).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct OutputPanelState {
+    /// Last multi-line result: `command` is the command line and `lines` the output without a `$` header.
+    pub result: Option<OutputTabState>,
+    /// Whether the panel is shown.
+    pub open: bool,
+    /// Whether keys go to the panel instead of the active tab.
+    pub focused: bool,
+    /// Content rows asked for, resized with keys or by dragging; kept for the session.
+    pub height: usize,
+    /// First line of the line selection; the selection runs to the cursor.
+    pub anchor: Option<usize>,
+}
+
+impl Default for OutputPanelState {
+    fn default() -> Self {
+        Self {
+            result: None,
+            open: false,
+            focused: false,
+            height: OUTPUT_PANEL_ROWS,
+            anchor: None,
+        }
+    }
+}
+
+impl OutputPanelState {
+    /// The result while the panel is shown.
+    #[must_use]
+    pub fn shown(&self) -> Option<&OutputTabState> {
+        self.result.as_ref().filter(|_| self.open)
+    }
+
+    /// Selected lines, first to last, while a selection is active.
+    #[must_use]
+    pub fn selection(&self) -> Option<(usize, usize)> {
+        let cursor = self.result.as_ref()?.cursor;
+        self.anchor.map(|anchor| (anchor.min(cursor), anchor.max(cursor)))
     }
 }
 
@@ -1395,6 +1528,10 @@ pub struct AppState {
     pub should_quit: bool,
     /// Fatal error reported by input or runtime threads.
     pub fatal_error: Option<String>,
+    /// Command output panel above the CLI line.
+    pub output_panel: OutputPanelState,
+    /// Text the frontend puts on the system clipboard at its next frame.
+    pub clipboard: Option<String>,
 }
 
 impl AppState {
@@ -1429,6 +1566,8 @@ impl AppState {
             dirty: false,
             should_quit: false,
             fatal_error: None,
+            output_panel: OutputPanelState::default(),
+            clipboard: None,
         }
     }
 
@@ -1510,7 +1649,47 @@ impl AppState {
     /// Rows of the document viewport below the tab bar and above the status and CLI lines.
     #[must_use]
     pub fn doc_rows(&self) -> usize {
-        usize::from(self.viewport_size.1.saturating_sub(DOC_CHROME_ROWS)).max(1)
+        usize::from(self.view_size().1.saturating_sub(DOC_CHROME_ROWS)).max(1)
+    }
+
+    /// Rows the open output panel takes from the terminal, its title row included; the desktop reports its
+    /// central area without the panel, so there it is 0.
+    #[must_use]
+    pub fn panel_rows(&self) -> u16 {
+        if self.windows_supported || self.output_panel.shown().is_none() {
+            return 0;
+        }
+        let rows = u16::try_from(self.output_panel.height).unwrap_or(u16::MAX);
+        rows.min(self.panel_max_rows()).saturating_add(1)
+    }
+
+    /// Most content rows the output panel can show in the terminal.
+    #[must_use]
+    pub fn panel_max_rows(&self) -> u16 {
+        let min = u16::try_from(OUTPUT_PANEL_MIN_ROWS).unwrap_or(u16::MAX);
+        self.viewport_size
+            .1
+            .saturating_sub(EXPLORER_CHROME_ROWS + OUTPUT_PANEL_VIEW_ROWS + 1)
+            .max(min)
+    }
+
+    /// Content rows the output panel shows.
+    #[must_use]
+    pub fn panel_content_rows(&self) -> usize {
+        if self.windows_supported {
+            self.output_panel.height.max(1)
+        } else {
+            usize::from(self.panel_rows().saturating_sub(1)).max(1)
+        }
+    }
+
+    /// Viewport size left for the tabs once the terminal output panel is drawn.
+    #[must_use]
+    pub fn view_size(&self) -> (u16, u16) {
+        (
+            self.viewport_size.0,
+            self.viewport_size.1.saturating_sub(self.panel_rows()),
+        )
     }
 
     /// Wrap width of the document viewport, in cells.

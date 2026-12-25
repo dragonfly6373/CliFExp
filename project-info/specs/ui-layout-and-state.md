@@ -87,6 +87,7 @@ Vertical `Layout` from top to bottom:
 |---|---|---|
 | Tab bar | 1 | `1: Explorer <cwd~>` then `2: <name>` … The active tab is reverse-video in `[ ]`. ` *` marks a tab still loading. The bar truncates with `‹ ›` scroll markers when it overflows. |
 | Main viewport | `Min(0)` | The Explorer, or the active document tab |
+| Output panel | 0, or 1 + rows | Shown after a multi-line command result (T050): a title row `$ <command>  N lines` with `r: Re-run  t: Open in Tab  Esc: Close` (`running…  Ctrl+C: Stop` while a command runs), then the result with the cursor row reversed and selected rows marked |
 | Status line | 1 | Context segments separated by ` │ ` (see §5) |
 | CLI line | 1 | Prompt `: ` / `/ `, or an idle hint `Press : for commands, / to filter` |
 
@@ -215,6 +216,7 @@ drop columns in this order: perms, mtime, size.
 | `Alt+1..9` (`Ctrl+1` alias) | Go to tab n |
 | `Ctrl+C` | Cancel the running job, otherwise clear the message |
 | `?` | Open the help tab (keymap and command list rendered as a StyledDoc; see "Help as built (T057)" below this table) |
+| `g o` | Show and focus the command output panel, or give focus back to the view (`:output`, T050) |
 | `Ctrl` + `+`/`=` / `-` / `0` (desktop; `Cmd` on macOS) | Zoom the whole GUI in / out / reset, in 10% steps (egui `zoom_factor`, multiplied with the OS scale factor). The key translator leaves these chords to egui. Also in the ☰ menu |
 
 **Help as built (T057).** `state/help.rs` writes the page as Markdown and renders it with the Markdown renderer at the tab
@@ -269,6 +271,25 @@ appears in both pages.
 | `]` / `[` | Next / previous page (PDF) |
 | `Enter` (Output tab with result links) | Open the result on the cursor line (T058; the scroll keys move the cursor) |
 | `q` | Close tab |
+
+### Output panel (T050, adr/0021)
+Opens with focus when a command prints 2 or more lines; `g o` or `:output` shows it again or gives focus back to the view.
+While it has focus the key context is `OutputPanel` (the TUI CLI hint and status line, and the desktop status chip `OUTPUT`,
+list its keys); `:`, `/`, `Ctrl+C`, `g t` and the other global keys still work, and `/` searches the panel. A desktop click
+in the panel gives it focus and a click elsewhere takes it away; hovering a line shows `Copy`, `Open` (path or file:line) and
+`Browser` (web address) buttons, and the title has `Re-run`/`Stop`, `Copy All`, `Open in Tab` and `×`.
+| Key | Action |
+|---|---|
+| `j/k`, `↓/↑`, `Ctrl+d/u`, `PageDown/Up`, `Home`/`gg`, `End`/`G` | Move the line cursor |
+| `Enter` | Open the line's result: file at its line (TUI tab, desktop window), folder in the Explorer, else its web address |
+| `o` | Open the line's web address in the browser (`:output browse`) |
+| `y` / `Y` | Copy the selection or the cursor line / every line |
+| `v` | Start or end a line selection |
+| `t` | Move the result into the Output tab |
+| `r` | Run the command again |
+| `+`, `=` / `-` | Taller / shorter (2 rows a step) |
+| `n` / `N` | Next / previous search match |
+| `Esc`, `q` | Clear the selection, then the search, then close the panel |
 
 ### Settings tab (T059)
 Opened by `:settings`, `g s`, desktop `Ctrl+,` or ☰ Preferences; one Settings tab at most (`TabKind::Settings`, key context
