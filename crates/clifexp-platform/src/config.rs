@@ -24,6 +24,7 @@ max_text_bytes = 20_971_520
 [image]
 protocol = "auto"             # auto|kitty|sixel|iterm2|halfblocks|ascii|none
 modal_percent = 80
+open_in = "modal"             # desktop: Enter, double-click and :open show images in the modal | a window
 
 [ui]
 icon_theme = "none"           # TUI explorer icons: none | unicode (1-cell symbols) | emoji (2-cell color emoji)
@@ -91,6 +92,14 @@ pub enum ImageProtocol {
     None,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum ImageOpenIn {
+    #[default]
+    Modal,
+    Window,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct GeneralConfig {
@@ -150,6 +159,7 @@ impl Default for PreviewConfig {
 pub struct ImageConfig {
     pub protocol: ImageProtocol,
     pub modal_percent: u8,
+    pub open_in: ImageOpenIn,
 }
 
 impl Default for ImageConfig {
@@ -157,6 +167,7 @@ impl Default for ImageConfig {
         Self {
             protocol: ImageProtocol::Auto,
             modal_percent: 80,
+            open_in: ImageOpenIn::Modal,
         }
     }
 }
@@ -535,6 +546,19 @@ bogus_flag = "yes"
             assert!(warnings.is_empty());
         }
         let err = parse_str("[preview]\ndoc_view = \"rendered\"\n").unwrap_err();
+        assert!(err.to_string().contains("unknown variant"));
+    }
+
+    #[test]
+    fn image_open_in_parses_both_values_and_rejects_unknown_values() {
+        assert_eq!(Config::default().image.open_in, ImageOpenIn::Modal);
+        for (raw, expected) in [("modal", ImageOpenIn::Modal), ("window", ImageOpenIn::Window)] {
+            let input = format!("[image]\nopen_in = \"{raw}\"\n");
+            let (cfg, warnings) = parse_str(&input).expect("valid open_in");
+            assert_eq!(cfg.image.open_in, expected);
+            assert!(warnings.is_empty());
+        }
+        let err = parse_str("[image]\nopen_in = \"tab\"\n").unwrap_err();
         assert!(err.to_string().contains("unknown variant"));
     }
 

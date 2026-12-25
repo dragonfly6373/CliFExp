@@ -6,11 +6,11 @@ use clifexp_platform::vfs::VPath;
 use crate::state::doc_view::{DocView, ViewMode};
 use crate::state::types::TabId;
 
-/// Most document windows open at once.
-pub const MAX_DOC_WINDOWS: usize = 8;
+/// Most document and image windows open at once, counted together.
+pub const MAX_WINDOWS: usize = 8;
 
-/// Error shown when a ninth document window is requested.
-pub const TOO_MANY_DOC_WINDOWS: &str = "too many document windows";
+/// Error shown when a ninth document or image window is requested.
+pub const TOO_MANY_WINDOWS: &str = "too many windows";
 
 /// Error shown when a main-window document command finds no document window.
 pub const NO_DOC_WINDOW: &str = "no document window is open";
@@ -109,14 +109,16 @@ impl DocWindows {
     }
 
     /// Opens a window for `source`, or brings the one showing `canonical` to the front; returns `(id, created)`.
+    /// `others` counts the open image windows, which share the limit.
     ///
     /// # Errors
-    /// Returns [`TOO_MANY_DOC_WINDOWS`] when [`MAX_DOC_WINDOWS`] windows are already open.
+    /// Returns [`TOO_MANY_WINDOWS`] when [`MAX_WINDOWS`] windows are already open.
     pub fn open(
         &mut self,
         source: VPath,
         canonical: PathBuf,
         mode: ViewMode,
+        others: usize,
     ) -> Result<(DocWindowId, bool), &'static str> {
         if let Some(id) = self.find(&canonical) {
             if let Some(window) = self.get_mut(id) {
@@ -125,8 +127,8 @@ impl DocWindows {
             self.touch(id);
             return Ok((id, false));
         }
-        if self.list.len() >= MAX_DOC_WINDOWS {
-            return Err(TOO_MANY_DOC_WINDOWS);
+        if self.list.len() + others >= MAX_WINDOWS {
+            return Err(TOO_MANY_WINDOWS);
         }
         let id = DocWindowId(self.next_id);
         self.next_id += 1;
@@ -191,7 +193,7 @@ mod tests {
 
     fn open(windows: &mut DocWindows, name: &str) -> Result<(DocWindowId, bool), &'static str> {
         let path = PathBuf::from("/docs").join(name);
-        windows.open(VPath::local(&path), path, ViewMode::Formatted)
+        windows.open(VPath::local(&path), path, ViewMode::Formatted, 0)
     }
 
     #[test]
@@ -211,10 +213,10 @@ mod tests {
     #[test]
     fn at_most_eight_windows_are_open() {
         let mut windows = DocWindows::new();
-        for n in 0..MAX_DOC_WINDOWS {
+        for n in 0..MAX_WINDOWS {
             assert!(open(&mut windows, &format!("{n}.md")).is_ok());
         }
-        assert_eq!(open(&mut windows, "9.md"), Err(TOO_MANY_DOC_WINDOWS));
+        assert_eq!(open(&mut windows, "9.md"), Err(TOO_MANY_WINDOWS));
         assert!(open(&mut windows, "0.md").is_ok());
     }
 
@@ -238,7 +240,7 @@ mod tests {
         windows.size_hint = (80, 20);
         let path = PathBuf::from("/docs/a.md");
         let (id, _) = windows
-            .open(VPath::local(&path), path, ViewMode::Source)
+            .open(VPath::local(&path), path, ViewMode::Source, 0)
             .expect("open");
         let window = windows.get(id).expect("window");
         assert!(window.view.loading);

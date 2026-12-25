@@ -27,7 +27,9 @@ use crate::doc::RenderedDoc;
 use crate::image::DecodedImage;
 use crate::input::KeyInput;
 use crate::preview::PreviewContent;
-use crate::state::{Action, DocHint, DocHost, DocWindowId, ReqId, SettingId, TabId, ViewMode};
+use crate::state::{
+    Action, DocHint, DocHost, DocWindowId, ImageHost, ImageWindowId, ReqId, SettingId, TabId, ViewMode,
+};
 
 pub const TICK_INTERVAL: Duration = Duration::from_millis(250);
 pub const SHORT_TICK_INTERVAL: Duration = Duration::from_millis(20);
@@ -94,7 +96,7 @@ pub enum AppEvent {
         target: OpenTarget,
         size: Option<u64>,
         image_dimensions: Option<(u32, u32)>,
-        tab_only: bool,
+        how: OpenAs,
     },
     AcceptCompletion(usize),
     CompletionsListed {
@@ -110,6 +112,7 @@ pub enum AppEvent {
         resolved: Result<ResolvedOpen, String>,
     },
     ImageDecoded {
+        host: ImageHost,
         req: ReqId,
         result: Result<Arc<DecodedImage>, String>,
     },
@@ -118,6 +121,7 @@ pub enum AppEvent {
         height: u32,
     },
     ThumbnailDecoded {
+        host: ImageHost,
         path: PathBuf,
         result: Result<Arc<DecodedImage>, String>,
     },
@@ -178,6 +182,26 @@ pub enum AppEvent {
     },
     DocWindowReveal(DocWindowId),
     DocWindowExport(DocWindowId),
+    ImageWindowFocused(ImageWindowId),
+    ImageWindowClosed(ImageWindowId),
+    ImageWindowKey {
+        id: ImageWindowId,
+        key: KeyInput,
+    },
+    ImageWindowAction {
+        id: ImageWindowId,
+        action: Action,
+    },
+    ImageWindowViewport {
+        id: ImageWindowId,
+        width: u32,
+        height: u32,
+    },
+    ImageWindowSelect {
+        id: ImageWindowId,
+        index: usize,
+    },
+    ImageWindowReveal(ImageWindowId),
     OutputLineClicked {
         line: usize,
         open: bool,
@@ -256,7 +280,16 @@ pub const COMPLETION_LIST_MAX: usize = 50_000;
 pub enum OpenMode {
     Open,
     Tab,
+    Window,
     Link(Option<usize>),
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum OpenAs {
+    #[default]
+    Default,
+    Tab,
+    Window,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -294,7 +327,7 @@ pub enum Effect {
         req: ReqId,
         path: VPath,
         size: Option<u64>,
-        tab_only: bool,
+        how: OpenAs,
     },
     ListCompletions {
         req: ReqId,
@@ -313,6 +346,7 @@ pub enum Effect {
         show_hidden: bool,
     },
     DecodeImage {
+        host: ImageHost,
         req: ReqId,
         path: PathBuf,
         target: (u32, u32),
@@ -322,6 +356,7 @@ pub enum Effect {
         target: (u32, u32),
     },
     DecodeThumbnails {
+        host: ImageHost,
         paths: Vec<PathBuf>,
         size: (u32, u32),
     },
@@ -677,13 +712,7 @@ impl EffectHandler<Effect, AppEvent> for ClassifyOpenHandler {
             }
             return true;
         }
-        let Effect::ClassifyOpen {
-            req,
-            path,
-            size,
-            tab_only,
-        } = effect
-        else {
+        let Effect::ClassifyOpen { req, path, size, how } = effect else {
             return false;
         };
         if cancel.is_cancelled() {
@@ -710,7 +739,7 @@ impl EffectHandler<Effect, AppEvent> for ClassifyOpenHandler {
             target,
             size: *size,
             image_dimensions,
-            tab_only: *tab_only,
+            how: *how,
         });
         true
     }
@@ -1285,7 +1314,7 @@ mod tests {
             req: req1,
             path: script_path.clone(),
             size: Some(31),
-            tab_only: false,
+            how: OpenAs::Default,
         });
 
         let ev = rx.recv_timeout(Duration::from_secs(10)).unwrap();
@@ -1314,7 +1343,7 @@ mod tests {
             req: req2,
             path: img_path.clone(),
             size: Some(24),
-            tab_only: false,
+            how: OpenAs::Default,
         });
 
         let ev = rx.recv_timeout(Duration::from_secs(10)).unwrap();

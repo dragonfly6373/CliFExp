@@ -72,12 +72,21 @@ in `crates/clifexp/src/shell.rs`.
   - **Documents (adr/0023, PO decisions 2026-12-24; built by T051/T069/T074; design pages 4–7 `4_document_in_preview_pane.png`, `5_source_view_and_file_menu.png`, `6_document_window.png`, `7_document_window_source_view_and_menu.png`):** no floating document overlay and no document tabs on the desktop. Focusing a document previews it in the preview pane (formatted, capped, with a `Formatted | Source` switch and **Open in new window**). A double-click, right-click → Open (new Explorer entry context menu), `Enter`, `:open <file>` and `:tab <file>` open the document in its own window, with a header bar (Formatted | Source, title, find, `⋮` menu), a find bar, the `CONTENTS` panel and a hints footer (keys in adr/0023 §Decision 4). Markdown and HTML switch view mode with `v` or `:view`. The TUI keeps document tabs (PO, 2026-12-24).
   - **Document windows as built (T074, `crates/clifexp/src/ui/doc_window.rs`):** one immediate viewport per document, 960×720
     logical px by default (minimum 360×240), titled `<file> — clifexp`. Opening a document that already has a window focuses it;
-    at most 8 windows (the 9th gives `too many document windows`). Regions: a header (title, parent folder, find button, `⋮`
+    at most 8 windows, counted together with image windows (the 9th gives `too many windows`). Regions: a header (title, parent folder, find button, `⋮`
     menu with Reload `r`, Export as Text… (PDF documents, T056), Copy Path, Show in Explorer, Close `q`), the find bar under it
     (`/`; `Enter`/`Shift+Enter` next/previous, `Esc` closes), the `CONTENTS` panel on the right (`t`, only when the window is at
     least 720 px wide), the body (monospace rows with 16 px margins and a thin scrollbar; the wheel scrolls) and a footer with key
     hints and `Line l / total · pct%`. A window keeps the bytes it rendered, so a resize re-wraps the same text and only `r`
     re-reads the file. Closing the main window closes every document window without an extra prompt.
+  - **Image windows (adr/0023 §Amendment 2026-12-25, T123, `crates/clifexp/src/ui/image_window.rs`):** an image can also open in
+    its own OS window, 1024×768 logical px by default (minimum 360×280), titled `<file> (<i>/<n>) — clifexp`. It hosts the modal's
+    viewer (canvas, `<`/`>` arrows, zoom/fit/rotate/fullscreen pill, filmstrip shown by default and the dock hints) under a header
+    (title, parent folder, `⋮` menu with Copy Path, Show in Explorer, Close `q`). A window opens from right-click → **Open in New
+    Window** (images only), the modal pill's **Open in new window** button or `w` (the modal closes and the window keeps the gallery
+    position), the preview pane's **Open in new window** button for an image, and `:window [<file>]`. `Enter`, a double-click and
+    `:open <image>` follow `image.open_in` (`modal` by default; `window` opens a window). Opening an image that a window already
+    shows focuses that window. Each window has its own decode target, gallery (fixed when the window opens) and thumbnails; `f`
+    switches the OS window to fullscreen and hides the header and filmstrip. Closing the main window closes every image window.
   - **Confirm dialog** (and in v1.5 command palette & archive peek).
 
 ### Companion TUI (`clifexp-tui`, `ratatui`/`crossterm`)
@@ -107,11 +116,14 @@ ExplorerNormal ──':'──▶ CliCommand ──Enter──▶ dispatch(scrip
      │
      └── Enter on doc ──▶ DocumentTab(k) ── Alt+1 / :tab 1 / :tabclose ──▶ ExplorerNormal      (TUI)
      └── Enter on doc ──▶ DocumentWindow(id), a separate OS window; core focus stays put      (desktop, T074)
+     └── w in the modal, :window, Open in New Window ──▶ ImageWindow(id), a separate OS window   (desktop, T123)
 ```
 
 - Desktop document windows (T074) have their own key context, `DocumentWindow`. Keys typed in a window reach `update()` as
   `AppEvent::DocWindowKey` and never change the main window's focus or mode. The last focused window is remembered for
   main-window commands such as `:toc`.
+- Desktop image windows (T123) have the key context `ImageWindow`. Their keys arrive as `AppEvent::ImageWindowKey` and act on
+  that window only; the main window's focus, mode and image modal are unchanged.
 
 - `Focus::Cli(_)` captures all printable keys. `Esc` returns to the previous viewport mode without executing.
 - `:` and `/` are available from **every** viewport mode, including the image modal and document tabs (wireframe §3). Desktop document windows are the exception: there `/` opens the window's find bar and `:` does nothing.
@@ -174,7 +186,8 @@ drop columns in this order: perms, mtime, size.
 - `:tab <file>` and `:tabnew <file>` are aliases (BRD v2.1 FR-1.2b):
   - A bare `:tabnew` gives the error `Usage: :tabnew <file> (multiple Explorer tabs are not supported)`. A bare `:tab` gives `Usage: :tab <num|file>`.
   - Supported document/data files (md, html, pdf, csv, tsv, json, parquet, source/text) open in a new tab, or focus the existing tab for that file.
-  - Images open in the **floating image modal**, never in a tab (the gallery is built from the image's directory).
+  - Images open in the **floating image modal**, never in a tab (the gallery is built from the image's directory). On the desktop
+    with `image.open_in = "window"` they open in an image window instead (T123).
   - Directories, archives, binaries and other unsupported types give the error `cannot open <kind> in a tab: <file>`.
 - There is exactly one Explorer tab, which is pinned as tab 1 (FR-1.2a).
 - `:tabclose` / `:q` on a doc tab closes it and focuses the tab to its left.
@@ -252,6 +265,7 @@ appears in both pages.
 | `+`/`=` / `-` / `0` | Zoom in / out / fit (25 % steps, 10–800 %; T047) |
 | `r` | Rotate 90° clockwise |
 | `f` | Toggle fullscreen (the modal fills the viewport; the desktop hides the filmstrip) |
+| `w` | Open the image in its own window (desktop, T123); the TUI reports `windows need the desktop app` |
 | `Ctrl+h/j/k/l`, `Ctrl+←/↓/↑/→` (v1.5) | Pan when zoomed |
 
 > In v1.0 `h`/`l` mean previous/next, per the wireframe's "< Prev (h)  Next (l) >". In v1.5, panning while zoomed
@@ -316,6 +330,15 @@ draws the same rows as segmented buttons (a combo box for Zoom) with the selecte
 | `r` | Reload from disk |
 | `q`, `Ctrl+W`, OS close button | Close the window |
 | `Esc` | Clear the search |
+
+### Image window (desktop, T123)
+| Key | Action |
+|---|---|
+| `n`, `→`, `l` / `p`, `←`, `h` | Next / previous image (wraps) |
+| `+`/`=` / `-` / `0` | Zoom in / out / fit |
+| `r` | Rotate 90° clockwise |
+| `f` | Toggle OS fullscreen (hides the header and the filmstrip) |
+| `Esc`, `q`, `Ctrl+W`, OS close button | Close the window |
 
 ## 7. Visual Defaults
 

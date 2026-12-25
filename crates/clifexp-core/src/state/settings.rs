@@ -1,6 +1,6 @@
 use clifexp_platform::config::{
-    Config as FileConfig, Density, DocViewMode, IconTheme, SettingEdit, SettingValue, TabBarMode,
-    ZOOM_MAX_PERCENT, ZOOM_MIN_PERCENT,
+    Config as FileConfig, Density, DocViewMode, IconTheme, ImageOpenIn, SettingEdit, SettingValue,
+    TabBarMode, ZOOM_MAX_PERCENT, ZOOM_MIN_PERCENT,
 };
 
 use crate::event::{AppEvent, Effect};
@@ -25,6 +25,8 @@ pub enum SettingId {
     PreviewPane,
     /// View mode for Markdown and HTML documents (`[preview] doc_view`).
     DocView,
+    /// Where `Enter`, a double-click and `:open` show images on the desktop (`[image] open_in`).
+    ImageOpenIn,
     /// Desktop tab bar visibility (`[ui] tab_bar`).
     TabBar,
     /// Desktop Explorer row height (`[ui] density`).
@@ -37,11 +39,12 @@ pub enum SettingId {
 
 impl SettingId {
     /// Every setting in page order.
-    pub const ALL: [Self; 8] = [
+    pub const ALL: [Self; 9] = [
         Self::IconTheme,
         Self::ShowHidden,
         Self::PreviewPane,
         Self::DocView,
+        Self::ImageOpenIn,
         Self::TabBar,
         Self::Density,
         Self::Zoom,
@@ -56,6 +59,7 @@ impl SettingId {
             Self::ShowHidden => "Hidden files",
             Self::PreviewPane => "Preview pane",
             Self::DocView => "Markdown and HTML view",
+            Self::ImageOpenIn => "Open images in",
             Self::TabBar => "Tab bar",
             Self::Density => "Row density",
             Self::Zoom => "Zoom",
@@ -71,6 +75,9 @@ impl SettingId {
             Self::ShowHidden => "Show dot files; also the default at launch",
             Self::PreviewPane => "Show the preview pane beside the Explorer",
             Self::DocView => "How new documents and the preview open: formatted or as source",
+            Self::ImageOpenIn => {
+                "Enter, a double-click and :open show an image in the modal or in its own window"
+            }
             Self::TabBar => "auto: hidden while only the Explorer is open; always: always shown",
             Self::Density => "Explorer row height: comfortable (48 px) or compact (28 px)",
             Self::Zoom => "Zoom of the whole window; Ctrl + + / - / 0 change it too",
@@ -84,7 +91,9 @@ impl SettingId {
         match self {
             Self::IconTheme => !desktop,
             Self::ShowHidden | Self::PreviewPane | Self::DocView => true,
-            Self::TabBar | Self::Density | Self::Zoom | Self::RememberWindowSize => desktop,
+            Self::ImageOpenIn | Self::TabBar | Self::Density | Self::Zoom | Self::RememberWindowSize => {
+                desktop
+            }
         }
     }
 }
@@ -109,6 +118,7 @@ pub fn choices(id: SettingId) -> Vec<String> {
         SettingId::IconTheme => &["none", "unicode", "emoji"],
         SettingId::ShowHidden | SettingId::PreviewPane | SettingId::RememberWindowSize => &["off", "on"],
         SettingId::DocView => &["formatted", "source"],
+        SettingId::ImageOpenIn => &["modal", "window"],
         SettingId::TabBar => &["auto", "always"],
         SettingId::Density => &["comfortable", "compact"],
         SettingId::Zoom => return zoom_steps().map(|percent| format!("{percent}%")).collect(),
@@ -127,6 +137,7 @@ pub fn current(config: &FileConfig, id: SettingId) -> usize {
         SettingId::ShowHidden => usize::from(config.general.show_hidden),
         SettingId::PreviewPane => usize::from(config.preview.enabled),
         SettingId::DocView => usize::from(config.preview.doc_view == DocViewMode::Source),
+        SettingId::ImageOpenIn => usize::from(config.image.open_in == ImageOpenIn::Window),
         SettingId::TabBar => usize::from(config.ui.tab_bar == TabBarMode::Always),
         SettingId::Density => usize::from(config.ui.density == Density::Compact),
         SettingId::Zoom => zoom_steps()
@@ -238,6 +249,14 @@ pub(super) fn set(state: &mut AppState, id: SettingId, index: usize) -> Vec<Effe
                 },
             );
             (effects, text("preview", "doc_view", name))
+        }
+        SettingId::ImageOpenIn => {
+            state.config.file.image.open_in = if on {
+                ImageOpenIn::Window
+            } else {
+                ImageOpenIn::Modal
+            };
+            (Vec::new(), text("image", "open_in", &options[index]))
         }
         SettingId::TabBar => {
             state.config.file.ui.tab_bar = if on { TabBarMode::Always } else { TabBarMode::Auto };
@@ -466,6 +485,20 @@ mod tests {
             },
         );
         assert_eq!(state.config.file.ui.tab_bar, TabBarMode::Always);
+    }
+
+    #[test]
+    fn image_open_in_is_a_desktop_row_that_applies_live_and_persists() {
+        let mut state = state();
+        assert!(!settings_for(false).contains(&SettingId::ImageOpenIn));
+        assert!(set(&mut state, SettingId::ImageOpenIn, 1).is_empty());
+        assert_eq!(state.config.file.image.open_in, ImageOpenIn::Modal);
+        state.windows_supported = true;
+        assert_eq!(choices(SettingId::ImageOpenIn), ["modal", "window"]);
+        let effects = set(&mut state, SettingId::ImageOpenIn, 1);
+        assert_eq!(state.config.file.image.open_in, ImageOpenIn::Window);
+        assert_eq!(current(&state.config.file, SettingId::ImageOpenIn), 1);
+        assert_eq!(saved_edits(&effects), [text("image", "open_in", "window")]);
     }
 
     #[test]

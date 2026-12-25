@@ -43,7 +43,7 @@ Name: **`clifexp`** (primary desktop binary, crate prefix, repo slug) and **`cli
 | FR-2.3 | Multi-select (`Space`, `:mark <glob>`), `$SEL` / `$DIR`, `&&` and `;` chaining incl. UI commands (`cd`) | v1.5 | command-language.md §6–7 |
 | FR-2.4 | Fuzzy palette for commands/flags/paths/bookmarks; `:undo` / `:redo` for local `mv cp rename trash` | v1.5 | command-language.md §9, architecture.md §6 |
 | FR-2.5 | Trailing `&` → background task with status-bar progress | v2.0 | command-language.md §8, architecture.md §5 |
-| FR-3.1 | Floating centered image modal (`png jpg jpeg gif webp bmp`) | v1.0 | previews-and-renderers.md §2 |
+| FR-3.1 | Floating centered image modal (`png jpg jpeg gif webp bmp`); on the desktop also image windows (`image.open_in`, `:window`, T123) | v1.0 | previews-and-renderers.md §2, ui-layout-and-state.md §1 |
 | FR-3.2 | Desktop GUI: native GPU texture rendering (`egui`); `clifexp-tui`: Kitty / Sixel / iTerm2 + half-block/ASCII fallback | v1.0 | previews-and-renderers.md §2.2, adr/0020, adr/0014 |
 | FR-3.3 | Gallery `n`/`→`/`:next`, `p`/`←`/`:prev`, `Esc`/`:close` | v1.0 | previews-and-renderers.md §2.3 |
 | FR-3.4 | Image info footer (resolution, color type, size, EXIF), zoom/pan (v1.5); `:diffimg` (v2.0) | v1.5 / v2.0 | previews-and-renderers.md §2.4 |

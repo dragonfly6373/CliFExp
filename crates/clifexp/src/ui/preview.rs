@@ -20,6 +20,11 @@ pub fn is_document(path: &std::path::Path) -> bool {
     classify_by_extension(path).is_some_and(|target| target.is_doc_tab())
 }
 
+#[must_use]
+pub fn is_image(path: &std::path::Path) -> bool {
+    classify_by_extension(path).is_some_and(|target| target.is_image())
+}
+
 fn title(ui: &mut Ui, name: &str, kind: &str, detail: &str) {
     ui.vertical(|ui| {
         ui.add(egui::Label::new(RichText::new(name).strong().size(15.0)).truncate());
@@ -57,7 +62,17 @@ pub fn show(ui: &mut Ui, state: &AppState, ui_state: &mut UiState, intents: &mut
                 .color(theme::file_color(kind.icon, weak)),
         );
         let document = preview.pinned.is_none() && is_document(target);
-        if document {
+        let image = preview.pinned.is_none() && is_image(target);
+        if image {
+            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                if flat_icon(ui, ICON_OPEN_IN_NEW, true, "Open in new window").clicked() {
+                    intents.push(AppEvent::Action(Action::OpenInWindow));
+                }
+                ui.with_layout(Layout::left_to_right(Align::Center), |ui| {
+                    title(ui, &name, &kind.label, &detail);
+                });
+            });
+        } else if document {
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                 if flat_icon(ui, ICON_OPEN_IN_NEW, true, "Open in new window (Enter)").clicked() {
                     intents.push(AppEvent::Action(Action::OpenSelected));

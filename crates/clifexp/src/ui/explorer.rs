@@ -4,10 +4,11 @@ use std::time::SystemTime;
 
 use clifexp_core::event::AppEvent;
 use clifexp_core::state::{
-    AppState, ExplorerState, Focus, Overlay, match_indices_with, new_matcher, parse_pattern,
+    Action, AppState, ExplorerState, Focus, Overlay, match_indices_with, new_matcher, parse_pattern,
 };
 use clifexp_platform::git::GitBadge;
 use clifexp_platform::meta::{Entry, EntryKind};
+use clifexp_render::classify::classify_by_extension;
 use egui::text::{LayoutJob, TextFormat};
 use egui::{
     Align2, Color32, CornerRadius, FontFamily, FontId, Pos2, Rect, Response, ScrollArea, Sense, Stroke,
@@ -565,13 +566,30 @@ fn tile(
 }
 
 pub const ENTRY_MENU_WIDTH: f32 = 220.0;
-pub const ENTRY_MENU: [(&str, &str); 2] = [("Open", "Enter"), ("Properties", "Alt+Enter")];
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum EntryCommand {
+    Open,
+    OpenInWindow,
+    Properties,
+}
+
+#[must_use]
+pub fn entry_menu_items(path: &std::path::Path) -> Vec<(&'static str, &'static str, EntryCommand)> {
+    let mut items = vec![("Open", "Enter", EntryCommand::Open)];
+    if classify_by_extension(path).is_some_and(|target| target.is_image()) {
+        items.push(("Open in New Window", "", EntryCommand::OpenInWindow));
+    }
+    items.push(("Properties", "Alt+Enter", EntryCommand::Properties));
+    items
+}
 
 fn entry_menu(response: &Response, row: usize, path: &std::path::Path, intents: &mut Vec<AppEvent>) {
     let _ = response.context_menu(|ui| {
         ui.set_width(ENTRY_MENU_WIDTH);
-        for (index, (label, hint)) in ENTRY_MENU.into_iter().enumerate() {
-            if index > 0 {
+        let items = entry_menu_items(path);
+        let last = items.len() - 1;
+        for (index, (label, hint, command)) in items.into_iter().enumerate() {
+            if index == last {
                 ui.separator();
             }
             let clicked = ui
@@ -583,10 +601,10 @@ fn entry_menu(response: &Response, row: usize, path: &std::path::Path, intents: 
                 )
                 .clicked();
             if clicked {
-                intents.push(if index == 0 {
-                    AppEvent::OpenRow(row)
-                } else {
-                    AppEvent::ShowProperties(path.to_path_buf())
+                intents.push(match command {
+                    EntryCommand::Open => AppEvent::OpenRow(row),
+                    EntryCommand::OpenInWindow => AppEvent::Action(Action::OpenInWindow),
+                    EntryCommand::Properties => AppEvent::ShowProperties(path.to_path_buf()),
                 });
                 ui.close();
             }
@@ -597,6 +615,18 @@ fn entry_menu(response: &Response, row: usize, path: &std::path::Path, intents: 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn entry_menu_offers_a_new_window_for_images_only() {
+        let labels = |name: &str| -> Vec<&str> {
+            entry_menu_items(std::path::Path::new(name))
+                .into_iter()
+                .map(|(label, _, _)| label)
+                .collect()
+        };
+        assert_eq!(labels("cat.png"), ["Open", "Open in New Window", "Properties"]);
+        assert_eq!(labels("notes.md"), ["Open", "Properties"]);
+    }
 
     #[test]
     fn visible_range_clamps_to_row_count() {

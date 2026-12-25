@@ -13,6 +13,8 @@ mod doc_windows;
 mod filter;
 mod help;
 mod history;
+mod image_hosts;
+mod image_windows;
 mod keymap;
 mod output_links;
 mod output_panel;
@@ -32,11 +34,12 @@ pub use doc_view::{
     ViewModes, match_margin, reveal, toc_columns, view_modes,
 };
 pub use doc_windows::{
-    DEFAULT_DOC_WINDOW_SIZE, DocHost, DocWindow, DocWindowId, DocWindows, MAX_DOC_WINDOWS, NO_DOC_WINDOW,
-    TOO_MANY_DOC_WINDOWS,
+    DEFAULT_DOC_WINDOW_SIZE, DocHost, DocWindow, DocWindowId, DocWindows, MAX_WINDOWS, NO_DOC_WINDOW,
+    TOO_MANY_WINDOWS,
 };
 pub use filter::{filter_entries, match_indices_with, new_matcher, parse_pattern};
 pub use history::{NAV_HISTORY_LIMIT, NavHistory, NavMove};
+pub use image_windows::{ImageHost, ImageWindow, ImageWindowId, ImageWindows, WINDOWS_DESKTOP_ONLY};
 pub use keymap::{
     Action, ChordBinding, DOCUMENT_TAB_BINDINGS, DOCUMENT_TAB_CHORDS, DOCUMENT_WINDOW_BINDINGS,
     EXPLORER_BINDINGS, EXPLORER_CHORDS, GLOBAL_BINDINGS, GLOBAL_CHORDS, IMAGE_MODAL_BINDINGS, KeyBinding,

@@ -135,7 +135,7 @@ hosts the modal's viewer (canvas, `<`/`>` gallery arrows, zoom/fit/rotate/fullsc
    It is shown in the Settings tab. The TUI ignores it and always uses the modal.
 3. **The filmstrip is shown by default** in an image window (PO), as in the modal; `f` (OS fullscreen) hides it as the modal's
    fullscreen does.
-4. Image and document windows share one registry and its limit of 8 windows; opening an image that a window shows focuses it.
+4. Image and document windows share the limit of 8 windows (`too many windows`); opening an image that a window shows focuses it.
    The window's keys are the modal's keys plus `Esc`/`q`/`Ctrl+W` to close.
 5. T123 amends `configuration.md` §1 (`image.open_in`), `ui-layout-and-state.md` §2/§3/§4/§6 and `command-language.md` §5 (`:window`)
    when it is built.

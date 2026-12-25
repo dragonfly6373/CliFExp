@@ -157,6 +157,10 @@ Commands that start with `:` act on CliFExp itself; type them on the command lin
 
 `:open [file]`: open the selection or a file.
 
+### :window
+
+`:window [file]`: open the selection, the viewed image or a file in its own window (desktop).
+
 ### :close
 
 `:close` (also `:q`): close the modal or tab; quit from the Explorer.

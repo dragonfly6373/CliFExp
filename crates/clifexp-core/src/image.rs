@@ -194,16 +194,25 @@ impl DecodeImageHandler {
 impl EffectHandler<Effect, AppEvent> for DecodeImageHandler {
     fn handle(&self, effect: &Effect, cancel: &CancelToken, tx: &Sender<AppEvent>) -> bool {
         match effect {
-            Effect::DecodeImage { req, path, target } => {
+            Effect::DecodeImage {
+                host,
+                req,
+                path,
+                target,
+            } => {
                 if cancel.is_cancelled() {
                     return true;
                 }
                 if let Some(result) = self.load(path, *target, cancel) {
-                    let _ = tx.send(AppEvent::ImageDecoded { req: *req, result });
+                    let _ = tx.send(AppEvent::ImageDecoded {
+                        host: *host,
+                        req: *req,
+                        result,
+                    });
                 }
                 true
             }
-            Effect::DecodeThumbnails { paths, size } => {
+            Effect::DecodeThumbnails { host, paths, size } => {
                 for path in paths {
                     if cancel.is_cancelled() {
                         break;
@@ -213,6 +222,7 @@ impl EffectHandler<Effect, AppEvent> for DecodeImageHandler {
                         break;
                     }
                     let _ = tx.send(AppEvent::ThumbnailDecoded {
+                        host: *host,
                         path: path.clone(),
                         result,
                     });
@@ -242,6 +252,7 @@ mod tests {
     use super::*;
     use crate::event::{EffectRegistry, WorkerPool};
     use crate::input::{KeyCode, KeyInput, KeyModifiers};
+    use crate::state::ImageHost;
     use crate::state::{AppState, ImageModalState, Overlay, ReqSlot, update};
 
     fn image(width: u32, height: u32) -> DecodedImage {
@@ -321,6 +332,7 @@ mod tests {
         let mut slot = ReqSlot::new();
         for name in ["a.png", "b.png", "a.png", "b.png"] {
             let effect = Effect::DecodeImage {
+                host: ImageHost::Modal,
                 req: slot.next(),
                 path: PathBuf::from(name),
                 target: DEFAULT_IMAGE_TARGET,
@@ -347,6 +359,7 @@ mod tests {
         assert!(handler.handle(&prefetch, &CancelToken::new(), &tx));
         assert!(rx.try_recv().is_err());
         let decode = Effect::DecodeImage {
+            host: ImageHost::Modal,
             req: ReqSlot::new().next(),
             path: PathBuf::from("b.png"),
             target: DEFAULT_IMAGE_TARGET,
@@ -377,6 +390,7 @@ mod tests {
         let cancel = CancelToken::new();
         cancel.cancel();
         let decode = Effect::DecodeImage {
+            host: ImageHost::Modal,
             req: ReqSlot::new().next(),
             path: PathBuf::from("a.png"),
             target: DEFAULT_IMAGE_TARGET,
@@ -392,6 +406,7 @@ mod tests {
         let (tx, rx) = crossbeam_channel::unbounded();
         for _ in 0..2 {
             let decode = Effect::DecodeImage {
+                host: ImageHost::Modal,
                 req: ReqSlot::new().next(),
                 path: PathBuf::from("bad.png"),
                 target: DEFAULT_IMAGE_TARGET,
@@ -454,6 +469,7 @@ mod tests {
         let (handler, calls) = counting_handler();
         let (tx, rx) = crossbeam_channel::unbounded();
         let effect = Effect::DecodeThumbnails {
+            host: ImageHost::Modal,
             paths: vec![PathBuf::from("a.png"), PathBuf::from("bad.png")],
             size: THUMBNAIL_SIZE,
         };

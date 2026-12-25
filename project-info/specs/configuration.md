@@ -27,6 +27,8 @@ doc_view = "formatted"        # formatted | source: first view of Markdown/HTML 
 [image]
 protocol = "auto"             # auto|kitty|sixel|iterm2|halfblocks|ascii|none  (adr/0014)
 modal_percent = 80
+open_in = "modal"             # desktop (T123, adr/0023 amendment): Enter, double-click and :open show images in the modal | a window
+                              # (an image window); listed in the Settings tab. The TUI ignores it. Unknown values are a parse error.
 
 [ui]
 icon_theme = "none"           # TUI Explorer icons (T059): none | unicode (1-cell symbols) | emoji (2-cell color emoji).

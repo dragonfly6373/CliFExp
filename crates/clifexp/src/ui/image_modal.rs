@@ -5,7 +5,7 @@ use std::sync::Arc;
 
 use clifexp_core::event::AppEvent;
 use clifexp_core::image::DecodedImage;
-use clifexp_core::state::{Action, AppState, ImageModalState, Overlay};
+use clifexp_core::state::{Action, ImageHost, ImageModalState, Overlay};
 use egui::{
     Align2, Button, Color32, ColorImage, CornerRadius, FontId, Id, Order, Rect, RichText, Sense, Stroke,
     TextureHandle, TextureOptions, Ui, UiBuilder, Vec2, pos2, vec2,
@@ -13,7 +13,7 @@ use egui::{
 use egui_material_icons::MaterialIcon;
 use egui_material_icons::icons::{
     ICON_BROKEN_IMAGE, ICON_CHEVRON_LEFT, ICON_CHEVRON_RIGHT, ICON_FIT_SCREEN, ICON_FULLSCREEN,
-    ICON_FULLSCREEN_EXIT, ICON_IMAGE, ICON_ROTATE_RIGHT, ICON_ZOOM_IN, ICON_ZOOM_OUT,
+    ICON_FULLSCREEN_EXIT, ICON_IMAGE, ICON_OPEN_IN_NEW, ICON_ROTATE_RIGHT, ICON_ZOOM_IN, ICON_ZOOM_OUT,
 };
 
 use super::DrawCtx;
@@ -29,7 +29,8 @@ const DOCK_HEIGHT: f32 = 128.0;
 const HINTS_HEIGHT: f32 = 30.0;
 const ARROW: Vec2 = vec2(44.0, 44.0);
 const PILL_HEIGHT: f32 = 40.0;
-const HINTS: &str = "h / Left previous  ·  l / Right next  ·  + zoom in  ·  0 fit  ·  r rotate  ·  f fullscreen  ·  Esc close preview";
+const MODAL_HINTS: &str = "h / Left previous  ·  l / Right next  ·  + zoom in  ·  0 fit  ·  r rotate  ·  f fullscreen  ·  w new window  ·  Esc close preview";
+pub const WINDOW_HINTS: &str = "h / Left previous  ·  l / Right next  ·  + zoom in  ·  0 fit  ·  r rotate  ·  f fullscreen  ·  Esc close window";
 
 #[derive(Default)]
 pub struct ImageTextures {
@@ -47,7 +48,7 @@ impl std::fmt::Debug for ImageTextures {
 }
 
 impl ImageTextures {
-    fn clear(&mut self) {
+    pub fn clear(&mut self) {
         self.current = None;
         self.thumbs.clear();
     }
@@ -92,67 +93,79 @@ pub fn show(ui: &Ui, ctx: &mut DrawCtx<'_>, central: Rect) {
     } else {
         central
     };
-    let canvas = canvas_rect(area, modal.fullscreen);
-    let ppp = ui.ctx().pixels_per_point();
-    let wanted = view_box(canvas, ppp);
-    if wanted != state.image_target {
-        ctx.intents.push(AppEvent::ImageViewport {
-            width: wanted.0,
-            height: wanted.1,
-        });
-    }
     let _ = egui::Area::new(Id::unique("image-modal"))
         .order(Order::Foreground)
         .fixed_pos(area.min)
         .constrain(false)
         .show(ui.ctx(), |ui| {
             let _ = ui.allocate_rect(area, Sense::click());
-            ui.painter().rect_filled(area, 0.0, BACKDROP);
-            body(ui, state, modal, canvas, ppp, &mut ctx.ui_state.textures);
-            if modal.gallery.len() > 1 {
-                arrows(ui, canvas, ctx.intents);
-            }
-            if modal.decoded.is_some() {
-                toolbar(ui, state, modal, canvas, ctx.intents);
-            }
-            if modal.fullscreen {
-                ctx.ui_state.textures.thumbs.clear();
-            } else {
-                dock(ui, modal, area, &mut ctx.ui_state.textures, ctx.intents);
-            }
+            let viewer = Viewer {
+                state: modal,
+                host: ImageHost::Modal,
+                target: state.image_target,
+                pop_out: state.windows_supported,
+                hints: MODAL_HINTS,
+            };
+            viewer.show(ui, area, &mut ctx.ui_state.textures, ctx.intents);
         });
 }
 
-fn body(
-    ui: &mut Ui,
-    state: &AppState,
-    modal: &ImageModalState,
-    canvas: Rect,
-    ppp: f32,
-    textures: &mut ImageTextures,
-) {
-    if let Some(err) = &modal.error {
-        textures.current = None;
-        centered_message(ui, canvas, ICON_BROKEN_IMAGE, err, viewer::ERROR);
-        return;
+pub struct Viewer<'a> {
+    pub state: &'a ImageModalState,
+    pub host: ImageHost,
+    pub target: (u32, u32),
+    pub pop_out: bool,
+    pub hints: &'a str,
+}
+
+impl Viewer<'_> {
+    pub fn show(&self, ui: &mut Ui, area: Rect, textures: &mut ImageTextures, intents: &mut Vec<AppEvent>) {
+        let canvas = canvas_rect(area, self.state.fullscreen);
+        let ppp = ui.ctx().pixels_per_point();
+        let wanted = view_box(canvas, ppp);
+        if wanted != self.target {
+            intents.push(viewport_event(self.host, wanted));
+        }
+        ui.painter().rect_filled(area, 0.0, BACKDROP);
+        self.body(ui, canvas, ppp, textures);
+        if self.state.gallery.len() > 1 {
+            arrows(ui, canvas, self.host, intents);
+        }
+        if self.state.decoded.is_some() {
+            self.toolbar(ui, canvas, intents);
+        }
+        if self.state.fullscreen {
+            textures.thumbs.clear();
+        } else {
+            self.dock(ui, area, textures, intents);
+        }
     }
-    let Some(image) = &modal.decoded else {
-        let _ = ui.put(
-            Rect::from_center_size(canvas.center(), Vec2::splat(32.0)),
-            egui::Spinner::new().size(32.0).color(viewer::TEXT),
-        );
-        return;
-    };
-    let texture = texture_for(ui, &mut textures.current, image, "image-modal");
-    let Some(size) = display_size(modal, state.image_target, ppp) else {
-        return;
-    };
-    let rect = Rect::from_center_size(canvas.center(), size);
-    let mut clipped = ui.new_child(UiBuilder::new().max_rect(canvas));
-    clipped.set_clip_rect(canvas.intersect(ui.clip_rect()));
-    egui::Image::from_texture((texture.id(), size))
-        .rotate(f32::from(modal.quarter_turns) * FRAC_PI_2, Vec2::splat(0.5))
-        .paint_at(&clipped, rect);
+
+    fn body(&self, ui: &mut Ui, canvas: Rect, ppp: f32, textures: &mut ImageTextures) {
+        let image_state = self.state;
+        if let Some(err) = &image_state.error {
+            textures.current = None;
+            centered_message(ui, canvas, ICON_BROKEN_IMAGE, err, viewer::ERROR);
+            return;
+        }
+        let Some(image) = &image_state.decoded else {
+            let _ = ui.put(
+                Rect::from_center_size(canvas.center(), Vec2::splat(32.0)),
+                egui::Spinner::new().size(32.0).color(viewer::TEXT),
+            );
+            return;
+        };
+        let texture = texture_for(ui, &mut textures.current, image, "image-viewer");
+        let Some(size) = display_size(image_state, self.target, ppp) else {
+            return;
+        };
+        let rect = Rect::from_center_size(canvas.center(), size);
+        let mut clipped = ui.new_child(UiBuilder::new().max_rect(canvas));
+        clipped.set_clip_rect(canvas.intersect(ui.clip_rect()));
+        egui::Image::from_texture((texture.id(), size))
+            .rotate(f32::from(image_state.quarter_turns) * FRAC_PI_2, Vec2::splat(0.5))
+            .paint_at(&clipped, rect);
+    }
 }
 
 fn texture_for<'a>(
@@ -204,143 +217,160 @@ fn chrome_button(ui: &mut Ui, rect: Rect, glyph: MaterialIcon, hint: &str) -> bo
     .clicked()
 }
 
-fn arrows(ui: &mut Ui, canvas: Rect, intents: &mut Vec<AppEvent>) {
+fn action_event(host: ImageHost, action: Action) -> AppEvent {
+    match host {
+        ImageHost::Modal => AppEvent::Action(action),
+        ImageHost::Window(id) => AppEvent::ImageWindowAction { id, action },
+    }
+}
+
+fn viewport_event(host: ImageHost, (width, height): (u32, u32)) -> AppEvent {
+    match host {
+        ImageHost::Modal => AppEvent::ImageViewport { width, height },
+        ImageHost::Window(id) => AppEvent::ImageWindowViewport { id, width, height },
+    }
+}
+
+fn select_event(host: ImageHost, index: usize) -> AppEvent {
+    match host {
+        ImageHost::Modal => AppEvent::SelectImage(index),
+        ImageHost::Window(id) => AppEvent::ImageWindowSelect { id, index },
+    }
+}
+
+fn arrows(ui: &mut Ui, canvas: Rect, host: ImageHost, intents: &mut Vec<AppEvent>) {
     let y = canvas.center().y;
     let left = Rect::from_center_size(pos2(canvas.left() + ARROW.x / 2.0 + 8.0, y), ARROW);
     let right = Rect::from_center_size(pos2(canvas.right() - ARROW.x / 2.0 - 8.0, y), ARROW);
     if chrome_button(ui, left, ICON_CHEVRON_LEFT, "Previous image (h, ←)") {
-        intents.push(AppEvent::Action(Action::ImagePrev));
+        intents.push(action_event(host, Action::ImagePrev));
     }
     if chrome_button(ui, right, ICON_CHEVRON_RIGHT, "Next image (l, →)") {
-        intents.push(AppEvent::Action(Action::ImageNext));
+        intents.push(action_event(host, Action::ImageNext));
     }
 }
 
-fn toolbar(
-    ui: &mut Ui,
-    state: &AppState,
-    modal: &ImageModalState,
-    canvas: Rect,
-    intents: &mut Vec<AppEvent>,
-) {
-    let percent = modal
-        .display_percent(state.image_target)
-        .map_or_else(|| "—".to_owned(), |p| format!("{p}%"));
-    let items: [(MaterialIcon, &str, Action); 5] = [
-        (ICON_ZOOM_OUT, "Zoom out (-)", Action::ImageZoomOut),
-        (ICON_ZOOM_IN, "Zoom in (+)", Action::ImageZoomIn),
-        (ICON_FIT_SCREEN, "Fit (0)", Action::ImageZoomFit),
-        (ICON_ROTATE_RIGHT, "Rotate (r)", Action::ImageRotate),
-        (
-            if modal.fullscreen {
-                ICON_FULLSCREEN_EXIT
-            } else {
-                ICON_FULLSCREEN
-            },
-            "Full screen (f)",
-            Action::ImageFullscreen,
-        ),
-    ];
-    let button = PILL_HEIGHT;
-    let label_width = 64.0;
-    let width = button * 5.0 + label_width + 24.0;
-    let pill = Rect::from_center_size(
-        pos2(canvas.center().x, canvas.bottom() - PILL_HEIGHT / 2.0 - 8.0),
-        vec2(width, PILL_HEIGHT),
-    );
-    ui.painter().rect_filled(pill, CornerRadius::same(8), CHROME);
-    let mut x = pill.left() + 8.0;
-    for (index, (glyph, hint, action)) in items.into_iter().enumerate() {
-        if index == 1 {
-            let label = Rect::from_min_size(pos2(x, pill.top()), vec2(label_width, PILL_HEIGHT));
-            let _ = ui.painter().text(
-                label.center(),
-                Align2::CENTER_CENTER,
-                &percent,
-                FontId::proportional(15.0),
-                viewer::TEXT,
-            );
-            x += label_width;
+impl Viewer<'_> {
+    fn toolbar(&self, ui: &mut Ui, canvas: Rect, intents: &mut Vec<AppEvent>) {
+        let image_state = self.state;
+        let percent = image_state
+            .display_percent(self.target)
+            .map_or_else(|| "—".to_owned(), |p| format!("{p}%"));
+        let mut items: Vec<(MaterialIcon, &str, Action)> = vec![
+            (ICON_ZOOM_OUT, "Zoom out (-)", Action::ImageZoomOut),
+            (ICON_ZOOM_IN, "Zoom in (+)", Action::ImageZoomIn),
+            (ICON_FIT_SCREEN, "Fit (0)", Action::ImageZoomFit),
+            (ICON_ROTATE_RIGHT, "Rotate (r)", Action::ImageRotate),
+            (
+                if image_state.fullscreen {
+                    ICON_FULLSCREEN_EXIT
+                } else {
+                    ICON_FULLSCREEN
+                },
+                "Full screen (f)",
+                Action::ImageFullscreen,
+            ),
+        ];
+        if self.pop_out {
+            items.push((ICON_OPEN_IN_NEW, "Open in new window (w)", Action::ImagePopOut));
         }
-        if index == 2 {
-            let sep_x = x + 4.0;
-            ui.painter().line_segment(
-                [pos2(sep_x, pill.top() + 10.0), pos2(sep_x, pill.bottom() - 10.0)],
-                Stroke::new(1.0, viewer::DIVIDER),
-            );
-            x += 8.0;
+        let button = PILL_HEIGHT;
+        let label_width = 64.0;
+        #[allow(clippy::cast_precision_loss)]
+        let width = button * items.len() as f32 + label_width + 24.0;
+        let pill = Rect::from_center_size(
+            pos2(canvas.center().x, canvas.bottom() - PILL_HEIGHT / 2.0 - 8.0),
+            vec2(width, PILL_HEIGHT),
+        );
+        ui.painter().rect_filled(pill, CornerRadius::same(8), CHROME);
+        let mut x = pill.left() + 8.0;
+        for (index, (glyph, hint, action)) in items.into_iter().enumerate() {
+            if index == 1 {
+                let label = Rect::from_min_size(pos2(x, pill.top()), vec2(label_width, PILL_HEIGHT));
+                let _ = ui.painter().text(
+                    label.center(),
+                    Align2::CENTER_CENTER,
+                    &percent,
+                    FontId::proportional(15.0),
+                    viewer::TEXT,
+                );
+                x += label_width;
+            }
+            if index == 2 {
+                let sep_x = x + 4.0;
+                ui.painter().line_segment(
+                    [pos2(sep_x, pill.top() + 10.0), pos2(sep_x, pill.bottom() - 10.0)],
+                    Stroke::new(1.0, viewer::DIVIDER),
+                );
+                x += 8.0;
+            }
+            let rect = Rect::from_min_size(pos2(x, pill.top()), vec2(button, PILL_HEIGHT)).shrink(3.0);
+            let clicked = ui
+                .put(
+                    rect,
+                    Button::new(glyph.rich_text().size(22.0).color(viewer::TEXT)).frame(false),
+                )
+                .on_hover_text(hint)
+                .clicked();
+            if clicked {
+                intents.push(action_event(self.host, action));
+            }
+            x += button;
         }
-        let rect = Rect::from_min_size(pos2(x, pill.top()), vec2(button, PILL_HEIGHT)).shrink(3.0);
-        let clicked = ui
-            .put(
-                rect,
-                Button::new(glyph.rich_text().size(22.0).color(viewer::TEXT)).frame(false),
-            )
-            .on_hover_text(hint)
-            .clicked();
-        if clicked {
-            intents.push(AppEvent::Action(action));
-        }
-        x += button;
     }
-}
 
-#[allow(clippy::cast_precision_loss)]
-fn dock(
-    ui: &mut Ui,
-    modal: &ImageModalState,
-    area: Rect,
-    textures: &mut ImageTextures,
-    intents: &mut Vec<AppEvent>,
-) {
-    let dock = Rect::from_min_max(pos2(area.left(), area.bottom() - DOCK_HEIGHT), area.max);
-    ui.painter().rect_filled(dock, 0.0, DOCK_FILL);
-    let range = modal.filmstrip_range();
-    let count = range.len() as f32;
-    let strip_width = count * THUMB.x + (count - 1.0).max(0.0) * THUMB_GAP;
-    let strip_top = dock.top() + (DOCK_HEIGHT - HINTS_HEIGHT - THUMB.y) / 2.0;
-    let mut x = dock.center().x - strip_width / 2.0;
-    textures
-        .thumbs
-        .retain(|path, _| modal.thumbnails.contains_key(path));
-    for index in range {
-        let path = &modal.gallery[index];
-        let rect = Rect::from_min_size(pos2(x, strip_top), THUMB);
-        thumbnail(ui, rect, path, modal.thumbnails.get(path), textures);
-        if index == modal.index {
-            ui.painter().rect_stroke(
-                rect.expand(2.0),
-                CornerRadius::same(4),
-                Stroke::new(3.0, ACCENT),
-                egui::StrokeKind::Outside,
-            );
+    #[allow(clippy::cast_precision_loss)]
+    fn dock(&self, ui: &mut Ui, area: Rect, textures: &mut ImageTextures, intents: &mut Vec<AppEvent>) {
+        let image_state = self.state;
+        let dock = Rect::from_min_max(pos2(area.left(), area.bottom() - DOCK_HEIGHT), area.max);
+        ui.painter().rect_filled(dock, 0.0, DOCK_FILL);
+        let range = image_state.filmstrip_range();
+        let count = range.len() as f32;
+        let strip_width = count * THUMB.x + (count - 1.0).max(0.0) * THUMB_GAP;
+        let strip_top = dock.top() + (DOCK_HEIGHT - HINTS_HEIGHT - THUMB.y) / 2.0;
+        let mut x = dock.center().x - strip_width / 2.0;
+        textures
+            .thumbs
+            .retain(|path, _| image_state.thumbnails.contains_key(path));
+        for index in range {
+            let path = &image_state.gallery[index];
+            let rect = Rect::from_min_size(pos2(x, strip_top), THUMB);
+            thumbnail(ui, rect, path, image_state.thumbnails.get(path), textures);
+            if index == image_state.index {
+                ui.painter().rect_stroke(
+                    rect.expand(2.0),
+                    CornerRadius::same(4),
+                    Stroke::new(3.0, ACCENT),
+                    egui::StrokeKind::Outside,
+                );
+            }
+            let response = ui.interact(rect, ui.scope_id().with(("filmstrip", index)), Sense::click());
+            if response.clicked() {
+                intents.push(select_event(self.host, index));
+            }
+            let _ = response.on_hover_text(file_name(path));
+            x += THUMB.x + THUMB_GAP;
         }
-        let response = ui.interact(rect, ui.scope_id().with(("filmstrip", index)), Sense::click());
-        if response.clicked() {
-            intents.push(AppEvent::SelectImage(index));
-        }
-        let _ = response.on_hover_text(file_name(path));
-        x += THUMB.x + THUMB_GAP;
+        let hints = Rect::from_min_max(
+            pos2(dock.left() + 16.0, dock.bottom() - HINTS_HEIGHT),
+            pos2(dock.right() - 16.0, dock.bottom()),
+        );
+        let weak = viewer::WEAK;
+        let _ = ui.painter().text(
+            hints.left_center(),
+            Align2::LEFT_CENTER,
+            self.hints,
+            FontId::proportional(13.0),
+            weak,
+        );
+        let _ = ui.painter().text(
+            hints.right_center(),
+            Align2::RIGHT_CENTER,
+            format!("{} of {}", image_state.index + 1, image_state.gallery.len()),
+            FontId::proportional(13.0),
+            weak,
+        );
     }
-    let hints = Rect::from_min_max(
-        pos2(dock.left() + 16.0, dock.bottom() - HINTS_HEIGHT),
-        pos2(dock.right() - 16.0, dock.bottom()),
-    );
-    let weak = viewer::WEAK;
-    let _ = ui.painter().text(
-        hints.left_center(),
-        Align2::LEFT_CENTER,
-        HINTS,
-        FontId::proportional(13.0),
-        weak,
-    );
-    let _ = ui.painter().text(
-        hints.right_center(),
-        Align2::RIGHT_CENTER,
-        format!("{} of {}", modal.index + 1, modal.gallery.len()),
-        FontId::proportional(13.0),
-        weak,
-    );
 }
 
 fn thumbnail(

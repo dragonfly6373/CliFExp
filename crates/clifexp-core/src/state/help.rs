@@ -5,7 +5,7 @@ use clifexp_render::code::CodeStyle;
 use clifexp_render::doc::StyledDoc;
 use clifexp_render::markdown;
 
-use crate::state::keymap::KeyContext;
+use crate::state::keymap::{Action, KeyContext};
 use crate::state::shortcuts::{ShortcutRow, ShortcutScope, ShortcutSection, shortcut_catalogue};
 use crate::state::ui_commands::{UI_COMMANDS, UiCommand, lookup};
 
@@ -34,7 +34,9 @@ impl Surface {
             (_, ShortcutScope::CommandLine) => true,
             (Self::Desktop, ShortcutScope::Keymap(ctx)) => !matches!(ctx, KeyContext::DocumentTab),
             (Self::Desktop, ShortcutScope::Desktop) => true,
-            (Self::Terminal, ShortcutScope::Keymap(ctx)) => !matches!(ctx, KeyContext::DocumentWindow),
+            (Self::Terminal, ShortcutScope::Keymap(ctx)) => {
+                !matches!(ctx, KeyContext::DocumentWindow | KeyContext::ImageWindow)
+            }
             (Self::Terminal, ShortcutScope::Desktop) => false,
         }
     }
@@ -44,6 +46,7 @@ pub(super) fn shortcut_rows(surface: Surface) -> Vec<ShortcutRow> {
     shortcut_catalogue()
         .into_iter()
         .filter(|row| surface.shows(row.scope))
+        .filter(|row| surface == Surface::Desktop || row.action != Some(Action::ImagePopOut))
         .collect()
 }
 

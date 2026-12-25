@@ -256,7 +256,7 @@ there, highlighted from a fresh parser state with 200 lines of lookback (approxi
 request id, and the first visible line maps to its source line and back, so the anchor line stays on top. `AppState.windows_supported`
 (set by the desktop) turns document opens into a document window with the pane's view mode instead of a tab (T074).
 
-Document windows (T074, desktop only): `AppState.windows: DocWindows` (`state/doc_windows.rs`) holds at most `MAX_DOC_WINDOWS` (8)
+Document windows (T074, desktop only): `AppState.windows: DocWindows` (`state/doc_windows.rs`) holds at most `MAX_WINDOWS` (8, shared with image windows)
 `DocWindow { id, source, canonical, title, view: DocView, rows, find_open, focus_seq }`, deduplicated by canonical path (opening an
 open document bumps `focus_seq`, which the frontend turns into `ViewportCommand::Focus`), plus the focus order and a size hint for
 new windows. `state/doc_hosts.rs` routes renders, resizes and scrolling to a `DocHost`. Window key presses arrive as
@@ -264,6 +264,15 @@ new windows. `state/doc_hosts.rs` routes renders, resizes and scrolling to a `Do
 later `:page`/`:export txt`) act on the last focused window or report `no document window is open`. The desktop draws each window as
 an immediate viewport (`crates/clifexp/src/ui/doc_window.rs`) and translates its keys inside the viewport callback, because eframe's
 `raw_input_hook` runs for the root viewport only.
+
+Image windows (T123, desktop only): `AppState.image_windows: ImageWindows` (`state/image_windows.rs`) holds
+`ImageWindow { id, viewer: ImageModalState, target, focus_seq }`, deduplicated by the shown image and counted with document windows
+against `MAX_WINDOWS`. `state/image_hosts.rs` runs the image viewer logic for an `ImageHost` (`Modal` or `Window(id)`): opening,
+gallery moves, zoom, rotation, fullscreen, the per-window decode target, and decode and thumbnail results.
+`Effect::DecodeImage` / `DecodeThumbnails` and their events carry the host, and the runtime keeps one cancel token per host, so a
+window's decode never cancels the modal's. Opens carry `OpenAs::{Default, Tab, Window}` (and `OpenMode::Window` for `:window`);
+`Default` follows `image.open_in`. The desktop draws each window as an immediate viewport (`crates/clifexp/src/ui/image_window.rs`)
+with the shared `image_modal::Viewer`.
 
 ## 8. Filesystem Access via `VirtualFs` (adr/0015)
 

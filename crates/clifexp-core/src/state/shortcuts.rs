@@ -140,6 +140,8 @@ impl Action {
             Self::ImageRotate => "Rotate Clockwise",
             Self::ImageFullscreen => "Fullscreen",
             Self::CloseOverlay => "Close Viewer",
+            Self::ImagePopOut => "Open in New Window",
+            Self::OpenInWindow => "Open in New Window",
             Self::ScrollDown => "Scroll Down",
             Self::ScrollUp => "Scroll Up",
             Self::ScrollTop => "Top of Document",
@@ -190,7 +192,8 @@ impl Action {
             | Self::ImageZoomFit
             | Self::ImageRotate
             | Self::ImageFullscreen
-            | Self::CloseOverlay => ShortcutSection::ImageViewer,
+            | Self::CloseOverlay
+            | Self::ImagePopOut => ShortcutSection::ImageViewer,
             Self::ScrollDown
             | Self::ScrollUp
             | Self::ScrollTop
@@ -228,6 +231,7 @@ impl Action {
             | Self::PageDown
             | Self::PageUp
             | Self::OpenSelected
+            | Self::OpenInWindow
             | Self::ParentDir
             | Self::GoHome
             | Self::HistoryBack
@@ -236,12 +240,13 @@ impl Action {
     }
 }
 
-const CONTEXTS: [KeyContext; 7] = [
+const CONTEXTS: [KeyContext; 8] = [
     KeyContext::Global,
     KeyContext::Explorer,
     KeyContext::ImageModal,
     KeyContext::DocumentTab,
     KeyContext::DocumentWindow,
+    KeyContext::ImageWindow,
     KeyContext::Settings,
     KeyContext::OutputPanel,
 ];
@@ -465,6 +470,7 @@ const fn label_in(ctx: KeyContext, action: Action) -> &'static str {
         (KeyContext::OutputPanel, Action::ScrollTop) => "First Line",
         (KeyContext::OutputPanel, Action::ScrollBottom) => "Last Line",
         (KeyContext::OutputPanel, Action::OpenLink) => "Open Result (File at Line, Folder or Web Address)",
+        (KeyContext::ImageWindow, Action::CloseWindow) => "Close Image Window",
         _ => action.label(),
     }
 }
@@ -485,7 +491,7 @@ const fn cli_in(ctx: KeyContext, action: Action) -> Option<&'static str> {
 
 const fn section_in(ctx: KeyContext, action: Action) -> ShortcutSection {
     match ctx {
-        KeyContext::ImageModal => ShortcutSection::ImageViewer,
+        KeyContext::ImageModal | KeyContext::ImageWindow => ShortcutSection::ImageViewer,
         KeyContext::DocumentTab | KeyContext::DocumentWindow => ShortcutSection::Document,
         KeyContext::Settings => ShortcutSection::Settings,
         KeyContext::OutputPanel => ShortcutSection::CommandOutput,

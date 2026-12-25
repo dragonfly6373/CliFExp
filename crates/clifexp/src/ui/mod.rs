@@ -7,6 +7,7 @@ pub mod doc_window;
 mod explorer;
 mod header;
 mod image_modal;
+pub mod image_window;
 mod output_panel;
 mod preview;
 mod search;
@@ -73,6 +74,7 @@ pub struct UiState {
     pub shortcuts: Option<shortcuts::ShortcutsDialog>,
     pub shortcut_rows: Vec<ShortcutRow>,
     pub doc_windows: doc_window::DocWindowsUi,
+    pub image_windows: image_window::ImageWindowsUi,
     pub preview_cols: Option<usize>,
     pub panel_rows: Option<usize>,
 }
@@ -94,6 +96,7 @@ impl Default for UiState {
             shortcuts: None,
             shortcut_rows: desktop_shortcuts(),
             doc_windows: doc_window::DocWindowsUi::default(),
+            image_windows: image_window::ImageWindowsUi::default(),
             preview_cols: None,
             panel_rows: None,
         }

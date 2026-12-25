@@ -28,6 +28,7 @@ use crate::state::doc_view::{DocSearch, DocView, ViewMode};
 use crate::state::doc_windows::DocWindows;
 use crate::state::filter::{filter_entries, new_matcher};
 use crate::state::history::NavHistory;
+use crate::state::image_windows::ImageWindows;
 use crate::state::keymap::PendingKey;
 use crate::state::req::{ReqId, ReqSlot};
 
@@ -1502,6 +1503,8 @@ pub struct AppState {
     pub windows_supported: bool,
     /// Open desktop document windows.
     pub windows: DocWindows,
+    /// Open desktop image windows.
+    pub image_windows: ImageWindows,
     /// Bottom CLI line state.
     pub cli: CliState,
     /// Status line state.
@@ -1553,6 +1556,7 @@ impl AppState {
             image_thumbnails: false,
             windows_supported: false,
             windows: DocWindows::new(),
+            image_windows: ImageWindows::new(),
             cli: CliState::default(),
             status: StatusLine::default(),
             config: Config::default(),

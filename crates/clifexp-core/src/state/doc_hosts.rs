@@ -423,7 +423,10 @@ fn open_window_at(
 ) -> Vec<Effect> {
     let mode = opening_mode(state, &source.path, line);
     state.dirty = true;
-    let (id, created) = match state.windows.open(source, canonical, mode) {
+    let (id, created) = match state
+        .windows
+        .open(source, canonical, mode, state.image_windows.list.len())
+    {
         Err(message) => {
             state.status.set_error(message);
             return Vec::new();

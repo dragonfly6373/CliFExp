@@ -54,6 +54,11 @@ and document the known limitations. Windows Command Prompt (conhost) is a **requ
     buttons, a click outside taking focus away, `Copy All` and `y` reaching the system clipboard (not tried on Linux, to keep the
     user's clipboard), and `o` opening the real default browser. TUI: OSC 52 copies in kitty, WezTerm, GNOME Terminal, Windows
     Terminal, iTerm2 and tmux with `set-clipboard on` (checked only through a detached tmux server), and `o` with no `$BROWSER`.
+  - T123: image windows on GNOME Wayland, KDE, Windows and macOS: `w` in the modal, `:window <image>` and `Enter` with
+    `image.open_in = "window"` open a window beside the main window; keys, OS fullscreen (`f`), reopening focuses the window, `Esc` /
+    `q` / `Ctrl+W` / the OS close button close it, closing the main window closes all, idle CPU 0. Not clicked on Linux either (the
+    checks avoid the mouse): right-click → Open in New Window, the pane and pill **Open in new window** buttons, the arrows, the
+    filmstrip and the `⋮` menu (Copy Path not tried, to keep the user's clipboard).
 
 ## Implementation Steps
 - [ ] Prepare the checklist script and fixtures bundle

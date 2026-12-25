@@ -6,18 +6,20 @@ use clifexp_platform::path::normalize_user_path;
 use clifexp_platform::vfs::VPath;
 use clifexp_render::classify::OpenTarget;
 
-use crate::event::{AppEvent, Effect, OpenMode, ResolvedOpen};
+use crate::event::{AppEvent, Effect, OpenAs, OpenMode, ResolvedOpen};
 use crate::image::{ZOOM_MAX, ZOOM_MIN};
 use crate::state::command_flow;
 use crate::state::doc_hosts::{self, PageMove, ViewRequest};
 use crate::state::doc_view::ViewMode;
 use crate::state::doc_windows::DocHost;
 use crate::state::help;
+use crate::state::image_hosts;
+use crate::state::image_windows::{ImageHost, WINDOWS_DESKTOP_ONLY};
 use crate::state::keymap::{Action, KeyContext};
 use crate::state::types::{AppState, MessageLevel, Overlay, TabKind};
 use crate::state::update::{
     active_key_context, dispatch_action, dispatch_open_target, navigate_to, open_document, reload_explorer,
-    request_quit, schedule_preview, set_image_zoom, update,
+    request_quit, schedule_preview, update,
 };
 
 pub(super) const TABNEW_USAGE: &str = "Usage: :tabnew <file> (multiple Explorer tabs are not supported)";
@@ -27,6 +29,7 @@ pub(super) const VIEW_USAGE: &str = "Usage: :view <formatted|source|toggle>";
 pub(super) const EXPLORER_CLOSE_ERROR: &str = "cannot close Explorer";
 pub(super) const SETTINGS_USAGE: &str = "Usage: :settings [next|prev]";
 pub(super) const SETTINGS_NOT_OPEN: &str = "the Settings tab is not active";
+pub(super) const WINDOW_USAGE: &str = "Usage: :window <file>";
 pub(super) const OUTPUT_USAGE: &str = "Usage: :output [close|tab|copy [all]|select|browse|rerun|grow|shrink]";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -34,6 +37,7 @@ enum Kind {
     Next,
     Prev,
     Open,
+    Window,
     Close,
     Quit,
     Tab,
@@ -117,6 +121,13 @@ pub(super) const UI_COMMANDS: &[UiCommand] = &[
         &[],
         ":open [file]",
         "open the selection or a file",
+    ),
+    ui(
+        Kind::Window,
+        "window",
+        &[],
+        ":window [file]",
+        "open the selection, the viewed image or a file in its own window (desktop)",
     ),
     ui(
         Kind::Close,
@@ -353,7 +364,7 @@ fn by_context(
 ) -> Vec<Effect> {
     let action = match active_key_context(state) {
         KeyContext::Explorer | KeyContext::Global => explorer,
-        KeyContext::ImageModal => modal,
+        KeyContext::ImageModal | KeyContext::ImageWindow => modal,
         KeyContext::DocumentTab
         | KeyContext::DocumentWindow
         | KeyContext::Settings
@@ -392,9 +403,18 @@ fn run(state: &mut AppState, verb: &str, arg: Option<String>) -> Vec<Effect> {
             }
             None => fail(state, "Usage: :open <file>"),
         },
+        Kind::Window if !state.windows_supported => fail(state, WINDOWS_DESKTOP_ONLY),
+        Kind::Window => match arg {
+            Some(file) => resolve_open(state, file, OpenMode::Window),
+            None => match active_key_context(state) {
+                KeyContext::ImageModal => dispatch_action(state, Action::ImagePopOut),
+                KeyContext::Explorer => dispatch_action(state, Action::OpenInWindow),
+                _ => fail(state, WINDOW_USAGE),
+            },
+        },
         Kind::Close => match active_key_context(state) {
             KeyContext::Explorer | KeyContext::Global => request_quit(state),
-            KeyContext::ImageModal => dispatch_action(state, Action::CloseOverlay),
+            KeyContext::ImageModal | KeyContext::ImageWindow => dispatch_action(state, Action::CloseOverlay),
             KeyContext::DocumentTab | KeyContext::DocumentWindow | KeyContext::Settings => {
                 dispatch_action(state, Action::CloseTab)
             }
@@ -492,7 +512,7 @@ fn zoom(state: &mut AppState, arg: Option<&str>) -> Vec<Effect> {
                 if active_key_context(state) != KeyContext::ImageModal {
                     return Vec::new();
                 }
-                return set_image_zoom(state, Some(percent));
+                return image_hosts::set_image_zoom(state, ImageHost::Modal, Some(percent));
             }
             _ => return fail(state, ZOOM_USAGE),
         },
@@ -689,6 +709,9 @@ pub(super) fn open_resolved(
         return open_link_target(state, path, display, resolved, line);
     }
     let context = active_key_context(state);
+    if mode == OpenMode::Window {
+        return open_in_window(state, path, display, resolved);
+    }
     let in_tab = mode == OpenMode::Tab || context == KeyContext::DocumentTab;
     match resolved {
         ResolvedOpen::Directory if in_tab => refuse(state, "directory", display),
@@ -714,13 +737,36 @@ pub(super) fn open_resolved(
                     OpenTarget::Image,
                     Some(size),
                     image_dimensions,
-                    false,
+                    OpenAs::Default,
                 )
             }
             OpenTarget::Archive(_) if in_tab => refuse(state, "archive", display),
             OpenTarget::Binary { .. } if in_tab => refuse(state, "binary", display),
-            other => dispatch_open_target(state, path, other, Some(size), None, false),
+            other => dispatch_open_target(state, path, other, Some(size), None, OpenAs::Default),
         },
+    }
+}
+
+fn open_in_window(state: &mut AppState, path: &VPath, display: &str, resolved: ResolvedOpen) -> Vec<Effect> {
+    match resolved {
+        ResolvedOpen::Directory => fail(state, format!("cannot open directory in a window: {display}")),
+        ResolvedOpen::Special => fail(state, format!("cannot open special file in a window: {display}")),
+        ResolvedOpen::File {
+            target: target @ (OpenTarget::Archive(_) | OpenTarget::Binary { .. }),
+            ..
+        } => {
+            let kind = if matches!(target, OpenTarget::Archive(_)) {
+                "archive"
+            } else {
+                "binary"
+            };
+            fail(state, format!("cannot open {kind} in a window: {display}"))
+        }
+        ResolvedOpen::File {
+            target,
+            size,
+            image_dimensions,
+        } => dispatch_open_target(state, path, target, Some(size), image_dimensions, OpenAs::Window),
     }
 }
 
@@ -754,7 +800,7 @@ fn open_link_target(
             target,
             size,
             image_dimensions,
-        } => dispatch_open_target(state, path, target, Some(size), image_dimensions, false),
+        } => dispatch_open_target(state, path, target, Some(size), image_dimensions, OpenAs::Default),
     }
 }
 

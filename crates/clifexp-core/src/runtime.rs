@@ -17,7 +17,7 @@ use crate::image::DecodeImageHandler;
 use crate::launch::OpenUrlHandler;
 use crate::preview::LoadPreviewHandler;
 use crate::settings_store::SaveSettingsHandler;
-use crate::state::DocHost;
+use crate::state::{DocHost, ImageHost};
 
 /// Worker pool with the default effect handlers and the per-kind cancellation shared by every frontend.
 pub struct EffectRuntime {
@@ -28,9 +28,9 @@ pub struct EffectRuntime {
     open_cancel: Option<CancelToken>,
     completion_cancel: Option<CancelToken>,
     count_cancel: Option<CancelToken>,
-    image_cancel: Option<CancelToken>,
+    image_cancels: HashMap<ImageHost, CancelToken>,
     prefetch_cancel: Option<CancelToken>,
-    thumbnail_cancel: Option<CancelToken>,
+    thumbnail_cancels: HashMap<ImageHost, CancelToken>,
     command_cancels: Vec<CancelToken>,
     render_cancels: HashMap<DocHost, CancelToken>,
 }
@@ -82,9 +82,9 @@ impl EffectRuntime {
             open_cancel: None,
             completion_cancel: None,
             count_cancel: None,
-            image_cancel: None,
+            image_cancels: HashMap::new(),
             prefetch_cancel: None,
-            thumbnail_cancel: None,
+            thumbnail_cancels: HashMap::new(),
             command_cancels: Vec::new(),
             render_cancels: HashMap::new(),
         })
@@ -101,14 +101,16 @@ impl EffectRuntime {
                 }
                 self.render_cancels.retain(|_, token| token.in_use());
             }
-            Effect::DecodeImage { .. } => {
-                replace_token(&mut self.image_cancel, self.pool.submit(effect));
+            Effect::DecodeImage { host, .. } => {
+                let token = self.pool.submit(effect);
+                replace_host_token(&mut self.image_cancels, host, token);
             }
             Effect::PrefetchImages { .. } => {
                 replace_token(&mut self.prefetch_cancel, self.pool.submit(effect));
             }
-            Effect::DecodeThumbnails { .. } => {
-                replace_token(&mut self.thumbnail_cancel, self.pool.submit(effect));
+            Effect::DecodeThumbnails { host, .. } => {
+                let token = self.pool.submit(effect);
+                replace_host_token(&mut self.thumbnail_cancels, host, token);
             }
             Effect::LoadPreview { .. } => {
                 replace_token(&mut self.preview_cancel, self.pool.submit(effect));
@@ -154,6 +156,13 @@ fn replace_token(slot: &mut Option<CancelToken>, token: CancelToken) {
     if let Some(prev) = slot.replace(token) {
         prev.cancel();
     }
+}
+
+fn replace_host_token(slots: &mut HashMap<ImageHost, CancelToken>, host: ImageHost, token: CancelToken) {
+    if let Some(prev) = slots.insert(host, token) {
+        prev.cancel();
+    }
+    slots.retain(|_, token| token.in_use());
 }
 
 #[cfg(test)]

@@ -8,8 +8,7 @@ use clifexp_platform::path::normalize_user_path;
 use clifexp_platform::vfs::VPath;
 use clifexp_render::classify::{OpenTarget, check_image_size_guard, classify_by_extension};
 
-use crate::event::{AppEvent, Effect};
-use crate::image::{THUMBNAIL_SIZE, zoom_in_step, zoom_out_step};
+use crate::event::{AppEvent, Effect, OpenAs};
 use crate::preview::PreviewContent;
 use clifexp_engine::exec::Choice;
 use clifexp_engine::syntax::quote;
@@ -20,6 +19,11 @@ use crate::state::doc_hosts::{self, page_step, scroll_active_doc};
 use crate::state::doc_view::DocView;
 use crate::state::doc_windows::DocHost;
 use crate::state::history::NavMove;
+use crate::state::image_hosts::{
+    self, cycle_image, explorer_images, listing_generation, prefetch_neighbors, request_image,
+    request_thumbnails, rotate_image, select_image, set_image_zoom, step_image_zoom,
+};
+use crate::state::image_windows::{ImageHost, WINDOWS_DESKTOP_ONLY};
 use crate::state::keymap::{
     Action, KeyContext, PENDING_KEY_TIMEOUT, PendingKey, is_chord_prefix, lookup_chord, lookup_key,
 };
@@ -189,12 +193,12 @@ fn update_event(state: &mut AppState, event: AppEvent) -> Vec<Effect> {
             target,
             size,
             image_dimensions,
-            tab_only,
+            how,
         } => {
             let open_req = state.explorer.open_req;
             let mut effects = Vec::new();
             let _ = open_req.accept(req, target, |resolved| {
-                effects = dispatch_open_target(state, &path, resolved, size, image_dimensions, tab_only);
+                effects = dispatch_open_target(state, &path, resolved, size, image_dimensions, how);
             });
             effects
         }
@@ -212,36 +216,34 @@ fn update_event(state: &mut AppState, event: AppEvent) -> Vec<Effect> {
             }
             ui_commands::open_resolved(state, &path, &display, mode, resolved)
         }
-        AppEvent::ImageDecoded { req, result } => {
-            if let Overlay::Image(modal) = &mut state.overlay
-                && modal.decode_req.is_current(req)
-            {
-                match result {
-                    Ok(image) => {
-                        modal.decoded_size = Some((image.source_width, image.source_height));
-                        modal.decoded = Some(image);
-                        modal.error = None;
-                    }
-                    Err(err) => {
-                        modal.decoded = None;
-                        modal.error = Some(err);
-                    }
-                }
-                state.dirty = true;
-            }
+        AppEvent::ImageDecoded { host, req, result } => {
+            image_hosts::image_decoded(state, host, req, result);
             Vec::new()
         }
-        AppEvent::ImageViewport { width, height } => set_image_viewport(state, width, height),
-        AppEvent::ThumbnailDecoded { path, result } => {
-            if let Overlay::Image(modal) = &mut state.overlay
-                && modal.gallery[modal.filmstrip_range()].contains(&path)
-            {
-                let _ = modal.thumbnails.insert(path, result.ok());
-                state.dirty = true;
-            }
+        AppEvent::ImageViewport { width, height } => image_hosts::set_image_viewport(state, width, height),
+        AppEvent::ThumbnailDecoded { host, path, result } => {
+            image_hosts::thumbnail_decoded(state, host, path, result);
             Vec::new()
         }
-        AppEvent::SelectImage(index) => select_image(state, index),
+        AppEvent::SelectImage(index) => select_image(state, ImageHost::Modal, index),
+        AppEvent::ImageWindowFocused(id) => {
+            image_hosts::window_focused(state, id);
+            Vec::new()
+        }
+        AppEvent::ImageWindowClosed(id) => {
+            image_hosts::window_closed(state, id);
+            Vec::new()
+        }
+        AppEvent::ImageWindowKey { key, .. } if matches!(state.overlay, Overlay::Confirm(_)) => {
+            handle_confirm_key(state, key)
+        }
+        AppEvent::ImageWindowKey { id, key } => image_hosts::window_key(state, id, key),
+        AppEvent::ImageWindowAction { id, action } => image_hosts::window_action(state, id, action),
+        AppEvent::ImageWindowViewport { id, width, height } => {
+            image_hosts::window_viewport(state, id, width, height)
+        }
+        AppEvent::ImageWindowSelect { id, index } => select_image(state, ImageHost::Window(id), index),
+        AppEvent::ImageWindowReveal(id) => image_hosts::window_reveal(state, id),
         AppEvent::Redraw => {
             state.dirty = true;
             Vec::new()
@@ -917,19 +919,18 @@ pub(super) fn dispatch_action(state: &mut AppState, action: Action) -> Vec<Effec
             doc_hosts::open_help(state, None);
             Vec::new()
         }
-        Action::ImageNext => cycle_image(state, true),
-        Action::ImagePrev => cycle_image(state, false),
-        Action::ImageZoomIn => step_image_zoom(state, true),
-        Action::ImageZoomOut => step_image_zoom(state, false),
-        Action::ImageZoomFit => set_image_zoom(state, None),
-        Action::ImageRotate => rotate_image(state),
+        Action::ImageNext => cycle_image(state, ImageHost::Modal, true),
+        Action::ImagePrev => cycle_image(state, ImageHost::Modal, false),
+        Action::ImageZoomIn => step_image_zoom(state, ImageHost::Modal, true),
+        Action::ImageZoomOut => step_image_zoom(state, ImageHost::Modal, false),
+        Action::ImageZoomFit => set_image_zoom(state, ImageHost::Modal, None),
+        Action::ImageRotate => rotate_image(state, ImageHost::Modal),
         Action::ImageFullscreen => {
-            if let Overlay::Image(modal) = &mut state.overlay {
-                modal.fullscreen = !modal.fullscreen;
-                state.dirty = true;
-            }
+            image_hosts::toggle_fullscreen(state, ImageHost::Modal);
             Vec::new()
         }
+        Action::ImagePopOut => image_hosts::pop_out(state),
+        Action::OpenInWindow => open_selected_in_window(state),
         Action::CloseOverlay => {
             let viewed = match &state.overlay {
                 Overlay::Image(modal) => modal.current_path().map(ToOwned::to_owned),
@@ -1131,7 +1132,7 @@ pub(super) fn dispatch_action(state: &mut AppState, action: Action) -> Vec<Effec
             let Some(entry) = state.explorer.selected_entry().cloned() else {
                 return Vec::new();
             };
-            open_entry(state, &entry, false)
+            open_entry(state, &entry, OpenAs::Default)
         }
         Action::ParentDir => {
             let Some(parent) = state.explorer.cwd.path.parent() else {
@@ -1188,7 +1189,7 @@ pub(super) fn dispatch_action(state: &mut AppState, action: Action) -> Vec<Effec
 const ARCHIVE_V1_MESSAGE: &str = "archive peek available in v1.5; use `unzip -l` / `tar -tf`";
 const BINARY_TAB_ERROR: &str = "cannot open binary in a tab";
 
-fn open_entry(state: &mut AppState, entry: &Entry, tab_only: bool) -> Vec<Effect> {
+fn open_entry(state: &mut AppState, entry: &Entry, how: OpenAs) -> Vec<Effect> {
     if let Some(err) = &entry.error {
         state.status.set_error(format!("{}: {err}", entry.name));
         state.dirty = true;
@@ -1230,34 +1231,39 @@ fn open_entry(state: &mut AppState, entry: &Entry, tab_only: bool) -> Vec<Effect
                 && let Some(PreviewContent::Image { width, height, .. }) = &state.explorer.preview.content
             {
                 let dims = (*width, *height);
-                return dispatch_open_target(
-                    state,
-                    &vpath,
-                    OpenTarget::Image,
-                    entry.size,
-                    Some(dims),
-                    tab_only,
-                );
+                return dispatch_open_target(state, &vpath, OpenTarget::Image, entry.size, Some(dims), how);
             }
             let req = state.explorer.open_req.next();
             vec![Effect::ClassifyOpen {
                 req,
                 path: vpath,
                 size: entry.size,
-                tab_only,
+                how,
             }]
         }
-        Some(target) => dispatch_open_target(state, &vpath, target, entry.size, None, tab_only),
+        Some(target) => dispatch_open_target(state, &vpath, target, entry.size, None, how),
         None => {
             let req = state.explorer.open_req.next();
             vec![Effect::ClassifyOpen {
                 req,
                 path: vpath,
                 size: entry.size,
-                tab_only,
+                how,
             }]
         }
     }
+}
+
+fn open_selected_in_window(state: &mut AppState) -> Vec<Effect> {
+    if !state.windows_supported {
+        state.status.set_error(WINDOWS_DESKTOP_ONLY);
+        state.dirty = true;
+        return Vec::new();
+    }
+    let Some(entry) = state.explorer.selected_entry().cloned() else {
+        return Vec::new();
+    };
+    open_entry(state, &entry, OpenAs::Window)
 }
 
 pub(super) fn open_document(state: &mut AppState, vpath: &VPath, line: Option<usize>) -> Vec<Effect> {
@@ -1275,7 +1281,7 @@ pub(super) fn dispatch_open_target(
     target: OpenTarget,
     size: Option<u64>,
     image_dimensions: Option<(u32, u32)>,
-    tab_only: bool,
+    how: OpenAs,
 ) -> Vec<Effect> {
     match target {
         OpenTarget::Image => {
@@ -1286,17 +1292,13 @@ pub(super) fn dispatch_open_target(
                 state.dirty = true;
                 return Vec::new();
             }
-            if !state.tabs.is_explorer_active() {
-                let _ = state.tabs.select(0);
+            if how == OpenAs::Window || image_hosts::wants_window(state) {
+                if matches!(state.overlay, Overlay::Image(_)) {
+                    state.overlay = Overlay::None;
+                }
+                return image_hosts::open_window(state, &vpath.path);
             }
-            let (gallery, index) = build_image_gallery(&state.explorer, &vpath.path);
-            let mut modal = ImageModalState::new(gallery, index);
-            modal.listing = listing_generation(&state.explorer);
-            let mut effects = request_image(&mut modal, state.image_target, true);
-            effects.extend(request_thumbnails(&mut modal, state.image_thumbnails));
-            state.overlay = Overlay::Image(modal);
-            state.dirty = true;
-            effects
+            image_hosts::open_modal(state, vpath)
         }
         OpenTarget::Markdown
         | OpenTarget::Html
@@ -1309,7 +1311,7 @@ pub(super) fn dispatch_open_target(
             Vec::new()
         }
         OpenTarget::Binary { mime } => {
-            if tab_only {
+            if how == OpenAs::Tab {
                 state
                     .status
                     .set_error(format!("{BINARY_TAB_ERROR}: {}", vpath.path.display()));
@@ -1322,31 +1324,6 @@ pub(super) fn dispatch_open_target(
             Vec::new()
         }
     }
-}
-
-fn build_image_gallery(explorer: &ExplorerState, current: &Path) -> (Vec<PathBuf>, usize) {
-    if current.parent() != Some(explorer.cwd.path.as_path()) {
-        return (vec![current.to_path_buf()], 0);
-    }
-    let gallery = explorer_images(explorer, current);
-    match gallery.iter().position(|p| p == current) {
-        Some(index) => (gallery, index),
-        None => (vec![current.to_path_buf()], 0),
-    }
-}
-
-fn explorer_images(explorer: &ExplorerState, current: &Path) -> Vec<PathBuf> {
-    (0..explorer.visible_len())
-        .filter_map(|row| explorer.visible_entry(row))
-        .filter(|entry| {
-            entry.path == current || classify_by_extension(&entry.path).is_some_and(|t| t.is_image())
-        })
-        .map(|entry| entry.path.clone())
-        .collect()
-}
-
-const fn listing_generation(explorer: &ExplorerState) -> (u64, u64) {
-    (explorer.filter_gen, explorer.entries_gen)
 }
 
 fn visible_row_of(explorer: &ExplorerState, path: &Path) -> Option<usize> {
@@ -1389,156 +1366,16 @@ fn sync_image_gallery(state: &mut AppState) -> Vec<Effect> {
     state.dirty = true;
     let moved = modal.current_path() != Some(current.as_path());
     let mut effects = if moved {
-        request_image(modal, state.image_target, true)
+        request_image(ImageHost::Modal, modal, state.image_target, true)
     } else {
         prefetch_neighbors(modal, state.image_target)
     };
-    effects.extend(request_thumbnails(modal, state.image_thumbnails));
+    effects.extend(request_thumbnails(
+        ImageHost::Modal,
+        modal,
+        state.image_thumbnails,
+    ));
     effects
-}
-
-fn prefetch_neighbors(modal: &ImageModalState, view_box: (u32, u32)) -> Vec<Effect> {
-    let paths = modal.neighbor_paths();
-    if paths.is_empty() {
-        return Vec::new();
-    }
-    vec![Effect::PrefetchImages {
-        paths,
-        target: view_box,
-    }]
-}
-
-fn cycle_image(state: &mut AppState, forward: bool) -> Vec<Effect> {
-    let Overlay::Image(modal) = &mut state.overlay else {
-        return Vec::new();
-    };
-    let moved = if forward {
-        modal.next_image()
-    } else {
-        modal.prev_image()
-    };
-    if !moved {
-        return Vec::new();
-    }
-    let mut effects = request_image(modal, state.image_target, true);
-    effects.extend(request_thumbnails(modal, state.image_thumbnails));
-    state.dirty = true;
-    effects
-}
-
-fn select_image(state: &mut AppState, index: usize) -> Vec<Effect> {
-    let Overlay::Image(modal) = &mut state.overlay else {
-        return Vec::new();
-    };
-    if index >= modal.gallery.len() || index == modal.index {
-        return Vec::new();
-    }
-    modal.index = index;
-    let mut effects = request_image(modal, state.image_target, true);
-    effects.extend(request_thumbnails(modal, state.image_thumbnails));
-    state.dirty = true;
-    effects
-}
-
-pub(super) fn request_image(modal: &mut ImageModalState, view_box: (u32, u32), clear: bool) -> Vec<Effect> {
-    let Some(path) = modal.current_path().map(ToOwned::to_owned) else {
-        return Vec::new();
-    };
-    if clear {
-        modal.decoded_size = None;
-        modal.decoded = None;
-        modal.error = None;
-        modal.zoom = None;
-        modal.quarter_turns = 0;
-    }
-    let req = modal.decode_req.next();
-    let target = modal.decode_target(view_box);
-    let mut effects = vec![Effect::DecodeImage { req, path, target }];
-    if clear {
-        effects.extend(prefetch_neighbors(modal, view_box));
-    }
-    effects
-}
-
-fn request_thumbnails(modal: &mut ImageModalState, enabled: bool) -> Vec<Effect> {
-    if !enabled {
-        return Vec::new();
-    }
-    let range = modal.filmstrip_range();
-    let window = &modal.gallery[range];
-    modal.thumbnails.retain(|path, _| window.contains(path));
-    let paths: Vec<PathBuf> = window
-        .iter()
-        .filter(|path| !modal.thumbnails.contains_key(*path))
-        .cloned()
-        .collect();
-    if paths.is_empty() {
-        return Vec::new();
-    }
-    vec![Effect::DecodeThumbnails {
-        paths,
-        size: THUMBNAIL_SIZE,
-    }]
-}
-
-fn refit_image(modal: &mut ImageModalState, view_box: (u32, u32)) -> Vec<Effect> {
-    let needs = match &modal.decoded {
-        Some(image) => modal.decode_target(view_box) != (image.width, image.height),
-        None => modal.error.is_none(),
-    };
-    if needs {
-        request_image(modal, view_box, false)
-    } else {
-        Vec::new()
-    }
-}
-
-pub(super) fn set_image_zoom(state: &mut AppState, zoom: Option<u16>) -> Vec<Effect> {
-    let Overlay::Image(modal) = &mut state.overlay else {
-        return Vec::new();
-    };
-    if modal.zoom == zoom {
-        return Vec::new();
-    }
-    modal.zoom = zoom;
-    state.dirty = true;
-    refit_image(modal, state.image_target)
-}
-
-fn step_image_zoom(state: &mut AppState, zoom_in: bool) -> Vec<Effect> {
-    let Overlay::Image(modal) = &state.overlay else {
-        return Vec::new();
-    };
-    let Some(current) = modal.display_percent(state.image_target) else {
-        return Vec::new();
-    };
-    let next = if zoom_in {
-        zoom_in_step(current)
-    } else {
-        zoom_out_step(current)
-    };
-    set_image_zoom(state, Some(next))
-}
-
-fn rotate_image(state: &mut AppState) -> Vec<Effect> {
-    let Overlay::Image(modal) = &mut state.overlay else {
-        return Vec::new();
-    };
-    modal.quarter_turns = (modal.quarter_turns + 1) % 4;
-    state.dirty = true;
-    refit_image(modal, state.image_target)
-}
-
-fn set_image_viewport(state: &mut AppState, width: u32, height: u32) -> Vec<Effect> {
-    let target = (width.max(1), height.max(1));
-    if state.image_target == target {
-        return Vec::new();
-    }
-    state.image_target = target;
-    let Overlay::Image(modal) = &mut state.overlay else {
-        return Vec::new();
-    };
-    refit_image(modal, target)
 }
 
 fn select_row(state: &mut AppState, row: usize) -> bool {
@@ -1666,7 +1503,7 @@ mod tests {
     use crate::state::clock::{Clock, FakeClock};
     use crate::state::doc_view::ViewMode;
     use crate::state::doc_windows::{
-        DEFAULT_DOC_WINDOW_SIZE, DocHost, DocWindowId, MAX_DOC_WINDOWS, NO_DOC_WINDOW, TOO_MANY_DOC_WINDOWS,
+        DEFAULT_DOC_WINDOW_SIZE, DocHost, DocWindowId, MAX_WINDOWS, NO_DOC_WINDOW, TOO_MANY_WINDOWS,
     };
     use crate::state::req::{ReqId, ReqSlot};
     use crate::state::types::ImageModalState;
@@ -2112,6 +1949,7 @@ mod tests {
         let _ = update(
             &mut state,
             AppEvent::ImageDecoded {
+                host: ImageHost::Modal,
                 req: stale_req,
                 result: Ok(decoded(10, 10, (100, 100))),
             },
@@ -2124,6 +1962,7 @@ mod tests {
         let _ = update(
             &mut state,
             AppEvent::ImageDecoded {
+                host: ImageHost::Modal,
                 req: latest_req,
                 result: Ok(Arc::clone(&image)),
             },
@@ -2144,6 +1983,7 @@ mod tests {
         let _ = update(
             &mut state,
             AppEvent::ImageDecoded {
+                host: ImageHost::Modal,
                 req,
                 result: Err("cannot decode image: corrupt".to_owned()),
             },
@@ -2162,11 +2002,12 @@ mod tests {
         let Overlay::Image(modal) = &mut state.overlay else {
             unreachable!()
         };
-        let effects = request_image(modal, (640, 480), true);
+        let effects = request_image(ImageHost::Modal, modal, (640, 480), true);
         assert_eq!(
             effects,
             vec![
                 Effect::DecodeImage {
+                    host: ImageHost::Modal,
                     req: modal.decode_req.latest(),
                     path: PathBuf::from("/pics/a.png"),
                     target: (640, 480),
@@ -2186,7 +2027,10 @@ mod tests {
         let one = ImageModalState::new(vec![PathBuf::from("a")], 0);
         assert!(one.neighbor_paths().is_empty());
         let mut modal = one;
-        assert_eq!(request_image(&mut modal, (10, 10), true).len(), 1);
+        assert_eq!(
+            request_image(ImageHost::Modal, &mut modal, (10, 10), true).len(),
+            1
+        );
     }
 
     #[test]
@@ -2196,7 +2040,7 @@ mod tests {
             modal.decoded = Some(decoded(1, 1, (1, 1)));
             modal.decoded_size = Some((1, 1));
         }
-        let effects = cycle_image(&mut state, true);
+        let effects = cycle_image(&mut state, ImageHost::Modal, true);
         let modal = image_modal(&state);
         assert_eq!(modal.index, 1);
         assert!(modal.is_loading());
@@ -2334,7 +2178,7 @@ mod tests {
     #[test]
     fn zoomed_decodes_stay_within_the_texture_limit() {
         let mut state = decoded_state(&["a.png"], (10_000, 5_000));
-        let _ = set_image_zoom(&mut state, Some(100));
+        let _ = set_image_zoom(&mut state, ImageHost::Modal, Some(100));
         assert_eq!(image_modal(&state).decode_target((1600, 900)), (8192, 4096));
     }
 
@@ -2358,7 +2202,7 @@ mod tests {
             OpenTarget::Image,
             Some(10),
             Some((10, 10)),
-            false,
+            OpenAs::Default,
         );
         assert!(state.tabs.is_explorer_active());
         assert!(matches!(state.overlay, Overlay::Image(_)));
@@ -2385,7 +2229,7 @@ mod tests {
             OpenTarget::Image,
             None,
             None,
-            false,
+            OpenAs::Default,
         );
         state
     }
@@ -2642,17 +2486,19 @@ mod tests {
         );
 
         state.image_thumbnails = true;
-        let effects = select_image(&mut state, 10);
-        let Some(Effect::DecodeThumbnails { paths, size }) = effects.last() else {
+        let effects = select_image(&mut state, ImageHost::Modal, 10);
+        let Some(Effect::DecodeThumbnails { host, paths, size }) = effects.last() else {
             panic!("expected thumbnails, got {effects:?}");
         };
-        assert_eq!(*size, THUMBNAIL_SIZE);
+        assert_eq!(*size, crate::image::THUMBNAIL_SIZE);
+        assert_eq!(*host, ImageHost::Modal);
         assert_eq!(paths.len(), 9);
         assert_eq!(paths[0], PathBuf::from("/pics/06.png"));
 
         let _ = update(
             &mut state,
             AppEvent::ThumbnailDecoded {
+                host: ImageHost::Modal,
                 path: PathBuf::from("/pics/07.png"),
                 result: Ok(decoded(4, 3, (4, 3))),
             },
@@ -2660,6 +2506,7 @@ mod tests {
         let _ = update(
             &mut state,
             AppEvent::ThumbnailDecoded {
+                host: ImageHost::Modal,
                 path: PathBuf::from("/pics/08.png"),
                 result: Err("bad".to_owned()),
             },
@@ -2667,6 +2514,7 @@ mod tests {
         let _ = update(
             &mut state,
             AppEvent::ThumbnailDecoded {
+                host: ImageHost::Modal,
                 path: PathBuf::from("/pics/00.png"),
                 result: Ok(decoded(4, 3, (4, 3))),
             },
@@ -2676,7 +2524,7 @@ mod tests {
         assert!(modal.thumbnails[Path::new("/pics/08.png")].is_none());
         assert!(!modal.thumbnails.contains_key(Path::new("/pics/00.png")));
 
-        let effects = select_image(&mut state, 11);
+        let effects = select_image(&mut state, ImageHost::Modal, 11);
         let Some(Effect::DecodeThumbnails { paths, .. }) = effects.last() else {
             panic!("expected thumbnails");
         };
@@ -4657,12 +4505,12 @@ mod tests {
         let _ = update(&mut state, AppEvent::DocWindowFocused(second));
         assert_eq!(state.windows.last_focused(), Some(second));
 
-        for n in 2..MAX_DOC_WINDOWS {
+        for n in 2..MAX_WINDOWS {
             let _ = window_effect(&open_window_at(&mut state, n));
         }
-        assert!(open_window_at(&mut state, MAX_DOC_WINDOWS).is_empty());
-        assert_eq!(state.windows.list.len(), MAX_DOC_WINDOWS);
-        assert_eq!(error_text(&state), Some(TOO_MANY_DOC_WINDOWS));
+        assert!(open_window_at(&mut state, MAX_WINDOWS).is_empty());
+        assert_eq!(state.windows.list.len(), MAX_WINDOWS);
+        assert_eq!(error_text(&state), Some(TOO_MANY_WINDOWS));
 
         let _ = update(&mut state, AppEvent::DocWindowClosed(second));
         assert!(state.windows.get(second).is_none());
@@ -4827,9 +4675,12 @@ mod tests {
         let mut state = desktop_state();
         state.windows_supported = true;
         let source = VPath::local("/srv/docs/guide.md");
-        let _ = state
-            .windows
-            .open(source, PathBuf::from("/srv/docs/guide.md"), ViewMode::Formatted);
+        let _ = state.windows.open(
+            source,
+            PathBuf::from("/srv/docs/guide.md"),
+            ViewMode::Formatted,
+            0,
+        );
         let id = state.windows.last_focused().expect("window");
         let effects = update(&mut state, AppEvent::DocWindowReveal(id));
         assert!(matches!(
@@ -5270,7 +5121,7 @@ mod tests {
                 target: OpenTarget::Image,
                 size: Some(42),
                 image_dimensions: Some((800, 600)),
-                tab_only: false,
+                how: OpenAs::Default,
             },
         );
         assert!(matches!(
@@ -5303,7 +5154,7 @@ mod tests {
                 target: OpenTarget::Image,
                 size: Some(42),
                 image_dimensions: Some((10_000, 6_000)),
-                tab_only: false,
+                how: OpenAs::Default,
             },
         );
         assert!(refused.is_empty());
@@ -5328,7 +5179,7 @@ mod tests {
                 },
                 size: Some(2048),
                 image_dimensions: None,
-                tab_only: false,
+                how: OpenAs::Default,
             },
         );
         assert!(bin_effects.is_empty());
@@ -5345,7 +5196,7 @@ mod tests {
                 target: OpenTarget::Binary { mime: None },
                 size: Some(2048),
                 image_dimensions: None,
-                tab_only: true,
+                how: OpenAs::Tab,
             },
         );
         assert!(tab_bin_effects.is_empty());

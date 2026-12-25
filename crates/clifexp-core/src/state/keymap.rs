@@ -27,6 +27,8 @@ pub enum KeyContext {
     DocumentTab,
     /// Bindings active in a desktop document window.
     DocumentWindow,
+    /// Bindings active in a desktop image window.
+    ImageWindow,
     /// Bindings active in the Settings tab.
     Settings,
     /// Bindings active while the command output panel has focus.
@@ -100,6 +102,10 @@ pub enum Action {
     ImageFullscreen,
     /// Close the active modal overlay.
     CloseOverlay,
+    /// Move the modal's image and gallery into an image window (desktop).
+    ImagePopOut,
+    /// Open the selected image or document in its own window (desktop).
+    OpenInWindow,
     /// Scroll document down one line.
     ScrollDown,
     /// Scroll document up one line.
@@ -197,6 +203,8 @@ impl Action {
         Self::ImageRotate,
         Self::ImageFullscreen,
         Self::CloseOverlay,
+        Self::ImagePopOut,
+        Self::OpenInWindow,
         Self::ScrollDown,
         Self::ScrollUp,
         Self::ScrollTop,
@@ -253,6 +261,7 @@ impl Action {
             Self::HistoryForward => ":forward",
             Self::Quit => ":quit",
             Self::CloseOverlay => ":close",
+            Self::ImagePopOut | Self::OpenInWindow => ":window",
             Self::ImageZoomIn => ":zoom in",
             Self::ImageZoomOut => ":zoom out",
             Self::ImageZoomFit => ":zoom fit",
@@ -618,6 +627,90 @@ pub const IMAGE_MODAL_BINDINGS: &[KeyBinding] = &[
         code: KeyCode::Char('f'),
         modifiers: NONE,
         action: Action::ImageFullscreen,
+    },
+    KeyBinding {
+        code: KeyCode::Char('w'),
+        modifiers: NONE,
+        action: Action::ImagePopOut,
+    },
+];
+
+/// Desktop image window single-key bindings.
+pub const IMAGE_WINDOW_BINDINGS: &[KeyBinding] = &[
+    KeyBinding {
+        code: KeyCode::Char('n'),
+        modifiers: NONE,
+        action: Action::ImageNext,
+    },
+    KeyBinding {
+        code: KeyCode::Right,
+        modifiers: NONE,
+        action: Action::ImageNext,
+    },
+    KeyBinding {
+        code: KeyCode::Char('l'),
+        modifiers: NONE,
+        action: Action::ImageNext,
+    },
+    KeyBinding {
+        code: KeyCode::Char('p'),
+        modifiers: NONE,
+        action: Action::ImagePrev,
+    },
+    KeyBinding {
+        code: KeyCode::Left,
+        modifiers: NONE,
+        action: Action::ImagePrev,
+    },
+    KeyBinding {
+        code: KeyCode::Char('h'),
+        modifiers: NONE,
+        action: Action::ImagePrev,
+    },
+    KeyBinding {
+        code: KeyCode::Char('+'),
+        modifiers: NONE,
+        action: Action::ImageZoomIn,
+    },
+    KeyBinding {
+        code: KeyCode::Char('='),
+        modifiers: NONE,
+        action: Action::ImageZoomIn,
+    },
+    KeyBinding {
+        code: KeyCode::Char('-'),
+        modifiers: NONE,
+        action: Action::ImageZoomOut,
+    },
+    KeyBinding {
+        code: KeyCode::Char('0'),
+        modifiers: NONE,
+        action: Action::ImageZoomFit,
+    },
+    KeyBinding {
+        code: KeyCode::Char('r'),
+        modifiers: NONE,
+        action: Action::ImageRotate,
+    },
+    KeyBinding {
+        code: KeyCode::Char('f'),
+        modifiers: NONE,
+        action: Action::ImageFullscreen,
+    },
+    KeyBinding {
+        code: KeyCode::Esc,
+        modifiers: NONE,
+        action: Action::CloseWindow,
+    },
+    KeyBinding {
+        code: KeyCode::Char('q'),
+        modifiers: NONE,
+        action: Action::CloseWindow,
+    },
+    KeyBinding {
+        code: KeyCode::Char('w'),
+        modifiers: CTRL,
+        action: Action::CloseWindow,
     },
 ];
 
@@ -1091,6 +1184,7 @@ pub const fn bindings_for(ctx: KeyContext) -> &'static [KeyBinding] {
         KeyContext::ImageModal => IMAGE_MODAL_BINDINGS,
         KeyContext::DocumentTab => DOCUMENT_TAB_BINDINGS,
         KeyContext::DocumentWindow => DOCUMENT_WINDOW_BINDINGS,
+        KeyContext::ImageWindow => IMAGE_WINDOW_BINDINGS,
         KeyContext::Settings => SETTINGS_BINDINGS,
         KeyContext::OutputPanel => OUTPUT_PANEL_BINDINGS,
     }
@@ -1102,7 +1196,7 @@ pub const fn chords_for(ctx: KeyContext) -> &'static [ChordBinding] {
     match ctx {
         KeyContext::Global => GLOBAL_CHORDS,
         KeyContext::Explorer => EXPLORER_CHORDS,
-        KeyContext::ImageModal => &[],
+        KeyContext::ImageModal | KeyContext::ImageWindow => &[],
         KeyContext::DocumentTab | KeyContext::DocumentWindow | KeyContext::Settings => DOCUMENT_TAB_CHORDS,
         KeyContext::OutputPanel => OUTPUT_PANEL_CHORDS,
     }

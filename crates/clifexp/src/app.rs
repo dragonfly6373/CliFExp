@@ -238,6 +238,12 @@ impl eframe::App for CliFExpApp {
             &mut self.ui_state.doc_windows,
             &mut intents,
         );
+        ui::image_window::show_all(
+            ui.ctx(),
+            &self.state,
+            &mut self.ui_state.image_windows,
+            &mut intents,
+        );
         if let Some(size) = cells
             && size != self.state.viewport_size
         {
