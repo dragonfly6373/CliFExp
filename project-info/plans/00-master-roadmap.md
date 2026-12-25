@@ -13,9 +13,9 @@
 
 ```
 v1.0 MVP  (plans/v1.0-mvp.md)                 Phases 0–6   T001–T065   (incl. T029 VirtualFs, T049 ASCII images)
-   │  gate: v1.0 Release Gate (all NFRs met, smoke matrix green)
+   │  gate: v1.0 Release Gate (Linux only, PO 2026-12-25: NFRs met on Linux, Linux smoke matrix green)
    ▼
-v1.1 Desktop Shell Additions (plans/v1.1-desktop-shell.md)  Phase 6.5  T125–T126  (adr/0026; PO request 2026-12-25)
+v1.1 Desktop Shell Additions (plans/v1.1-desktop-shell.md)  Phase 6.5  T125–T127  (adr/0026; macOS/Windows from v1.0; PO 2026-12-25)
    │  gate: v1.1 Release Gate
    ▼
 v1.5 Power CLI & Data Tools (plans/v1.5-power-cli.md)   Phases 7–10  T070–T094   [re-assessed 2026-12-25] (incl. T087 Parquet)

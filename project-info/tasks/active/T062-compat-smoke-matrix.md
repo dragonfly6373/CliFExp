@@ -7,13 +7,23 @@
 - **Canonical KB Docs:** EvolusKB: none applicable (no Rust/TUI coverage, searched 2026-12-18). Upstream: —
 - **Local Specs & ADRs:** project-info/specs/quality-and-nfr.md, project-info/specs/ui-layout-and-state.md, project-info/specs/previews-and-renderers.md; project-info/adr/0001-rust-ratatui-crossterm-stack.md, project-info/adr/0008-image-rendering-ratatui-image.md
 - **Depends on:** T048, T049, T056, T058
-- **Status:** In progress (2026-12-25): the Linux part is done; waiting for macOS and Windows machines
+- **Status:** In progress (2026-12-25): Linux tmux setups done; waiting for the Linux checks the user runs (see Scope)
 - **Builder:** auto
 - **Reviewer:** auto
 
 ## Objective
 Run the smoke checklist from quality-and-nfr.md §2 on every terminal in the matrix, file and fix the defects (key reporting, glyph widths, image protocols, Windows paths),
 and document the known limitations. Windows Command Prompt (conhost) is a **required** terminal (adr/0014). This needs the user's help for macOS and Windows machines.
+
+## Scope (PO decision 2026-12-25)
+v1.0.0 is released for **Linux only**. Every macOS and Windows item below (terminals, panic restore, HiDPI, conhost, the
+carried checks' Windows and macOS parts, and the T060/T061 measurements there) is **deferred to T127** (v1.1 plan) and no
+longer blocks this task. T062 closes when the Linux items pass:
+- the Linux terminals of quality-and-nfr §2: Alacritty, Kitty, GNOME Terminal by hand, tmux inside Kitty (only GNOME
+  Terminal is installed on the build machine);
+- the carried desktop checks on GNOME Wayland and KDE, including Wayland fractional scale and mixed-DPI monitors;
+- the mouse paths not clicked on X11 (listed in the carried items);
+- the first `Bench` workflow run (T060).
 
 ## Acceptance Criteria
 - [ ] A matrix table in the Session Notes with pass/fail per terminal × checklist item, with versions
@@ -70,7 +80,7 @@ and document the known limitations. Windows Command Prompt (conhost) is a **requ
 
 ## Implementation Steps
 - [x] Prepare the checklist script and fixtures bundle
-- [ ] Ask the user for access to/time on macOS and Windows machines
+- [ ] Ask the user for the Linux checks above (other terminals, a Wayland/KDE session, the mouse paths); macOS and Windows moved to T127
 - [ ] Execute, fix, document
 
 ## Session Notes & Progress Ledger

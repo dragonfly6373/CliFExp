@@ -52,10 +52,6 @@ jobs:
           # Desktop for Linux glibc, built on the oldest supported runner for a low glibc floor.
           - { target: x86_64-unknown-linux-gnu, os: ubuntu-22.04, zig: false, tui: false, desktop: true }
           - { target: aarch64-unknown-linux-gnu, os: ubuntu-22.04-arm, zig: false, tui: false, desktop: true }
-          - { target: aarch64-apple-darwin, os: macos-latest, zig: false, tui: true, desktop: true }
-          - { target: x86_64-apple-darwin, os: macos-latest, zig: false, tui: true, desktop: true }
-          - { target: x86_64-pc-windows-msvc, os: windows-latest, zig: false, tui: true, desktop: true }
-          - { target: aarch64-pc-windows-msvc, os: windows-latest, zig: false, tui: true, desktop: true }
     runs-on: ${{ matrix.os }}
     defaults:
       run:

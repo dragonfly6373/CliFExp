@@ -52,3 +52,7 @@ _No sessions yet._
 - **Needs the user:** create the `CARGO_REGISTRY_TOKEN` secret and, if wanted, required reviewers on the `release` environment;
   run the Release workflow by hand once (dry run) after the next push.
 - **Next:** T064 user docs and license.
+
+### 2026-12-25 follow-up (T065, PO decision)
+- v1.0.0 is released for Linux only. The four macOS and Windows entries were removed from the `build` matrix of
+  `release.yml`; T127 adds them back with the macOS and Windows checks. ci.yml still builds and tests on all three OSes.

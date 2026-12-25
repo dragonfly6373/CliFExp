@@ -43,10 +43,10 @@ Run the v1.0 Release Gate, then re-assess the v1.5 plan and provisional tasks (I
 - **Deviations:** The task said A1–A12; the matrix also covers A13–A18 (product-scope §3). A2, A3 and A15 are not in
   §3, so there is nothing to trace for them.
 - **Open (why the gate is not passed):**
-  1. T062: desktop and terminal smoke on macOS and Windows, other Linux terminals, HiDPI and the carried mouse checks.
-     These need the user's machines.
+  1. T062, Linux only (PO decision 2026-12-25: v1.0.0 is Linux only; macOS and Windows move to T127): other Linux
+     terminals, GNOME Wayland/KDE and HiDPI there, and the carried mouse checks. These need the user.
   2. First runs of ci.yml, bench.yml and release.yml. They need a push, which the user does. The Release run produces
-     and verifies the six archives.
+     and verifies the four Linux archives (the macOS and Windows matrix entries were removed for v1.0; T127 restores them).
   3. Bump the workspace version from 0.1.0 to 1.0.0 before the tag (release.yml checks it).
   4. The `CARGO_REGISTRY_TOKEN` secret and `release` environment reviewers (T063). The desktop RSS reading (T060) and
      the README (T064) were accepted by the user on 2026-12-25.

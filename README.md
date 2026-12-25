@@ -2,7 +2,8 @@
 
 [![CI](https://github.com/dragonfly6373/CliFExp/actions/workflows/ci.yml/badge.svg)](https://github.com/dragonfly6373/CliFExp/actions/workflows/ci.yml)
 
-**clifexp** (CLI File Explorer) is a fast file explorer for Linux, macOS and Windows, written in pure Rust. It works fully
+**clifexp** (CLI File Explorer) is a fast file explorer written in pure Rust. Version 1.0 is released for **Linux**;
+macOS and Windows come in a later release. It works fully
 with the mouse or the keyboard and has a command bar built in: `ls`, `cp`, `mv`, `rm`, `grep` and more run in-process,
 with no shell and no WSL.
 
@@ -24,19 +25,18 @@ It comes as two programs on one shared core:
 ### Release archives
 
 Download the archive for your system from the [GitHub Releases](https://github.com/dragonfly6373/CliFExp/releases) page and
-check it against `SHA256SUMS` (`sha256sum -c SHA256SUMS --ignore-missing` on Linux, `shasum -a 256 -c` on macOS,
-`Get-FileHash` in PowerShell).
+check it against `SHA256SUMS` (`sha256sum -c SHA256SUMS --ignore-missing`).
 
 | System | Archive | Contains |
 |---|---|---|
 | Linux x86_64 / ARM64, desktop | `clifexp-<version>-{x86_64,aarch64}-unknown-linux-gnu.tar.gz` | `clifexp` |
 | Linux x86_64 / ARM64, terminal and servers | `clifexp-tui-<version>-{x86_64,aarch64}-unknown-linux-musl.tar.gz` | `clifexp-tui` (static) |
-| macOS Intel / Apple silicon | `clifexp-<version>-{x86_64,aarch64}-apple-darwin.tar.gz` | `clifexp`, `clifexp-tui` |
-| Windows x64 / ARM64 | `clifexp-<version>-{x86_64,aarch64}-pc-windows-msvc.zip` | `clifexp.exe`, `clifexp-tui.exe` |
 
 Unpack the archive and put the binaries on your `PATH`. Every archive includes this README, both license files and
-`THIRD-PARTY-NOTICES.md`. On Linux the desktop app loads X11 or Wayland and OpenGL at run time; no other package is needed.
-The macOS binaries are not notarized: the first start may need **Open** from the Finder context menu.
+`THIRD-PARTY-NOTICES.md`. The desktop app loads X11 or Wayland and OpenGL at run time; no other package is needed.
+
+macOS and Windows have no release archives in v1.0. The code builds and its tests run on both in CI, but the apps have not
+been checked there; building from source on them is at your own risk.
 
 ### With Cargo
 
@@ -117,8 +117,8 @@ which saves them to that file. The [configuration reference](docs/configuration.
 - **Coming in v1.5:** undo and redo, multi-selection with `$SEL`, command chaining, bookmarks, `:yank`, image pan,
   archive peek and the table viewer for CSV, JSON and Parquet (v1.0 shows those files as text). Remote folders (SFTP, S3)
   come in v2.5.
-- **Desktop scaling** was checked on X11 and Xvfb. Wayland fractional scaling, mixed-DPI monitors, macOS and Windows are
-  covered by the release smoke checks.
+- **Desktop scaling** was checked on X11 and Xvfb. Wayland fractional scaling and mixed-DPI monitors are covered by the
+  release smoke checks.
 - Everything under `project-info/` is the project's planning and design record, not user documentation.
 
 ## Build from source
