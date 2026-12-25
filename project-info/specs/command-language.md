@@ -158,7 +158,7 @@ Shared conventions:
 | `:tab <file>` / `:tabnew <file>` | doc → new tab; image → modal; unsupported → error; bare `:tabnew` → usage error (FR-1.2b) | doc: close modal, open in tab; image: replace modal image | doc → new tab; image → switch to tab 1 + modal |
 | `:tabclose` | error (Explorer can't close) | — | close active tab |
 | FS builtins | run, refresh list | run on a worker, refresh the list behind the modal | run against the **Explorer cwd** |
-| `/<query>` | live fuzzy filter of the list (`nucleo-matcher`) | filter the gallery list (n/p cycle within matches) | search and highlight; `n`/`N` jump |
+| `/<query>` | live fuzzy filter of the list (`nucleo-matcher`) | filter the gallery list (n/p cycle within matches) | search and highlight as you type (smart case); `Enter` keeps it, `Esc` clears it; `n`/`N` jump with wraparound (T052) |
 
 Other UI commands (v1.0): `:toc`, `:page <n>`, `:export txt [path]`, `:sort <name|size|mtime|ext> [rev]`,
 `:hidden [on|off]`, `:reload`, `:help [cmd]`, `:log` (session journal), `:messages` (message history),

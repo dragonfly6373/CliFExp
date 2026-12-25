@@ -6,10 +6,11 @@ use unicode_segmentation::UnicodeSegmentation;
 use unicode_width::UnicodeWidthStr;
 
 use crate::ui::Theme;
-use clifexp_core::state::{AppState, CliMode, ConfirmAction, Focus, Overlay};
+use clifexp_core::state::{AppState, CliMode, ConfirmAction, Focus, Overlay, TabKind};
 use ratatui::style::Modifier;
 
 const IDLE_HINT: &str = "Press : for commands, / to filter";
+const DOC_IDLE_HINT: &str = "Press : for commands, / to search, n / N for matches";
 
 pub fn render(state: &AppState, frame: &mut Frame<'_>, area: Rect, theme: &Theme) {
     if area.width == 0 || area.height == 0 {
@@ -86,7 +87,11 @@ fn idle_line<'a>(state: &'a AppState, theme: &Theme) -> Line<'a> {
             Span::styled(&line[end..], theme.cli_text),
         ]);
     }
-    Line::styled(IDLE_HINT, theme.cli_hint)
+    let hint = match state.tabs.active_tab().kind {
+        TabKind::Explorer => IDLE_HINT,
+        TabKind::Document(_) | TabKind::Output(_) => DOC_IDLE_HINT,
+    };
+    Line::styled(hint, theme.cli_hint)
 }
 
 pub(crate) fn visible_slice(buffer: &str, cursor: usize, avail: usize) -> (&str, usize) {

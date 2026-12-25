@@ -283,7 +283,7 @@ fn update_event(state: &mut AppState, event: AppEvent) -> Vec<Effect> {
             Vec::new()
         }
         AppEvent::DocWindowFind { id, query } => {
-            doc_hosts::window_find(state, id, query);
+            doc_hosts::window_find(state, id, &query);
             Vec::new()
         }
         AppEvent::DocWindowAction { id, action } => doc_hosts::window_action(state, id, action),
@@ -634,7 +634,9 @@ fn edit_cli(state: &mut AppState, mode: CliMode, key: KeyInput) -> Vec<Effect> {
         KeyCode::Esc => {
             state.focus = Focus::Viewport;
             state.cli.clear();
-            if mode == CliMode::Filter {
+            if mode == CliMode::Filter && doc_hosts::active_tab_search(state).is_some() {
+                let _ = doc_hosts::clear_active_tab_search(state);
+            } else if mode == CliMode::Filter {
                 state.explorer.clear_filter();
                 let rows = ExplorerState::visible_rows(state.viewport_size);
                 state.explorer.ensure_cursor_visible(rows);
@@ -649,6 +651,7 @@ fn edit_cli(state: &mut AppState, mode: CliMode, key: KeyInput) -> Vec<Effect> {
             match mode {
                 CliMode::Filter => {
                     state.cli.clear();
+                    doc_hosts::report_search(state);
                     Vec::new()
                 }
                 CliMode::Command => {
@@ -1016,8 +1019,19 @@ pub(super) fn dispatch_action(state: &mut AppState, action: Action) -> Vec<Effec
             vec![state.explorer.request_load(path, selected)]
         }
         Action::ToggleToc if state.windows_supported => doc_hosts::focused_window_action(state, action),
-        Action::OpenFind | Action::ReloadDoc | Action::CloseWindow | Action::ClearSearch => {
+        Action::OpenFind | Action::ReloadDoc | Action::CloseWindow => {
             doc_hosts::focused_window_action(state, action)
+        }
+        Action::ClearSearch | Action::SearchNext | Action::SearchPrev if state.windows_supported => {
+            doc_hosts::focused_window_action(state, action)
+        }
+        Action::ClearSearch => {
+            let _ = doc_hosts::clear_active_tab_search(state);
+            Vec::new()
+        }
+        Action::SearchNext | Action::SearchPrev => {
+            doc_hosts::step_active_tab_search(state, action == Action::SearchNext);
+            Vec::new()
         }
         Action::ToggleToc => doc_hosts::toggle_tab_toc(state),
         Action::ToggleView if state.windows_supported => doc_hosts::focused_window_action(state, action),
@@ -1089,7 +1103,7 @@ pub(super) fn dispatch_action(state: &mut AppState, action: Action) -> Vec<Effec
             let _ = scroll_active_doc(state, |view, rows| view.scroll_to(usize::MAX, rows));
             Vec::new()
         }
-        Action::SearchNext | Action::SearchPrev | Action::NextPage | Action::PrevPage => Vec::new(),
+        Action::NextPage | Action::PrevPage => Vec::new(),
     }
 }
 
@@ -1511,6 +1525,11 @@ fn history_move(state: &mut AppState, direction: NavMove) -> Vec<Effect> {
 }
 
 fn apply_cli_filter(state: &mut AppState) {
+    if doc_hosts::active_tab_search(state).is_some() {
+        let query = state.cli.buffer.clone();
+        let _ = doc_hosts::search_active_tab(state, &query);
+        return;
+    }
     state.explorer.set_filter(&state.cli.buffer);
     let rows = ExplorerState::visible_rows(state.viewport_size);
     state.explorer.ensure_cursor_visible(rows);
@@ -1521,7 +1540,9 @@ fn enter_cli(state: &mut AppState, mode: CliMode) {
     state.focus = Focus::Cli(mode);
     state.cli.clear();
     if mode == CliMode::Filter {
-        state.cli.push_str(&state.explorer.filter);
+        let prefill = doc_hosts::active_tab_search(state)
+            .map_or_else(|| state.explorer.filter.clone(), |search| search.query.clone());
+        state.cli.push_str(&prefill);
     }
     state.dirty = true;
 }
@@ -3010,7 +3031,7 @@ mod tests {
         if let TabKind::Document(doc) = &mut state.tabs.active_tab_mut().kind {
             assert!(!doc.view.loading);
             doc.view.scroll = 15;
-            doc.view.search = "rust".to_owned();
+            doc.view.search.query = "rust".to_owned();
             doc.view.toc_visible = true;
         }
 
@@ -3038,7 +3059,7 @@ mod tests {
         match &state.tabs.active_tab().kind {
             TabKind::Document(doc) => {
                 assert_eq!(doc.view.scroll, 15);
-                assert_eq!(doc.view.search, "rust");
+                assert_eq!(doc.view.search.query, "rust");
                 assert!(doc.view.toc_visible);
                 assert!(!doc.view.loading);
             }
@@ -3966,6 +3987,188 @@ mod tests {
         assert!(state.explorer.preview.pending_path.is_some());
     }
 
+    fn tab_search(state: &AppState) -> crate::state::DocSearch {
+        match &state.tabs.active_tab().kind {
+            TabKind::Document(doc) => doc.view.search.clone(),
+            TabKind::Output(out) => out.search.clone(),
+            TabKind::Explorer => panic!("no document tab"),
+        }
+    }
+
+    fn type_keys(state: &mut AppState, text: &str) {
+        for ch in text.chars() {
+            let _ = update(state, key(KeyCode::Char(ch)));
+        }
+    }
+
+    fn open_numbered_tab(state: &mut AppState) -> TabId {
+        state.viewport_size = (100, 30);
+        let effects = update(
+            state,
+            AppEvent::OpenTab {
+                path: PathBuf::from("/tmp/a.txt"),
+                canonical: None,
+            },
+        );
+        let (tab_id, req, _) = render_effect(&effects);
+        let _ = update(
+            state,
+            AppEvent::DocRendered {
+                host: DocHost::Tab(tab_id),
+                req,
+                result: Ok(rendered(numbered_doc(100, 100))),
+            },
+        );
+        tab_id
+    }
+
+    fn tab_scroll(state: &AppState) -> usize {
+        match &state.tabs.active_tab().kind {
+            TabKind::Document(doc) => doc.view.scroll,
+            TabKind::Output(out) => out.scroll,
+            TabKind::Explorer => 0,
+        }
+    }
+
+    #[test]
+    fn slash_in_a_tui_document_tab_searches_live_and_n_wraps_around() {
+        let mut state = new_state();
+        let _ = open_numbered_tab(&mut state);
+        let rows = state.doc_rows();
+        type_keys(&mut state, "/line 5");
+        assert_eq!(state.focus, Focus::Cli(CliMode::Filter));
+        let search = tab_search(&state);
+        assert_eq!(search.matches.len(), 11);
+        assert_eq!(search.status().as_deref(), Some("match 1/11"));
+        assert_eq!(
+            search.current_match().map(|m| (m.line, m.start, m.end)),
+            Some((5, 0, 6))
+        );
+        assert!(state.explorer.filter.is_empty());
+        let _ = update(&mut state, key(KeyCode::Enter));
+        assert_eq!(state.focus, Focus::Viewport);
+        assert_eq!(status_text(&state), None);
+
+        let _ = update(&mut state, key(KeyCode::Char('n')));
+        assert_eq!(tab_search(&state).status().as_deref(), Some("match 2/11"));
+        assert_eq!(tab_scroll(&state), 50 - crate::state::match_margin(rows));
+        let _ = update(&mut state, key(KeyCode::Char('N')));
+        let _ = update(&mut state, key(KeyCode::Char('N')));
+        assert_eq!(tab_search(&state).status().as_deref(), Some("match 11/11"));
+        assert_eq!(status_text(&state).as_deref(), Some(doc_hosts::WRAPPED_TO_BOTTOM));
+        let _ = update(&mut state, key(KeyCode::Char('n')));
+        assert_eq!(tab_search(&state).status().as_deref(), Some("match 1/11"));
+        assert_eq!(status_text(&state).as_deref(), Some(doc_hosts::WRAPPED_TO_TOP));
+        let _ = update(&mut state, key(KeyCode::Char('n')));
+        assert_eq!(status_text(&state), None);
+
+        type_keys(&mut state, "/");
+        assert_eq!(state.cli.buffer, "line 5");
+        let _ = update(&mut state, key(KeyCode::Esc));
+        assert!(!tab_search(&state).is_active());
+
+        type_keys(&mut state, "/Line");
+        assert_eq!(
+            tab_search(&state).status().as_deref(),
+            Some(crate::state::NO_MATCHES)
+        );
+        let _ = update(&mut state, key(KeyCode::Enter));
+        assert_eq!(status_text(&state).as_deref(), Some("no matches for Line"));
+        let _ = update(&mut state, key(KeyCode::Char('n')));
+        assert_eq!(status_text(&state).as_deref(), Some("no matches for Line"));
+        let _ = update(&mut state, key(KeyCode::Esc));
+        assert!(!tab_search(&state).is_active());
+    }
+
+    #[test]
+    fn a_re_render_runs_the_active_search_on_the_new_lines() {
+        let mut state = new_state();
+        let tab_id = open_numbered_tab(&mut state);
+        type_keys(&mut state, "/line 9");
+        let _ = update(&mut state, key(KeyCode::Enter));
+        assert_eq!(tab_search(&state).matches.len(), 11);
+        let _ = update(&mut state, AppEvent::Resize(60, 30));
+        let mut state_req = None;
+        if let TabKind::Document(doc) = &mut state.tabs.active_tab_mut().kind {
+            state_req = Some(doc.view.begin_render(60));
+        }
+        let _ = update(
+            &mut state,
+            AppEvent::DocRendered {
+                host: DocHost::Tab(tab_id),
+                req: state_req.expect("render"),
+                result: Ok(rendered(numbered_doc(20, 60))),
+            },
+        );
+        let search = tab_search(&state);
+        assert_eq!(search.matches.len(), 1);
+        assert_eq!(search.current_match().map(|m| m.line), Some(9));
+    }
+
+    #[test]
+    fn the_output_tab_is_searchable_too() {
+        let mut state = new_state();
+        state.viewport_size = (100, 30);
+        let lines = (0..60).map(|n| format!("src/file{n}.rs")).collect();
+        let _ = state.tabs.open_or_replace_output("ls", lines);
+        type_keys(&mut state, "/file4");
+        let _ = update(&mut state, key(KeyCode::Enter));
+        assert_eq!(tab_search(&state).matches.len(), 11);
+        let _ = update(&mut state, key(KeyCode::Char('n')));
+        assert_eq!(tab_search(&state).current_match().map(|m| m.line), Some(40));
+        assert!(tab_scroll(&state) <= 40 && 40 < tab_scroll(&state) + state.doc_rows());
+        let _ = update(&mut state, key(KeyCode::Esc));
+        assert!(!tab_search(&state).is_active());
+    }
+
+    #[test]
+    fn the_window_find_bar_searches_and_steps_and_esc_clears() {
+        let mut state = desktop_state();
+        let (id, req, _) = window_effect(&open_window_at(&mut state, 0));
+        let _ = update(
+            &mut state,
+            AppEvent::DocWindowResized {
+                id,
+                cols: 100,
+                rows: 30,
+            },
+        );
+        let _ = update(
+            &mut state,
+            AppEvent::DocRendered {
+                host: DocHost::Window(id),
+                req,
+                result: Ok(rendered(numbered_doc(100, 100))),
+            },
+        );
+        let _ = update(
+            &mut state,
+            AppEvent::DocWindowFind {
+                id,
+                query: "line 7".to_owned(),
+            },
+        );
+        let search = |state: &AppState| state.windows.get(id).map(|w| w.view.search.clone()).unwrap();
+        assert_eq!(search(&state).status().as_deref(), Some("match 1/11"));
+        let press = |state: &mut AppState, code| {
+            update(
+                state,
+                AppEvent::DocWindowKey {
+                    id,
+                    key: KeyInput::new(code, KeyModifiers::NONE),
+                },
+            )
+        };
+        let _ = press(&mut state, KeyCode::Char('n'));
+        assert_eq!(search(&state).current_match().map(|m| m.line), Some(70));
+        assert_eq!(state.windows.get(id).map(|w| w.view.scroll), Some(60));
+        let _ = press(&mut state, KeyCode::Char('N'));
+        let _ = press(&mut state, KeyCode::Char('N'));
+        assert_eq!(status_text(&state).as_deref(), Some(doc_hosts::WRAPPED_TO_BOTTOM));
+        let _ = press(&mut state, KeyCode::Esc);
+        assert!(!search(&state).is_active());
+    }
+
     #[test]
     fn enter_on_a_document_opens_a_window_from_the_pane_view_mode_when_supported() {
         let mut state = desktop_state();
@@ -4088,7 +4291,7 @@ mod tests {
             },
         );
         assert_eq!(
-            state.windows.get(id).map(|w| w.view.search.as_str()),
+            state.windows.get(id).map(|w| w.view.search.query.as_str()),
             Some("line 4")
         );
         let _ = press(&mut state, KeyCode::Esc, KeyModifiers::NONE);
@@ -4096,7 +4299,7 @@ mod tests {
             state
                 .windows
                 .get(id)
-                .is_some_and(|w| !w.find_open && w.view.search.is_empty())
+                .is_some_and(|w| !w.find_open && !w.view.search.is_active())
         );
 
         let _ = press(&mut state, KeyCode::Char('t'), KeyModifiers::NONE);

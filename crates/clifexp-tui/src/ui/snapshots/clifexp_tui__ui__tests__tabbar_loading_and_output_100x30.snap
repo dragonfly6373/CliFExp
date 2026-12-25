@@ -32,7 +32,7 @@ expression: "format_snapshot(&buffer, cursor)"
 │                                                                                                    │
 │                                                                                                    │
 │TAB 3/3 │ Output │ Line 1/3 (33%) │ Ctrl+Tab: Next Tab  :q Close Tab                                │
-│Press : for commands, / to filter                                                                   │
+│Press : for commands, / to search, n / N for matches                                                │
 └────────────────────────────────────────────────────────────────────────────────────────────────────┘
 styles:
   row 0 [0..30]: fg=Gray bg=DarkGray
@@ -75,6 +75,5 @@ styles:
   row 28 [19..33]: fg=White bg=DarkGray
   row 28 [33..36]: fg=Gray bg=DarkGray
   row 28 [36..100]: fg=White bg=DarkGray
-  row 29 [0..33]: fg=DarkGray
-  row 29 [33..100]: default
-
+  row 29 [0..52]: fg=DarkGray
+  row 29 [52..100]: default

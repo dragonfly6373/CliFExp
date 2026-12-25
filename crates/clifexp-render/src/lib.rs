@@ -9,4 +9,5 @@ pub mod html;
 pub mod image_decode;
 pub mod markdown;
 pub mod pdf;
+pub mod search;
 pub mod text;

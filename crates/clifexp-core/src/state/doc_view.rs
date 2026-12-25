@@ -1,12 +1,13 @@
+use std::ops::Range;
+use std::path::Path;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::{Duration, Instant};
 
-use std::path::Path;
-
 use clifexp_platform::config::DocViewMode;
 use clifexp_render::classify::{OpenTarget, classify_by_extension};
 use clifexp_render::doc::StyledDoc;
+use clifexp_render::search::{self, Hit, SearchMatch};
 
 use crate::state::req::{ReqId, ReqSlot};
 
@@ -133,6 +134,135 @@ impl PartialEq for DocHint {
 
 impl Eq for DocHint {}
 
+/// In-document search of one view: the query, its matches and the current match.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct DocSearch {
+    /// Query as typed; empty when no search is active.
+    pub query: String,
+    /// Matches in document order.
+    pub matches: Arc<[SearchMatch]>,
+    /// Index of the current match in `matches`.
+    pub current: Option<usize>,
+}
+
+impl DocSearch {
+    /// Whether a query is active.
+    #[must_use]
+    pub const fn is_active(&self) -> bool {
+        !self.query.is_empty()
+    }
+
+    /// Sets the query and finds it in `doc`, starting at the first match on or after display line `top`;
+    /// returns `true` when the query changed.
+    pub fn set_query(&mut self, query: &str, doc: Option<&StyledDoc>, top: usize) -> bool {
+        if self.query == query {
+            return false;
+        }
+        query.clone_into(&mut self.query);
+        self.refresh(doc, top);
+        true
+    }
+
+    /// Runs the query again on `doc`, such as after a re-render, starting at display line `top`.
+    pub fn refresh(&mut self, doc: Option<&StyledDoc>, top: usize) {
+        self.matches = match doc {
+            Some(doc) if self.is_active() => search::find(doc, &self.query).into(),
+            _ => Arc::default(),
+        };
+        self.current = self.first_from(top);
+    }
+
+    fn first_from(&self, top: usize) -> Option<usize> {
+        if self.matches.is_empty() {
+            return None;
+        }
+        let index = self.matches.partition_point(|m| m.line < top);
+        Some(if index == self.matches.len() { 0 } else { index })
+    }
+
+    /// Clears the query and its matches; returns `true` when a search was active.
+    pub fn clear(&mut self) -> bool {
+        let active = self.is_active();
+        *self = Self::default();
+        active
+    }
+
+    /// Moves to the next (`forward`) or previous match with wraparound; returns the new match and whether it wrapped.
+    pub fn step(&mut self, forward: bool) -> Option<(SearchMatch, bool)> {
+        let count = self.matches.len();
+        if count == 0 {
+            return None;
+        }
+        let (next, wrapped) = match (self.current, forward) {
+            (None, true) => (0, false),
+            (None, false) => (count - 1, false),
+            (Some(index), true) if index + 1 == count => (0, true),
+            (Some(index), true) => (index + 1, false),
+            (Some(0), false) => (count - 1, true),
+            (Some(index), false) => (index - 1, false),
+        };
+        self.current = Some(next);
+        Some((self.matches[next], wrapped))
+    }
+
+    /// The current match.
+    #[must_use]
+    pub fn current_match(&self) -> Option<SearchMatch> {
+        self.current.and_then(|index| self.matches.get(index).copied())
+    }
+
+    /// Highlight ranges on display line `line`, in character offsets.
+    #[must_use]
+    pub fn hits(&self, line: usize) -> Vec<(Range<usize>, Hit)> {
+        let first = self.matches.partition_point(|m| m.line < line);
+        self.matches[first..]
+            .iter()
+            .enumerate()
+            .take_while(|(_, m)| m.line == line)
+            .map(|(offset, m)| {
+                let hit = if self.current == Some(first + offset) {
+                    Hit::Current
+                } else {
+                    Hit::Match
+                };
+                (m.start..m.end, hit)
+            })
+            .collect()
+    }
+
+    /// Status text: `match i/n`, `no matches`, or `None` without a query.
+    #[must_use]
+    pub fn status(&self) -> Option<String> {
+        if !self.is_active() {
+            return None;
+        }
+        Some(match self.current {
+            Some(index) => format!("match {}/{}", index + 1, self.matches.len()),
+            None => NO_MATCHES.to_owned(),
+        })
+    }
+}
+
+/// Status text of a search without matches.
+pub const NO_MATCHES: &str = "no matches";
+
+/// Rows kept above a match that a search scrolls into view.
+#[must_use]
+pub const fn match_margin(rows: usize) -> usize {
+    rows / 3
+}
+
+/// Scroll offset that shows display line `line` in `rows` rows from `scroll`: unchanged when it is visible, else with
+/// [`match_margin`] rows above it.
+#[must_use]
+pub const fn reveal(scroll: usize, line: usize, rows: usize) -> usize {
+    if line >= scroll && line < scroll + rows {
+        scroll
+    } else {
+        line.saturating_sub(match_margin(rows))
+    }
+}
+
 /// Viewer state of one document host: the preview pane, a document window or a TUI document tab.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct DocView {
@@ -146,8 +276,8 @@ pub struct DocView {
     pub width: usize,
     /// Width change waiting for the debounce deadline.
     pub resize: Option<PendingResize>,
-    /// Current search query.
-    pub search: String,
+    /// In-document search.
+    pub search: DocSearch,
     /// Whether the table of contents is shown.
     pub toc_visible: bool,
     /// Whether keys move the table of contents cursor instead of scrolling.
@@ -171,14 +301,14 @@ pub struct DocView {
 impl DocView {
     /// Creates an empty view in `mode`.
     #[must_use]
-    pub const fn new(mode: ViewMode) -> Self {
+    pub fn new(mode: ViewMode) -> Self {
         Self {
             doc: None,
             mode,
             scroll: 0,
             width: 0,
             resize: None,
-            search: String::new(),
+            search: DocSearch::default(),
             toc_visible: false,
             toc_focus: false,
             toc_cursor: 0,
@@ -291,6 +421,7 @@ impl DocView {
                 let had_doc = self.doc.is_some();
                 let doc = Arc::new(doc);
                 self.scroll = if had_doc { doc.display_line(anchor) } else { 0 };
+                self.search.refresh(Some(&doc), self.scroll);
                 self.doc = Some(doc);
                 self.publish_hint();
                 self.error = None;
@@ -299,6 +430,29 @@ impl DocView {
         }
         self.loading = false;
         true
+    }
+
+    /// Sets the search query and scrolls its first match into view; returns `true` when anything changed.
+    pub fn set_search(&mut self, query: &str, rows: usize) -> bool {
+        if !self.search.set_query(query, self.doc.as_deref(), self.scroll) {
+            return false;
+        }
+        self.reveal_current(rows);
+        true
+    }
+
+    /// Moves to the next or previous match and scrolls it into view; returns whether the search wrapped, or `None`
+    /// without matches.
+    pub fn step_search(&mut self, forward: bool, rows: usize) -> Option<bool> {
+        let (_, wrapped) = self.search.step(forward)?;
+        self.reveal_current(rows);
+        Some(wrapped)
+    }
+
+    fn reveal_current(&mut self, rows: usize) {
+        if let Some(found) = self.search.current_match() {
+            let _ = self.scroll_to(reveal(self.scroll, found.line, rows), rows);
+        }
     }
 
     /// Schedules a re-render at `width` after [`DOC_RESIZE_DEBOUNCE`]; returns `true` when one is pending.

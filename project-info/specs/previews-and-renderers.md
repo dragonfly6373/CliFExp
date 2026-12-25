@@ -47,7 +47,7 @@ Size guards: text > 20 MB → only the first 20 MB is loaded, and a banner says 
 - **Frontends:** the desktop pane draws the peek in a two-way scroll area (wheel scrolls it, keys stay with the list) with a weak
   `Open to read the rest` button when truncated, and the header holds the `Source | Formatted` switch beside **Open in new window**;
   the window header holds the same switch. The TUI pane shows as many lines as fit and `Open to read the rest (Enter)` when more remain.
-- **Not yet:** the PDF peek waits for T056, and re-running an active search after a switch waits for T052 (no search exists yet).
+- **Not yet:** the PDF peek waits for T056. A view switch runs an active search again on the new lines (T052).
 
 ## 2. Image Modal (FR-3.1 – 3.4)
 
@@ -213,6 +213,24 @@ skipped (raw-text states for script/style/title/textarea). Measured (`cargo benc
 release): 782 ms, of which tokenizing is 195 ms.
 
 Search (`/query` in a doc tab): smart-case literal search over the line texts. Matches are highlighted (reverse) and the current match uses the accent style. Status shows `match i/n`.
+
+Search as built (T052):
+- **Matching** (`clifexp_render::search::find`): a query with an uppercase letter is case-sensitive, otherwise case-insensitive
+  (one-to-one lowercase per character, so offsets stay in characters). Literal, non-overlapping, per display line, across span
+  boundaries; a match never spans a wrapped line. The code gutter (`meta.gutter`) is not searched. ASCII lines use a `memchr`
+  substring finder. Bench (`benches/doc_search.rs`, 100k lines, release): 7.4 ms case-insensitive, 5.7 ms case-sensitive.
+- **State** (`clifexp_core::state::DocSearch`, in every `DocView` and in the Output tab): the query, the matches and the current
+  index. A new query starts at the first match on or after the top visible line; a re-render (resize, view switch, reload) runs the
+  query again on the new lines. `n` / `N` step with wraparound (`search wrapped to the top` / `search wrapped to the bottom`).
+  A current match outside the view scrolls in with a third of the rows above it. Without matches the status reads `no matches`,
+  and `Enter`, `n` or `N` report `no matches for <query>`.
+- **TUI:** `/` in a document or Output tab searches live in the CLI (prefilled with the current query), `Enter` keeps it, `Esc`
+  in the CLI or in the tab clears it. The status bar adds `match i/n`. Matches are reversed; the current one is black on cyan
+  (reverse, bold and underlined with `NO_COLOR`). The idle CLI hint in these tabs reads
+  `Press : for commands, / to search, n / N for matches`.
+- **Desktop windows:** the find bar (`/`) searches as you type and shows `match i/n` (red `no matches`; the arrows are disabled
+  without matches); `Enter` / `Shift+Enter` step, `Esc` or `×` close it and clear the search. Matches get an amber background, the
+  current one the selection (accent) colours, and the footer adds `match i/n`.
 
 TOC (`:toc` / `t`): in Desktop GUI document windows (ref: `project-info/ui-design/png/6_document_window.png`), a right-hand `CONTENTS` side panel listing `outline` with indentation by level and active section highlight; the preview pane has no TOC; in `clifexp-tui` document tabs, a left side panel (30% width, max 40 columns). While TOC is open, `j/k` or clicks jump to sections, and `Tab` swaps focus between TOC and content.
 

@@ -32,7 +32,7 @@ expression: "render_snapshot(&state, 100, 30)"
 │Body line 25 of section 1, calls fn_5() and returns                                                 │
 │Body line 26 of section 1, calls fn_6() and returns                                                 │
 │TAB 2/2 │ Markdown │ Line 1/120 (22%) │ Ctrl+Tab: Next Tab  :q Close Tab                            │
-│Press : for commands, / to filter                                                                   │
+│Press : for commands, / to search, n / N for matches                                                │
 └────────────────────────────────────────────────────────────────────────────────────────────────────┘
 styles:
   row 0 [0..30]: fg=Gray bg=DarkGray
@@ -175,5 +175,5 @@ styles:
   row 28 [21..37]: fg=White bg=DarkGray
   row 28 [37..40]: fg=Gray bg=DarkGray
   row 28 [40..100]: fg=White bg=DarkGray
-  row 29 [0..33]: fg=DarkGray
-  row 29 [33..100]: default
+  row 29 [0..52]: fg=DarkGray
+  row 29 [52..100]: default

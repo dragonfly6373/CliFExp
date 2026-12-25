@@ -57,6 +57,8 @@ pulldown-cmark = { version = "0.13.6", default-features = false }
 html5ever = "0.40.1"
 ratatui = "0.30.2"
 # TUI image protocols (adr/0008). Pinned without `chafa-dyn` and `image/default` to keep the binary static (adr/0019 §1).
+# Substring search for in-document find (T052). Already in the graph through regex, syntect and others.
+memchr = "2.8.4"
 ratatui-image = { version = "12", default-features = false, features = ["crossterm"] }
 # Parallel directory scan for `du` (T038).
 rayon = "1.12.0"

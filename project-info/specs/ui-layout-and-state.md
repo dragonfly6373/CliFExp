@@ -252,7 +252,8 @@ drop columns in this order: perms, mtime, size.
 | `j/k`, `↓/↑` | Scroll a line |
 | `Ctrl+D/U`, `PgDn/PgUp`, `Space` | Half page / page |
 | `gg`, `G` | Top / bottom |
-| `n` / `N` | Next / previous search match (after `/query`) |
+| `n` / `N` | Next / previous search match (after `/query`), with wraparound |
+| `Esc` | Clear the search (T052) |
 | `t` | Toggle TOC (same as `:toc`, Markdown/HTML); showing it focuses it (T054) |
 | `Tab` | Swap focus between the TOC and the document (T054) |
 | `j/k`, `↓/↑`, `g`/`G`, `Enter`, `Esc` (TOC focused) | Move to the next / previous / first / last heading and scroll there; `Enter` jumps and returns focus; `Esc` returns focus |

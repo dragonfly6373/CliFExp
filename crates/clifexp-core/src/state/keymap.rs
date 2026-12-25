@@ -624,6 +624,11 @@ pub const DOCUMENT_TAB_BINDINGS: &[KeyBinding] = &[
         action: Action::SearchPrev,
     },
     KeyBinding {
+        code: KeyCode::Esc,
+        modifiers: NONE,
+        action: Action::ClearSearch,
+    },
+    KeyBinding {
         code: KeyCode::Char('t'),
         modifiers: NONE,
         action: Action::ToggleToc,

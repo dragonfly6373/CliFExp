@@ -1,5 +1,6 @@
-use clifexp_core::state::{DocView, ViewMode};
+use clifexp_core::state::{DocSearch, DocView, ViewMode};
 use clifexp_render::doc::{SColor, SLine, SStyle, StyledDoc};
+use clifexp_render::search::{Hit, pieces};
 use egui::text::{LayoutJob, TextFormat};
 use egui::{Button, Color32, FontId, Label, RichText, ScrollArea, Stroke, TextStyle, Ui, Visuals};
 
@@ -110,6 +111,43 @@ pub fn layout_line(line: &SLine, font: &FontId, visuals: &Visuals) -> LayoutJob 
         job.append(&span.text, 0.0, text_format(span.style, font, visuals));
     }
     job
+}
+
+#[must_use]
+pub fn searched_job(
+    line: &SLine,
+    search: &DocSearch,
+    index: usize,
+    font: &FontId,
+    visuals: &Visuals,
+) -> LayoutJob {
+    let hits = if search.matches.is_empty() {
+        Vec::new()
+    } else {
+        search.hits(index)
+    };
+    if hits.is_empty() {
+        return layout_line(line, font, visuals);
+    }
+    let mut job = LayoutJob::default();
+    for piece in pieces(line, &hits) {
+        let mut format = text_format(piece.style, font, visuals);
+        match piece.hit {
+            None => {}
+            Some(Hit::Match) => format.background = match_fill(visuals),
+            Some(Hit::Current) => {
+                format.background = visuals.selection.bg_fill;
+                format.color = visuals.selection.stroke.color;
+            }
+        }
+        job.append(piece.text, 0.0, format);
+    }
+    job
+}
+
+#[must_use]
+pub fn match_fill(visuals: &Visuals) -> Color32 {
+    visuals.warn_fg_color.gamma_multiply(0.35)
 }
 
 pub fn show(ui: &mut Ui, id: &str, doc: &StyledDoc, scroll: usize) {

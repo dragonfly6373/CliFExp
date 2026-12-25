@@ -14,6 +14,7 @@ repository.workspace = true
 clifexp-platform.workspace = true
 image.workspace = true
 infer.workspace = true
+memchr.workspace = true
 pulldown-cmark.workspace = true
 html5ever.workspace = true
 syntect.workspace = true
@@ -42,4 +43,8 @@ workspace = true
 
 [[bench]]
 name = "html_render"
+harness = false
+
+[[bench]]
+name = "doc_search"
 harness = false

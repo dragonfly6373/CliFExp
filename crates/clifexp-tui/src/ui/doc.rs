@@ -1,7 +1,8 @@
 use std::sync::OnceLock;
 
-use clifexp_core::state::{DocView, toc_columns};
+use clifexp_core::state::{DocSearch, DocView, toc_columns};
 use clifexp_render::doc::{SColor, SLine, SStyle, StyledDoc};
+use clifexp_render::search::{Hit, pieces};
 use ratatui::Frame;
 use ratatui::layout::Rect;
 use ratatui::style::{Color, Modifier, Style};
@@ -66,16 +67,56 @@ pub fn line(line: &SLine, color: bool) -> Line<'_> {
     )
 }
 
-pub fn render(frame: &mut Frame<'_>, area: Rect, doc: &StyledDoc, scroll: usize, color: bool) {
+#[must_use]
+pub fn searched_line<'a>(
+    sline: &'a SLine,
+    search: &DocSearch,
+    index: usize,
+    theme: &Theme,
+    color: bool,
+) -> Line<'a> {
+    if search.matches.is_empty() {
+        return line(sline, color);
+    }
+    let hits = search.hits(index);
+    if hits.is_empty() {
+        return line(sline, color);
+    }
+    Line::from(
+        pieces(sline, &hits)
+            .into_iter()
+            .map(|piece| {
+                let base = style(piece.style, color);
+                let style = match piece.hit {
+                    None => base,
+                    Some(Hit::Match) => base.patch(theme.doc_match),
+                    Some(Hit::Current) => base.patch(theme.doc_match_current),
+                };
+                Span::styled(piece.text, style)
+            })
+            .collect::<Vec<_>>(),
+    )
+}
+
+pub fn render(
+    frame: &mut Frame<'_>,
+    area: Rect,
+    doc: &StyledDoc,
+    scroll: usize,
+    search: &DocSearch,
+    theme: &Theme,
+    color: bool,
+) {
     if area.width == 0 || area.height == 0 {
         return;
     }
     let lines: Vec<Line<'_>> = doc
         .lines
         .iter()
+        .enumerate()
         .skip(scroll)
         .take(usize::from(area.height))
-        .map(|sline| line(sline, color))
+        .map(|(index, sline)| searched_line(sline, search, index, theme, color))
         .collect();
     frame.render_widget(Paragraph::new(lines), area);
 }
@@ -101,7 +142,7 @@ pub fn render_view(frame: &mut Frame<'_>, area: Rect, view: &DocView, theme: &Th
         area.width -= columns;
     }
     match (&view.doc, &view.error) {
-        (Some(doc), _) => render(frame, area, doc, view.scroll, color),
+        (Some(doc), _) => render(frame, area, doc, view.scroll, &view.search, theme, color),
         (None, Some(error)) => {
             frame.render_widget(
                 Paragraph::new(Line::styled(error.as_str(), theme.msg_error)),

@@ -166,12 +166,16 @@ fn build_segments(state: &AppState, theme: &Theme, image_protocol: &str) -> Vec<
             }
             segs
         }
-        TabKind::Document(doc) => vec![
-            format!("TAB {}/{}", state.tabs.active + 1, state.tabs.tabs.len()),
-            doc_kind_label(&doc.path).to_owned(),
-            doc_position(doc.view.position(state.doc_rows())),
-            "Ctrl+Tab: Next Tab  :q Close Tab".to_owned(),
-        ],
+        TabKind::Document(doc) => {
+            let mut segs = vec![
+                format!("TAB {}/{}", state.tabs.active + 1, state.tabs.tabs.len()),
+                doc_kind_label(&doc.path).to_owned(),
+                doc_position(doc.view.position(state.doc_rows())),
+            ];
+            segs.extend(doc.view.search.status());
+            segs.push("Ctrl+Tab: Next Tab  :q Close Tab".to_owned());
+            segs
+        }
         TabKind::Output(out) => {
             let total = out.total_lines();
             let line_seg = if total > 0 {
@@ -181,12 +185,14 @@ fn build_segments(state: &AppState, theme: &Theme, image_protocol: &str) -> Vec<
             } else {
                 "Line 1".to_owned()
             };
-            vec![
+            let mut segs = vec![
                 format!("TAB {}/{}", state.tabs.active + 1, state.tabs.tabs.len()),
                 "Output".to_owned(),
                 line_seg,
-                "Ctrl+Tab: Next Tab  :q Close Tab".to_owned(),
-            ]
+            ];
+            segs.extend(out.search.status());
+            segs.push("Ctrl+Tab: Next Tab  :q Close Tab".to_owned());
+            segs
         }
     }
 }

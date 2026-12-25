@@ -42,7 +42,7 @@ expression: "render_snapshot(&state, 160, 40)"
 │                                                                                                                                                                │
 │                                                                                                                                                                │
 │TAB 3/5 │ PDF │ Line 1 │ Ctrl+Tab: Next Tab  :q Close Tab                                                                                                       │
-│Press : for commands, / to filter                                                                                                                               │
+│Press : for commands, / to search, n / N for matches                                                                                                            │
 └────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────┘
 styles:
   row 0 [0..2]: fg=Yellow bg=DarkGray mod=BOLD
@@ -97,5 +97,5 @@ styles:
   row 38 [16..22]: fg=White bg=DarkGray
   row 38 [22..25]: fg=Gray bg=DarkGray
   row 38 [25..160]: fg=White bg=DarkGray
-  row 39 [0..33]: fg=DarkGray
-  row 39 [33..160]: default
+  row 39 [0..52]: fg=DarkGray
+  row 39 [52..160]: default

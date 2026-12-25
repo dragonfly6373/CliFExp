@@ -24,8 +24,8 @@ pub use cli::{CliErrorCaret, CliState, CompletionItem, CompletionView, HistoryMa
 pub use clifexp_engine::complete::CandidateKind;
 pub use clock::{Clock, FakeClock, SystemClock};
 pub use doc_view::{
-    DOC_RESIZE_DEBOUNCE, DocHint, DocView, PendingResize, TOC_MAX_COLUMNS, ViewMode, ViewModes, toc_columns,
-    view_modes,
+    DOC_RESIZE_DEBOUNCE, DocHint, DocSearch, DocView, NO_MATCHES, PendingResize, TOC_MAX_COLUMNS, ViewMode,
+    ViewModes, match_margin, reveal, toc_columns, view_modes,
 };
 pub use doc_windows::{
     DEFAULT_DOC_WINDOW_SIZE, DocHost, DocWindow, DocWindowId, DocWindows, MAX_DOC_WINDOWS, NO_DOC_WINDOW,

@@ -8,7 +8,7 @@ use crate::doc::RenderedDoc;
 use crate::event::Effect;
 use crate::input::{KeyCode, KeyInput, KeyModifiers};
 use crate::preview::PreviewContent;
-use crate::state::doc_view::{DocView, ViewMode, ViewModes, view_modes};
+use crate::state::doc_view::{DocSearch, DocView, ViewMode, ViewModes, reveal, view_modes};
 use crate::state::doc_windows::{DocHost, DocWindowId, NO_DOC_WINDOW};
 use crate::state::keymap::{
     Action, KeyContext, PENDING_KEY_TIMEOUT, PendingKey, is_chord_prefix, lookup_chord, lookup_key,
@@ -17,6 +17,94 @@ use crate::state::req::ReqId;
 use crate::state::types::{AppState, TabId, TabKind};
 
 pub(super) const TEXT_TRUNCATED_BANNER: &str = "file exceeds 20 MB; showing the first 20 MB";
+pub(super) const WRAPPED_TO_TOP: &str = "search wrapped to the top";
+pub(super) const WRAPPED_TO_BOTTOM: &str = "search wrapped to the bottom";
+
+pub(super) fn no_matches_message(query: &str) -> String {
+    format!("no matches for {query}")
+}
+
+fn report_step(state: &mut AppState, query: &str, outcome: Option<bool>, forward: bool) {
+    match outcome {
+        None if query.is_empty() => return,
+        None => state.set_info(no_matches_message(query)),
+        Some(true) => state.set_info(if forward {
+            WRAPPED_TO_TOP
+        } else {
+            WRAPPED_TO_BOTTOM
+        }),
+        Some(false) => state.status.message = None,
+    }
+    state.dirty = true;
+}
+
+fn output_reveal(scroll: &mut usize, search: &DocSearch, total: usize, rows: usize) {
+    if let Some(found) = search.current_match() {
+        *scroll = reveal(*scroll, found.line, rows).min(total.saturating_sub(1));
+    }
+}
+
+pub(super) fn active_tab_search(state: &AppState) -> Option<&DocSearch> {
+    match &state.tabs.active_tab().kind {
+        TabKind::Document(doc) => Some(&doc.view.search),
+        TabKind::Output(out) => Some(&out.search),
+        TabKind::Explorer => None,
+    }
+}
+
+pub(super) fn search_active_tab(state: &mut AppState, query: &str) -> bool {
+    let rows = host_rows(state, DocHost::Tab(state.tabs.active_id()));
+    let changed = match &mut state.tabs.active_tab_mut().kind {
+        TabKind::Document(doc) => doc.view.set_search(query, rows),
+        TabKind::Output(out) => {
+            let changed = out.search.set_query(query, Some(&out.doc), out.scroll);
+            output_reveal(&mut out.scroll, &out.search, out.doc.len(), rows);
+            changed
+        }
+        TabKind::Explorer => false,
+    };
+    if changed {
+        state.dirty = true;
+    }
+    changed
+}
+
+pub(super) fn report_search(state: &mut AppState) {
+    if let Some(search) = active_tab_search(state)
+        && search.is_active()
+        && search.matches.is_empty()
+    {
+        let message = no_matches_message(&search.query);
+        state.set_info(message);
+        state.dirty = true;
+    }
+}
+
+pub(super) fn step_active_tab_search(state: &mut AppState, forward: bool) {
+    let rows = host_rows(state, DocHost::Tab(state.tabs.active_id()));
+    let (query, outcome) = match &mut state.tabs.active_tab_mut().kind {
+        TabKind::Document(doc) => (doc.view.search.query.clone(), doc.view.step_search(forward, rows)),
+        TabKind::Output(out) => {
+            let outcome = out.search.step(forward).map(|(_, wrapped)| wrapped);
+            output_reveal(&mut out.scroll, &out.search, out.doc.len(), rows);
+            (out.search.query.clone(), outcome)
+        }
+        TabKind::Explorer => return,
+    };
+    report_step(state, &query, outcome, forward);
+}
+
+pub(super) fn clear_active_tab_search(state: &mut AppState) -> bool {
+    let cleared = match &mut state.tabs.active_tab_mut().kind {
+        TabKind::Document(doc) => doc.view.search.clear(),
+        TabKind::Output(out) => out.search.clear(),
+        TabKind::Explorer => false,
+    };
+    if cleared {
+        state.dirty = true;
+    }
+    cleared
+}
 
 pub(super) fn page_step(rows: usize, half: bool) -> isize {
     let step = if half { rows / 2 } else { rows };
@@ -362,11 +450,10 @@ pub(super) fn window_scroll(state: &mut AppState, id: DocWindowId, lines: isize)
     }
 }
 
-pub(super) fn window_find(state: &mut AppState, id: DocWindowId, query: String) {
+pub(super) fn window_find(state: &mut AppState, id: DocWindowId, query: &str) {
     if let Some(window) = state.windows.get_mut(id)
-        && window.view.search != query
+        && window.view.set_search(query, window.rows)
     {
-        window.view.search = query;
         state.dirty = true;
     }
 }
@@ -433,6 +520,16 @@ pub(super) fn window_action(state: &mut AppState, id: DocWindowId, action: Actio
             return Vec::new();
         }
         Action::ToggleView => return set_view(state, Some(DocHost::Window(id)), ViewRequest::Toggle),
+        Action::SearchNext | Action::SearchPrev => {
+            let forward = action == Action::SearchNext;
+            let Some(window) = state.windows.get_mut(id) else {
+                return Vec::new();
+            };
+            let outcome = window.view.step_search(forward, window.rows);
+            let query = window.view.search.query.clone();
+            report_step(state, &query, outcome, forward);
+            return Vec::new();
+        }
         _ => {}
     }
     let Some(window) = state.windows.get_mut(id) else {
@@ -458,9 +555,9 @@ pub(super) fn window_action(state: &mut AppState, id: DocWindowId, action: Actio
             true
         }
         Action::ClearSearch => {
-            let changed = window.find_open || !view.search.is_empty();
+            let changed = window.find_open || view.search.is_active();
             window.find_open = false;
-            view.search.clear();
+            let _ = view.search.clear();
             changed
         }
         _ => false,

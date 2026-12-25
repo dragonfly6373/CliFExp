@@ -120,6 +120,8 @@ pub struct Theme {
     pub explorer_error: Style,
     pub explorer_dim: Style,
     pub explorer_match: Style,
+    pub doc_match: Style,
+    pub doc_match_current: Style,
     pub git_staged: Style,
     pub git_modified: Style,
     pub git_untracked: Style,
@@ -165,6 +167,9 @@ impl Theme {
                 explorer_error: Style::default().add_modifier(Modifier::BOLD | Modifier::UNDERLINED),
                 explorer_dim: Style::default().add_modifier(Modifier::DIM),
                 explorer_match: Style::default().add_modifier(Modifier::BOLD | Modifier::UNDERLINED),
+                doc_match: Style::default().add_modifier(Modifier::REVERSED),
+                doc_match_current: Style::default()
+                    .add_modifier(Modifier::REVERSED | Modifier::BOLD | Modifier::UNDERLINED),
                 git_staged: Style::default().add_modifier(Modifier::BOLD),
                 git_modified: Style::default().add_modifier(Modifier::BOLD),
                 git_untracked: Style::default().add_modifier(Modifier::DIM),
@@ -217,6 +222,11 @@ impl Theme {
                 explorer_match: Style::default()
                     .fg(Color::Yellow)
                     .add_modifier(Modifier::BOLD | Modifier::UNDERLINED),
+                doc_match: Style::default().add_modifier(Modifier::REVERSED),
+                doc_match_current: Style::default()
+                    .fg(Color::Black)
+                    .bg(Color::Cyan)
+                    .add_modifier(Modifier::BOLD),
                 git_staged: Style::default().fg(Color::Green),
                 git_modified: Style::default().fg(Color::Yellow),
                 git_untracked: Style::default().fg(Color::Red).add_modifier(Modifier::DIM),
@@ -267,6 +277,8 @@ pub fn draw(state: &AppState, frame: &mut Frame<'_>, images: &mut ImageView) {
             areas.viewport,
             &out.doc,
             out.scroll,
+            &out.search,
+            &theme,
             !state.config.no_color,
         ),
         TabKind::Document(tab) => {

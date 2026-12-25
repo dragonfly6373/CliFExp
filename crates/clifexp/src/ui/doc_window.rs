@@ -253,7 +253,7 @@ fn find_bar(ui: &mut Ui, window: &DocWindow, window_ui: &mut WindowUi, intents: 
         let edit = ui.add(
             TextEdit::singleline(&mut window_ui.find)
                 .hint_text("Find in document")
-                .desired_width((ui.available_width() - 120.0).max(120.0)),
+                .desired_width((ui.available_width() - 210.0).max(120.0)),
         );
         if !window_ui.find_was_open {
             edit.request_focus();
@@ -281,10 +281,19 @@ fn find_bar(ui: &mut Ui, window: &DocWindow, window_ui: &mut WindowUi, intents: 
             }));
             edit.request_focus();
         }
-        if flat_icon(ui, ICON_KEYBOARD_ARROW_UP, true, "Previous match (N)").clicked() {
+        let count = match window.view.search.status() {
+            Some(status) if window.view.search.matches.is_empty() => {
+                RichText::new(status).color(ui.visuals().error_fg_color)
+            }
+            Some(status) => RichText::new(status).weak(),
+            None => RichText::new(""),
+        };
+        let _ = ui.add_sized(vec2(90.0, 20.0), Label::new(count.small()));
+        let stepping = !window.view.search.matches.is_empty();
+        if flat_icon(ui, ICON_KEYBOARD_ARROW_UP, stepping, "Previous match (N)").clicked() {
             intents.push(action(Action::SearchPrev));
         }
-        if flat_icon(ui, ICON_KEYBOARD_ARROW_DOWN, true, "Next match (n)").clicked() {
+        if flat_icon(ui, ICON_KEYBOARD_ARROW_DOWN, stepping, "Next match (n)").clicked() {
             intents.push(action(Action::SearchNext));
         }
         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
@@ -304,6 +313,9 @@ fn footer(ui: &mut Ui, window: &DocWindow) {
                     .weak()
                     .small(),
             );
+            if let Some(status) = window.view.search.status() {
+                let _ = ui.label(RichText::new(format!("{status} ·")).weak().small());
+            }
         });
     });
 }
@@ -414,10 +426,12 @@ fn body(ui: &mut Ui, window: &DocWindow, window_ui: &mut WindowUi, intents: &mut
         return;
     };
     let visuals = ui.visuals().clone();
-    for (offset, line) in doc.lines.iter().skip(window.view.scroll).take(rows).enumerate() {
+    let first = window.view.scroll;
+    for (offset, line) in doc.lines.iter().skip(first).take(rows).enumerate() {
         #[allow(clippy::cast_precision_loss)]
         let y = origin.y + offset as f32 * row_height;
-        let galley = painter.layout_job(doc_viewer::layout_line(line, &font, &visuals));
+        let job = doc_viewer::searched_job(line, &window.view.search, first + offset, &font, &visuals);
+        let galley = painter.layout_job(job);
         painter.galley(pos2(origin.x, y), galley, visuals.text_color());
     }
     scrollbar(ui, rect, window, doc.len(), rows);

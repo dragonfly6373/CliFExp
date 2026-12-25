@@ -1002,6 +1002,7 @@ dependencies = [
  "image",
  "infer",
  "insta",
+ "memchr",
  "pulldown-cmark",
  "syntect",
  "tempfile",

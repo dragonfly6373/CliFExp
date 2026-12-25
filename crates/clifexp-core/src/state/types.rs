@@ -24,7 +24,7 @@ use crate::preview::PreviewContent;
 
 use crate::state::cli::CliState;
 use crate::state::clock::{Clock, SystemClock};
-use crate::state::doc_view::{DocView, ViewMode};
+use crate::state::doc_view::{DocSearch, DocView, ViewMode};
 use crate::state::doc_windows::DocWindows;
 use crate::state::filter::{filter_entries, new_matcher};
 use crate::state::history::NavHistory;
@@ -303,8 +303,8 @@ pub struct OutputTabState {
     pub doc: Arc<StyledDoc>,
     /// Vertical scroll offset in lines.
     pub scroll: usize,
-    /// Active in-document search query.
-    pub search: String,
+    /// In-document search.
+    pub search: DocSearch,
     /// Whether command output is still loading.
     pub loading: bool,
     /// Result links (line index into `lines`) for grep/find output, opened by Enter (T058).
@@ -917,7 +917,7 @@ impl Eq for ExplorerState {}
 impl ExplorerState {
     /// Creates an empty explorer state rooted at `cwd`.
     #[must_use]
-    pub const fn new(cwd: VPath) -> Self {
+    pub fn new(cwd: VPath) -> Self {
         Self {
             cwd,
             entries: Vec::new(),

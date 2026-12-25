@@ -1356,6 +1356,30 @@ fn document_tab_top_100x30() {
 }
 
 #[test]
+fn document_tab_search_highlights_matches_and_the_current_one_100x30() {
+    use clifexp_core::input::{KeyCode, KeyInput, KeyModifiers};
+
+    let mut state = doc_tab_state();
+    for ch in "/calls fn_2(".chars() {
+        let _ = update(
+            &mut state,
+            AppEvent::Key(KeyInput::new(KeyCode::Char(ch), KeyModifiers::NONE)),
+        );
+    }
+    let _ = update(
+        &mut state,
+        AppEvent::Key(KeyInput::new(KeyCode::Enter, KeyModifiers::NONE)),
+    );
+    let _ = update(
+        &mut state,
+        AppEvent::Key(KeyInput::new(KeyCode::Char('n'), KeyModifiers::NONE)),
+    );
+    let snapshot = render_snapshot(&state, 100, 30);
+    assert!(snapshot.contains("match 2/6"));
+    insta::assert_snapshot!(snapshot);
+}
+
+#[test]
 fn document_tab_middle_100x30() {
     let mut state = doc_tab_state();
     scroll_doc_to(&mut state, 50);
