@@ -1,4 +1,4 @@
-# [T127] macOS and Windows support: compatibility checks and release targets
+# [T127] Deferred compatibility checks (macOS, Windows, other Linux terminals, Wayland/KDE) and release targets
 
 ## Metadata
 - **Owner:** nguyen.dang@evolus.vn and Claude Code (Opus 5.5)
@@ -8,7 +8,7 @@
 - **Local Specs & ADRs:** project-info/specs/quality-and-nfr.md §2 and §4, project-info/specs/product-scope.md (NFR-1, NFR-3,
   NFR-4, R1); project-info/adr/0011, project-info/adr/0014 (conhost required), project-info/adr/0019, project-info/adr/0026
 - **Depends on:** T062 (Linux part), T063; access to macOS and Windows machines
-- **Status:** Backlog (PO decision 2026-12-25: v1.0.0 is Linux only; release placement to be confirmed by the PO)
+- **Status:** Backlog (PO decisions 2026-12-25: v1.0.0 is Linux only, and the remaining Linux checks were skipped too; release placement to be confirmed by the PO)
 - **Builder:** auto
 - **Reviewer:** auto
 
@@ -31,6 +31,9 @@ task covers:
   - the T061 replay and HUD.
 - [ ] The T125 OS checks on macOS and Windows (adr/0026): the clipboard both ways with Finder or Explorer, Open With…, and
       Set as Background, if T125 has landed
+- [ ] The Linux checks skipped for v1.0.0 (T062 Scope): Alacritty, Kitty, GNOME Terminal by hand and tmux inside Kitty;
+      the carried desktop checks on GNOME Wayland and KDE, with fractional scale and mixed-DPI monitors; the mouse paths not
+      clicked on X11
 - [ ] Every failure is fixed, with a regression test where possible, or documented in the README
 - [ ] `release.yml` builds `{x86_64,aarch64}-apple-darwin` and `{x86_64,aarch64}-pc-windows-msvc` again, and a dry run passes
       `check-static.sh` (Windows DLL allowlist, macOS `/usr/lib` and `/System` only)

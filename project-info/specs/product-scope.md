@@ -110,7 +110,7 @@ No product questions are open. Resolved by the PO on 2026-12-18 and absorbed int
 | Q7 | Single BRD | BRD v2.1 issued | input/BRD-v2.1.md |
 | Q8 | S3 credentials | AWS standard chain (incl. SSO and assumed roles) plus named `[remotes.<name>]` with `endpoint`/`credential_profile` | configuration.md §1, filesystem-platform.md §10 |
 | A13 | `:tab`/`:tabnew` with an image or an unsupported type | **PO-approved 2026-12-18.** Images (`:tabnew image.png` or `:tab image.png`) go to the floating image modal with no error. Unsupported types → `cannot open <kind> in a tab: <file>`. A bare `:tabnew` → `Usage: :tabnew <file> (multiple Explorer tabs are not supported)`. |
-| R1 | v1.0.0 platforms | **PO, 2026-12-25:** v1.0.0 is released for Linux only; the macOS and Windows checks and release targets move to T127 (v1.1 plan). CI still builds and tests on all three OSes. | quality-and-nfr.md §2 and §4, T062, T127 |
+| R1 | v1.0.0 platforms | **PO, 2026-12-25:** v1.0.0 is released for Linux only; the macOS and Windows checks and release targets move to T127 (v1.1 plan). CI still builds and tests on all three OSes. The remaining Linux checks (other terminals, Wayland/KDE, mouse paths) were skipped as well and moved to T127. | quality-and-nfr.md §2 and §4, T062, T127 |
 
 The interpretations A13, A16, A17 and A18 (§3) were signed off by the PO on 2026-12-18. Nothing is pending review.
 
@@ -137,7 +137,7 @@ Evidence for every v1.0 requirement (§2) and interpretation (§3). Test names a
 | FR-4.2 | render: `markdown_golden.rs`, `html_golden.rs → page_at_{40,70}_columns`, `pdf_golden.rs → text_heavy_at_60_columns`, `multi_column_at_80_columns`, `scanned_and_failed_pages_at_40_columns`, `code_golden.rs`; core: `update.rs → brackets_and_page_move_between_pdf_pages_in_a_tui_tab`, `export_txt_writes_the_pdf_text_and_asks_before_overwriting`; tui: `document_tab_toc_focused_100x30` | Met |
 | FR-5.1 (v1.0 part) | platform: `git.rs → detached_head_shows_short_sha7`, `non_repo_dir_returns_none`; tui: `git_status_detached_head_large_repo_and_non_repo` | Met |
 | FR-6.5 | platform: `vfs.rs → conformance_local_fs`, `conformance_mem_fs`; core: `event.rs → load_dir_handler_lists_vfs_and_reports_errors`; script: `check-dep-direction.sh`; `cargo tree -e normal -i tokio` prints nothing | Met |
-| NFR-1 | script: `smoke-tui.py` 26/26 on 12 Linux setups (T062 ledger); `check-terminal-restore.py` | v1.0 is Linux only (PO, 2026-12-25). Linux tmux setups met; other Linux terminals and Wayland/KDE **open (T062)**; macOS and Windows deferred to T127 |
+| NFR-1 | script: `smoke-tui.py` 26/26 on 12 Linux setups (T062 ledger); `check-terminal-restore.py` | v1.0 is Linux only (PO, 2026-12-25). Linux scripted matrix met (T062); other Linux terminals, Wayland/KDE, macOS and Windows skipped for v1.0 and moved to T127 |
 | NFR-2 | `check-bench-budgets.py` (list+render p95 27.5 ms < 50, frames ≤ 1.7 ms < 4), TUI startup p95 23 ms, RSS 14 MB (T060); `perf-replay.py` p99 2–5 ms < 16 (T061) | Linux met; CI run and macOS/Windows open |
 | NFR-3 | script: `check-terminal-restore.py` ALL PASS (Linux, every gate); core: `event.rs → pool_catches_worker_panic_and_survives` | Linux met; macOS/Windows deferred to T127 |
 | NFR-4 | script: `check-static.sh` on x86_64/aarch64 musl (static, 10.4/9.4 MiB); `.github/workflows/release.yml` for the four Linux targets (T063; v1.0 is Linux only) | 2 of 4 Linux targets verified; **first Release run open (T065)**; macOS/Windows targets deferred to T127 |
@@ -157,5 +157,4 @@ Evidence for every v1.0 requirement (§2) and interpretation (§3). Test names a
 | A17 | Pan keys are v1.5 (T081; ui-layout-and-state.md marks them v1.5); zoom shipped in v1.0 | Deferred to v1.5 |
 | A18 | platform: `dirs.rs → default_config_path_{linux,macos,windows}` | Met |
 
-Gaps: none without an owner. The open rows need Linux checks the user runs (other terminals, Wayland/KDE: T062) and a
-first push for the CI, Bench and Release workflows (T065). macOS and Windows are out of v1.0 (PO, 2026-12-25) and move to T127.
+Gaps: none without an owner. The open rows need a first push for the CI, Bench and Release workflows (T065). macOS and Windows are out of v1.0 (PO, 2026-12-25) and move to T127.

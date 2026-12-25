@@ -53,8 +53,9 @@ entries, which gave 1.77 ms instead of 2.08 ms sequential at 1,000 entries on 12
 | macOS | iTerm2, Terminal.app, Kitty, WezTerm | iterm2, halfblocks, kitty, kitty/iterm2 |
 | Windows 10/11 | Windows Terminal (PowerShell), Command Prompt / conhost (**required**, adr/0014) | sixel (WT ≥ 1.22), halfblocks (UTF-8 CP) / ascii (legacy CP) |
 
-**v1.0.0 is released for Linux only (PO, 2026-12-25).** For v1.0 the Linux row must pass; the macOS and Windows rows,
-and every macOS/Windows item carried in T062, move to T127 (v1.1 plan). CI keeps building and testing on all three OSes.
+**v1.0.0 is released for Linux only (PO, 2026-12-25).** For v1.0 the scripted Linux matrix (`smoke-tui.py`, T062) is the
+evidence; the rest of the Linux row, the macOS and Windows rows and every item carried in T062 were skipped by the PO and
+move to T127 (v1.1 plan). CI keeps building and testing on all three OSes.
 
 Smoke checklist: launch, navigate 10k dir, filter, `cp/mv/rm` round-trip, open md/pdf/code tabs, the image modal with n/p,
 resize the terminal, kill via panic test flag (`CLIFEXP_TEST_PANIC=1` → panics after the first frame; the terminal must be restored. Debug builds only, T010), quit.

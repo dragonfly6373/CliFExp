@@ -976,7 +976,7 @@ checksum = "e0921b3876b3a1df8a1c9f912e7f94342458022c2e84288015893d83c4d62a79"
 
 [[package]]
 name = "clifexp"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "clap",
  "clifexp-core",
@@ -994,7 +994,7 @@ dependencies = [
 
 [[package]]
 name = "clifexp-core"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "clap",
  "clifexp-engine",
@@ -1010,7 +1010,7 @@ dependencies = [
 
 [[package]]
 name = "clifexp-engine"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "assert_fs",
  "clap",
@@ -1031,7 +1031,7 @@ dependencies = [
 
 [[package]]
 name = "clifexp-platform"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "assert_fs",
  "criterion",
@@ -1051,7 +1051,7 @@ dependencies = [
 
 [[package]]
 name = "clifexp-render"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "clifexp-platform",
  "criterion",
@@ -1072,7 +1072,7 @@ dependencies = [
 
 [[package]]
 name = "clifexp-tui"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "clap",
  "clifexp-core",

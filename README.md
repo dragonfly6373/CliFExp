@@ -117,8 +117,8 @@ which saves them to that file. The [configuration reference](docs/configuration.
 - **Coming in v1.5:** undo and redo, multi-selection with `$SEL`, command chaining, bookmarks, `:yank`, image pan,
   archive peek and the table viewer for CSV, JSON and Parquet (v1.0 shows those files as text). Remote folders (SFTP, S3)
   come in v2.5.
-- **Desktop scaling** was checked on X11 and Xvfb. Wayland fractional scaling and mixed-DPI monitors are covered by the
-  release smoke checks.
+- **Tested on:** Linux X11 (desktop, including scaling under Xvfb) and terminals driven through tmux. Wayland, KDE,
+  fractional scaling, mixed-DPI monitors and other terminal emulators were not checked for v1.0.
 - Everything under `project-info/` is the project's planning and design record, not user documentation.
 
 ## Build from source

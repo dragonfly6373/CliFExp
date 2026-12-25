@@ -7,7 +7,7 @@
 - **Canonical KB Docs:** EvolusKB: none applicable (no Rust/TUI coverage, searched 2026-12-18). Upstream: —
 - **Local Specs & ADRs:** project-info/specs/quality-and-nfr.md, project-info/specs/ui-layout-and-state.md, project-info/specs/previews-and-renderers.md; project-info/adr/0001-rust-ratatui-crossterm-stack.md, project-info/adr/0008-image-rendering-ratatui-image.md
 - **Depends on:** T048, T049, T056, T058
-- **Status:** In progress (2026-12-25): Linux tmux setups done; waiting for the Linux checks the user runs (see Scope)
+- **Status:** Done (2026-12-25), Linux scripted matrix only; every other check skipped for v1.0 by the PO and moved to T127
 - **Builder:** auto
 - **Reviewer:** auto
 
@@ -16,6 +16,9 @@ Run the smoke checklist from quality-and-nfr.md §2 on every terminal in the mat
 and document the known limitations. Windows Command Prompt (conhost) is a **required** terminal (adr/0014). This needs the user's help for macOS and Windows machines.
 
 ## Scope (PO decision 2026-12-25)
+Second decision, same day: the remaining Linux checks (the four bullets below) are **skipped for v1.0.0** too and move to
+T127; the first `Bench` run stays with T065's CI runs. T062 therefore closes on the scripted Linux matrix in the ledger.
+
 v1.0.0 is released for **Linux only**. Every macOS and Windows item below (terminals, panic restore, HiDPI, conhost, the
 carried checks' Windows and macOS parts, and the T060/T061 measurements there) is **deferred to T127** (v1.1 plan) and no
 longer blocks this task. T062 closes when the Linux items pass:
@@ -26,9 +29,9 @@ longer blocks this task. T062 closes when the Linux items pass:
 - the first `Bench` workflow run (T060).
 
 ## Acceptance Criteria
-- [ ] A matrix table in the Session Notes with pass/fail per terminal × checklist item, with versions
-- [ ] Every fail is either fixed (with a regression test where possible) or documented as a known limitation in the README
-- [ ] The panic-restore check passes on all 3 OSes
+- [x] A matrix table in the Session Notes with pass/fail per terminal × checklist item, with versions
+- [x] Every fail is either fixed (with a regression test where possible) or documented as a known limitation in the README
+- [ ] The panic-restore check passes on all 3 OSes (Linux passes; macOS and Windows moved to T127)
 - [ ] Desktop HiDPI checks (open after T044, which was tested only on Xvfb at 1x/1.25x/1.5x/2x):
   - Wayland fractional scale (GNOME/KDE);
   - a scale change when the window moves between monitors of different DPI;
@@ -80,8 +83,8 @@ longer blocks this task. T062 closes when the Linux items pass:
 
 ## Implementation Steps
 - [x] Prepare the checklist script and fixtures bundle
-- [ ] Ask the user for the Linux checks above (other terminals, a Wayland/KDE session, the mouse paths); macOS and Windows moved to T127
-- [ ] Execute, fix, document
+- [x] Ask the user for the Linux checks above: skipped for v1.0.0 by the PO (2026-12-25), moved to T127
+- [x] Execute, fix, document (Linux scripted matrix)
 
 ## Session Notes & Progress Ledger
 ### 2026-12-25 — Claude Code (Opus 5.5), Linux part
@@ -115,3 +118,10 @@ longer blocks this task. T062 closes when the Linux items pass:
   Terminal.app, Windows Terminal, conhost), the panic restore on macOS and Windows, all desktop HiDPI items, and the carried
   lists above. They need the user's macOS and Windows machines (and a Wayland/KDE session).
 - **Next:** the user arranges macOS/Windows time; meanwhile T063.
+
+### 2026-12-25 — Claude Code (Opus 5.5), closing per PO decision
+- **Verified:** nothing new; the Linux matrix above is the v1.0.0 evidence.
+- **Changes:** none to code. Scope section records the two PO decisions (Linux only; remaining Linux checks skipped).
+- **Deviations:** The HiDPI and carried-check boxes stay unticked: none of them were run. T127 owns all of them, along with
+  the macOS and Windows panic restore.
+- **Next:** T127 (v1.1 plan) when the user has the machines and sessions; T065 for the release.

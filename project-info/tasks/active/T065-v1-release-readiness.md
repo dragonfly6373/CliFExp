@@ -7,7 +7,7 @@
 - **Canonical KB Docs:** EvolusKB: none applicable (no Rust/TUI coverage, searched 2026-12-18). Upstream: —
 - **Local Specs & ADRs:** project-info/specs/product-scope.md, project-info/specs/quality-and-nfr.md; —
 - **Depends on:** T060, T061, T062, T063, T064
-- **Status:** In progress (blocked on T062 macOS/Windows checks, the first CI/Release runs and the user's tag approval)
+- **Status:** In progress (waiting for the first CI/Bench/Release runs, which need a push, and the user's tag approval)
 - **Builder:** auto
 - **Reviewer:** auto
 
@@ -52,3 +52,14 @@ Run the v1.0 Release Gate, then re-assess the v1.5 plan and provisional tasks (I
      the README (T064) were accepted by the user on 2026-12-25.
   5. The user approves tagging v1.0.0. Nothing was tagged.
 - **Next:** After items 1–4, run the gate again, tick v1.0-mvp.md §4, move T062 and T065 to completed, and tag on approval.
+
+### 2026-12-25 (later) — Claude Code (Opus 5.5)
+- **PO decisions:** v1.0.0 is Linux only; the remaining T062 Linux checks are skipped. T062 is closed on the scripted Linux
+  matrix, and everything skipped is in T127 (v1.1 plan). The release workflow builds the four Linux targets.
+- **Changes:** workspace version 1.0.0 (Cargo.toml, the internal dependency pins, Cargo.lock, the fuzz lockfile).
+- **Verified:** full gate green (819 tests, clippy, fmt, dep direction, terminal restore ALL PASS, cargo deny, notices,
+  links); `clifexp-tui --version` prints 1.0.0; `cargo publish --workspace --dry-run --no-verify` packages all six crates
+  at 1.0.0.
+- **Open:** (1) first runs of ci.yml, bench.yml and release.yml (a `workflow_dispatch` Release dry run) after the user
+  pushes; (2) the `CARGO_REGISTRY_TOKEN` secret and `release` environment, only for crates.io; (3) the user approves the
+  `v1.0.0` tag. Nothing was tagged or pushed.
