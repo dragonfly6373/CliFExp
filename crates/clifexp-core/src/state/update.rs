@@ -865,8 +865,7 @@ pub(super) fn dispatch_action(state: &mut AppState, action: Action) -> Vec<Effec
             if matches!(state.overlay, Overlay::Image(_)) {
                 state.overlay = Overlay::None;
             }
-            let _ = state.tabs.open_help();
-            state.dirty = true;
+            doc_hosts::open_help(state, None);
             Vec::new()
         }
         Action::ImageNext => cycle_image(state, true),
@@ -4252,7 +4251,7 @@ mod tests {
         let _ = command(&mut state, ":page 99");
         assert_eq!(tab_pages(&state), Some((5, 5)));
         let _ = command(&mut state, ":page zero");
-        assert_eq!(status_text(&state).as_deref(), Some("Usage: :page <n|+1|-1>"));
+        assert_eq!(status_text(&state).as_deref(), Some("Usage: :page <n|+k|-k>"));
 
         let _ = open_numbered_tab(&mut state);
         let _ = update(&mut state, key(KeyCode::Char(']')));

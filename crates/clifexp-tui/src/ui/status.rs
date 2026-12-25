@@ -169,7 +169,12 @@ fn build_segments(state: &AppState, theme: &Theme, image_protocol: &str) -> Vec<
         TabKind::Document(doc) => {
             let mut segs = vec![
                 format!("TAB {}/{}", state.tabs.active + 1, state.tabs.tabs.len()),
-                doc_kind_label(&doc.path).to_owned(),
+                if doc.is_help() {
+                    "Help"
+                } else {
+                    doc_kind_label(&doc.path)
+                }
+                .to_owned(),
                 doc_position(doc.view.position(state.doc_rows())),
             ];
             if let Some((page, pages)) = doc.view.page_position() {

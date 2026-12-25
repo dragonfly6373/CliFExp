@@ -1001,6 +1001,7 @@ dependencies = [
  "clifexp-platform",
  "clifexp-render",
  "crossbeam-channel",
+ "insta",
  "nucleo-matcher",
  "tempfile",
  "unicode-segmentation",

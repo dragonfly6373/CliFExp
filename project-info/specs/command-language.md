@@ -179,7 +179,7 @@ v2.5 (Remote Extension): `:connect <ssh-alias|sftp://…|s3://…>`, `:disconnec
   `:open my notes.md` works without quoting.
 - **Table.** `:next`/`:n`, `:prev`/`:p`, `:open [file]`, `:close`/`:q`, `:quit`/`:qa`, `:tab <num|file>`,
   `:tabnew <file>`, `:tabclose [num]`, `:sort <name|size|mtime|ext> [rev]`, `:hidden [on|off]`, `:reload`,
-  `:help [cmd]`, `:messages`, `:log`, `:toc`, `:page <n|+1|-1>` (T056: any `+k`/`-k`; page starts of PDFs), `:export txt [path]` (T056, previews-and-renderers §3), `:zoom <in|out|fit|10-800>`, `:rotate`, `:fullscreen`, plus the keymap aliases `:top`, `:bottom`,
+  `:help [cmd]`, `:messages`, `:log`, `:toc`, `:page <n|+k|-k>` (T056: page starts of PDFs), `:export txt [path]` (T056, previews-and-renderers §3), `:zoom <in|out|fit|10-800>`, `:rotate`, `:fullscreen`, plus the keymap aliases `:top`, `:bottom`,
   `:pagedown`, `:pageup`, `:back`, `:forward`, `:cancel`, `:search-next`, `:search-prev`. Every `Action::cli_command()`
   is checked against this table and the engine registry. For each context, every bound key is checked to change the
   state exactly as its command does. The exceptions are listed in the test (`CONTEXT_REMAPS`): Ctrl+Tab in the
@@ -207,9 +207,10 @@ v2.5 (Remote Extension): `:connect <ssh-alias|sftp://…|s3://…>`, `:disconnec
   Explorer, or `:tabclose 1`, gives `cannot close Explorer`. In the image modal, a bare `:tabclose` does nothing.
   A bare `:open` opens the Explorer selection, and outside the Explorer it gives `Usage: :open <file>`. UI command
   errors also go to `:messages`.
-- **`:help [cmd]`.** A bare `:help` opens the Help tab. `:help <builtin>` runs `<builtin> --help` through the engine
-  (its output goes to the Output tab). `:help <ui>` or `:help :<ui>` shows `<usage> — <summary>` in the status line.
-  An unknown name gives `no help for '<cmd>'`.
+- **`:help [cmd]`.** A bare `:help` (or `?`) opens the Help tab, or focuses it. `:help <cmd>` opens it scrolled to that
+  command's section: a builtin name or alias first (`:help cp`), else a UI command name or alias (`:help page`,
+  `:help :n` → `:next`); a leading `:` looks only at UI commands. An unknown name gives `no help for '<cmd>'`.
+  `<builtin> --help` still prints clap's full help in the Output tab (T057).
 - **`:messages` / `:log`.** These reuse the Output tab with a `$ :messages` / `$ :log` header. Message lines are
   `info|warning|error: <text>`. When there is nothing to show, the status line says `no messages` /
   `journal is empty`.

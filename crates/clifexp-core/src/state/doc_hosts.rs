@@ -11,6 +11,7 @@ use crate::input::{KeyCode, KeyInput, KeyModifiers};
 use crate::preview::PreviewContent;
 use crate::state::doc_view::{DocSearch, DocView, ViewMode, ViewModes, reveal, view_modes};
 use crate::state::doc_windows::{DocHost, DocWindowId, NO_DOC_WINDOW};
+use crate::state::help;
 use crate::state::keymap::{
     Action, KeyContext, PENDING_KEY_TIMEOUT, PendingKey, is_chord_prefix, lookup_chord, lookup_key,
 };
@@ -251,7 +252,53 @@ fn host_parts(state: &mut AppState, host: DocHost) -> Option<(&mut DocView, Opti
     }
 }
 
+fn is_help_tab(state: &AppState, host: DocHost) -> bool {
+    matches!(host, DocHost::Tab(id) if state.tabs.get(id).is_some_and(|tab| matches!(&tab.kind, TabKind::Document(doc) if doc.is_help())))
+}
+
+fn render_help(state: &mut AppState, host: DocHost, width: usize) {
+    let surface = help::Surface::of(state.windows_supported);
+    let doc = help::render(surface, width, &state.config.file.ui.theme);
+    if let Some((view, _)) = host_parts(state, host) {
+        let req = view.begin_render(width);
+        let _ = view.finish_render(req, Ok(doc));
+    }
+    state.dirty = true;
+}
+
+pub(super) fn open_help(state: &mut AppState, topic: Option<&str>) {
+    let id = state.tabs.open_help();
+    let host = DocHost::Tab(id);
+    let rows = host_rows(state, host);
+    let width = state.doc_width();
+    let Some(TabKind::Document(doc)) = state.tabs.get_mut(id).map(|tab| &mut tab.kind) else {
+        return;
+    };
+    let content = doc.view.content_width(width);
+    if doc.view.doc.is_none() || doc.view.width != content {
+        render_help(state, host, content);
+    }
+    let Some(heading) = topic else {
+        return;
+    };
+    if let Some(TabKind::Document(doc)) = state.tabs.get_mut(id).map(|tab| &mut tab.kind)
+        && let Some(line) = doc
+            .view
+            .doc
+            .as_ref()
+            .and_then(|rendered| rendered.outline.iter().find(|item| item.title == heading))
+            .map(|item| item.line)
+    {
+        let _ = doc.view.scroll_to(line, rows);
+    }
+    state.dirty = true;
+}
+
 pub(super) fn render_host(state: &mut AppState, host: DocHost, width: usize, reload: bool) -> Vec<Effect> {
+    if is_help_tab(state, host) {
+        render_help(state, host, width);
+        return Vec::new();
+    }
     let Some((view, Some(path))) = host_parts(state, host) else {
         return Vec::new();
     };
@@ -512,7 +559,7 @@ pub(super) fn request_tab_resizes(state: &mut AppState) {
     let width = state.doc_width();
     for tab in &mut state.tabs.tabs {
         if let TabKind::Document(doc) = &mut tab.kind
-            && doc.source.is_some()
+            && (doc.source.is_some() || doc.is_help())
         {
             let content = doc.view.content_width(width);
             let _ = doc.view.request_resize(content, now);

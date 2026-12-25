@@ -12,6 +12,7 @@ use crate::state::command_flow;
 use crate::state::doc_hosts::{self, PageMove, ViewRequest};
 use crate::state::doc_view::ViewMode;
 use crate::state::doc_windows::DocHost;
+use crate::state::help;
 use crate::state::keymap::{Action, KeyContext};
 use crate::state::types::{AppState, MessageLevel, Overlay, TabKind};
 use crate::state::update::{
@@ -183,7 +184,7 @@ pub(super) const UI_COMMANDS: &[UiCommand] = &[
         Kind::Page,
         "page",
         &[],
-        ":page <n|+1|-1>",
+        ":page <n|+k|-k>",
         "go to a document page",
     ),
     ui(
@@ -191,7 +192,7 @@ pub(super) const UI_COMMANDS: &[UiCommand] = &[
         "export",
         &[],
         ":export txt [path]",
-        "save the text of a PDF document to a file",
+        "save the text of a PDF document or the Output tab to a file",
     ),
     ui(Kind::Top, "top", &[], ":top", "go to the first row or line"),
     ui(
@@ -526,17 +527,14 @@ fn help(state: &mut AppState, arg: Option<&str>) -> Vec<Effect> {
     let Some(topic) = arg else {
         return dispatch_action(state, Action::OpenHelp);
     };
-    let ui_only = topic.starts_with(':');
-    let name = topic.strip_prefix(':').unwrap_or(topic);
-    if !ui_only && Registry::standard().lookup(name).is_some() {
-        return command_flow::start_command(state, format!("{name} --help"));
+    let Some(heading) = help::topic_heading(topic) else {
+        return fail(state, format!("no help for '{topic}'"));
+    };
+    if matches!(state.overlay, Overlay::Image(_)) {
+        state.overlay = Overlay::None;
     }
-    if let Some(command) = lookup(name) {
-        state.set_info(format!("{} — {}", command.usage, command.summary));
-        state.dirty = true;
-        return Vec::new();
-    }
-    fail(state, format!("no help for '{topic}'"))
+    doc_hosts::open_help(state, Some(&heading));
+    Vec::new()
 }
 
 fn show_lines(state: &mut AppState, command: &str, body: Vec<String>) {
@@ -595,7 +593,7 @@ fn page(state: &mut AppState, arg: Option<&str>) -> Vec<Effect> {
     {
         PageMove::Go(number)
     } else {
-        return fail(state, "Usage: :page <n|+1|-1>");
+        return fail(state, "Usage: :page <n|+k|-k>");
     };
     doc_hosts::move_page(state, page)
 }
@@ -1282,20 +1280,30 @@ mod tests {
     }
 
     #[test]
-    fn help_opens_help_tab_or_describes_a_command() {
+    fn help_opens_the_help_tab_at_a_command_section() {
+        fn top_line(state: &AppState) -> String {
+            let TabKind::Document(doc) = &state.tabs.active_tab().kind else {
+                panic!("expected the Help tab");
+            };
+            let rendered = doc.view.doc.as_ref().expect("help is rendered");
+            rendered.lines[doc.view.scroll].text()
+        }
         let mut state = in_context(Ctx::Explorer);
         let _ = ui(&mut state, ":help");
         assert_eq!(state.tabs.active_tab().title, "Help");
+        assert!(top_line(&state).contains("CliFExp Help"));
 
         let mut state = in_context(Ctx::Explorer);
-        let effects = ui(&mut state, ":help cp");
-        let [Effect::RunCommand(request)] = effects.as_slice() else {
-            panic!("expected RunCommand");
-        };
-        assert_eq!(request.line, "cp --help");
+        assert!(ui(&mut state, ":help cp").is_empty());
+        assert_eq!(state.tabs.active_tab().title, "Help");
+        assert!(top_line(&state).contains("cp"));
+        let tabs = state.tabs.tabs.len();
 
-        let _ = ui(&mut state, ":help :tabnew");
-        assert_eq!(info(&state), Some(":tabnew <file> — open a file in a tab"));
+        let _ = ui(&mut state, ":help :n");
+        assert!(top_line(&state).contains(":next"));
+        let _ = ui(&mut state, ":help tabnew");
+        assert!(top_line(&state).contains(":tabnew"));
+        assert_eq!(state.tabs.tabs.len(), tabs);
         let _ = ui(&mut state, ":help nope");
         assert_eq!(error(&state), Some("no help for 'nope'"));
     }

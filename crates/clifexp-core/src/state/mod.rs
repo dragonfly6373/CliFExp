@@ -11,6 +11,7 @@ mod doc_hosts;
 mod doc_view;
 mod doc_windows;
 mod filter;
+mod help;
 mod history;
 mod keymap;
 mod req;
@@ -46,9 +47,9 @@ pub use shortcuts::{
 };
 pub use types::{
     AppState, CachedRow, CliMode, CommandState, Config, ConfirmAction, ConfirmState, DEFAULT_VISIBLE_ROWS,
-    DOC_CHROME_ROWS, DocTabState, EXPLORER_CHROME_ROWS, ExplorerState, Focus, HELP_PLACEHOLDER,
-    INFO_MESSAGE_TTL, ImageModalState, MessageLevel, OutputTabState, Overlay, PREVIEW_DEBOUNCE,
-    PREVIEW_PANE_CHROME, PreviewPin, PreviewState, RowCacheKey, RowFormatCache, RunningCommand, StatusLine,
-    StatusMessage, Tab, TabId, TabKind, TabSet, preview_pane_columns,
+    DOC_CHROME_ROWS, DocTabState, EXPLORER_CHROME_ROWS, ExplorerState, Focus, HELP_PATH, INFO_MESSAGE_TTL,
+    ImageModalState, MessageLevel, OutputTabState, Overlay, PREVIEW_DEBOUNCE, PREVIEW_PANE_CHROME,
+    PreviewPin, PreviewState, RowCacheKey, RowFormatCache, RunningCommand, StatusLine, StatusMessage, Tab,
+    TabId, TabKind, TabSet, preview_pane_columns,
 };
 pub use update::{INVALID_FOLDER_NAME, update, validate_folder_name};

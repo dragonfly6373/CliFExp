@@ -299,6 +299,14 @@ pub struct DocTabState {
     pub view: DocView,
 }
 
+impl DocTabState {
+    /// Whether this is the generated Help page.
+    #[must_use]
+    pub fn is_help(&self) -> bool {
+        self.source.is_none() && self.path == Path::new(HELP_PATH)
+    }
+}
+
 /// State for the reusable command Output tab.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct OutputTabState {
@@ -632,12 +640,10 @@ impl TabSet {
         true
     }
 
-    /// Opens the Help placeholder tab or focuses it if already open.
+    /// Opens the Help tab, empty until rendered, or focuses it if already open.
     pub fn open_help(&mut self) -> TabId {
         for (idx, tab) in self.tabs.iter().enumerate() {
-            if tab.title == "Help"
-                && matches!(&tab.kind, TabKind::Document(doc) if doc.path == Path::new("Help"))
-            {
+            if matches!(&tab.kind, TabKind::Document(doc) if doc.is_help()) {
                 self.active = idx;
                 return tab.id;
             }
@@ -646,12 +652,12 @@ impl TabSet {
         self.next_id += 1;
         self.tabs.push(Tab {
             id,
-            title: "Help".to_owned(),
+            title: HELP_PATH.to_owned(),
             kind: TabKind::Document(DocTabState {
-                path: PathBuf::from("Help"),
-                canonical_path: PathBuf::from("Help"),
+                path: PathBuf::from(HELP_PATH),
+                canonical_path: PathBuf::from(HELP_PATH),
                 source: None,
-                view: DocView::with_doc(StyledDoc::message(HELP_PLACEHOLDER)),
+                view: DocView::new(ViewMode::Formatted),
             }),
         });
         self.active = self.tabs.len() - 1;
@@ -659,9 +665,8 @@ impl TabSet {
     }
 }
 
-/// Body of the Help tab until the help page is written.
-pub const HELP_PLACEHOLDER: &str =
-    "Help\n\nThe help page is not written yet.\nPress Ctrl+Tab to go back, or :q to close this tab.";
+/// Path and title of the Help tab, which is generated rather than read from a file.
+pub const HELP_PATH: &str = "Help";
 
 /// Default visible row count when terminal height is not yet known.
 pub const DEFAULT_VISIBLE_ROWS: usize = 20;

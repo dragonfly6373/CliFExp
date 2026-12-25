@@ -214,8 +214,17 @@ drop columns in this order: perms, mtime, size.
 | `Ctrl+Tab` / `Ctrl+Shift+Tab` | Next / previous tab |
 | `Alt+1..9` (`Ctrl+1` alias) | Go to tab n |
 | `Ctrl+C` | Cancel the running job, otherwise clear the message |
-| `?` | Open the help tab (keymap and command list rendered as a StyledDoc) |
+| `?` | Open the help tab (keymap and command list rendered as a StyledDoc; see "Help as built (T057)" below this table) |
 | `Ctrl` + `+`/`=` / `-` / `0` (desktop; `Cmd` on macOS) | Zoom the whole GUI in / out / reset, in 10% steps (egui `zoom_factor`, multiplied with the OS scale factor). The key translator leaves these chords to egui. Also in the ☰ menu |
+
+**Help as built (T057).** `state/help.rs` writes the page as Markdown and renders it with the Markdown renderer at the tab
+width, again on every resize or TOC toggle (in core, no worker; it has no source file). Sections: `Keyboard Shortcuts`
+(one table per catalogue section: Keys, Action, Command), `Commands` (one `### :name` heading per UI command with usage,
+aliases and summary) and `Shell Commands` (one `### name` heading per builtin with summary, aliases, clap usage and
+flags). The keys follow the surface: the TUI omits desktop chords and document-window rows, the desktop omits
+document-tab rows, like the Keyboard Shortcuts dialog. The TOC panel lists every heading; the TUI status bar labels the
+tab `Help`. A golden snapshot pins the TUI page and a test checks that every listed key, UI command and builtin flag
+appears in both pages.
 
 ### Explorer
 | Key | Action |
