@@ -49,7 +49,8 @@ On create (`touch`, `mkdir`, and the `cp`/`mv` destination) on Windows: if the f
 | Symlink | `lstat` for the entry, `stat` for the target type | Junctions and symlinks are both shown as links |
 
 Listing: `std::fs::read_dir` + `DirEntry::metadata` (avoids a second stat on Windows). On Unix, `file_type()` comes from
-`d_type`, and full metadata is fetched in parallel with `rayon` only when the directory has more than 2,000 entries (benchmark in T060).
+`d_type`, and full metadata is fetched in parallel on scoped threads only when the directory has more than 1,000 entries
+(`PARALLEL_THRESHOLD`; one worker per 500 entries, at most the core count and 8; measured in T060, quality-and-nfr.md §1).
 Entries that can't be read (permission errors) are still listed, with `?` fields.
 
 ## 5. Trash (adr/0007)

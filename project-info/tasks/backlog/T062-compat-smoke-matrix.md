@@ -59,6 +59,10 @@ and document the known limitations. Windows Command Prompt (conhost) is a **requ
     `q` / `Ctrl+W` / the OS close button close it, closing the main window closes all, idle CPU 0. Not clicked on Linux either (the
     checks avoid the mouse): right-click → Open in New Window, the pane and pill **Open in new window** buttons, the arrows, the
     filmstrip and the `⋮` menu (Copy Path not tried, to keep the user's clipboard).
+- [ ] Checks carried from Phase 6 (2026-12-25, measured only on one Linux x86_64 machine, no CI run):
+  - T060: the first `Bench` workflow run (a pull request labeled `perf` and the nightly run on the default branch) passes and
+    saves a baseline; `cargo bench` plus `scripts/check-bench-budgets.py` on macOS and Windows, TUI startup and RSS with a 10k
+    dir there, results recorded in quality-and-nfr.md §1.
 
 ## Implementation Steps
 - [ ] Prepare the checklist script and fixtures bundle

@@ -9,7 +9,9 @@ use crate::hidden::is_hidden_name;
 use crate::meta::{Entry, EntryKind};
 use crate::vfs::{VDirEntry, VMetadata, VPath, VfsCaps, VfsRegistry, VirtualFs};
 
-pub const PARALLEL_THRESHOLD: usize = 2_000;
+pub const PARALLEL_THRESHOLD: usize = 1_000;
+const ENTRIES_PER_WORKER: usize = 500;
+const MAX_WORKERS: usize = 8;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct ListOptions {
@@ -47,6 +49,15 @@ pub fn list_vpath(registry: &VfsRegistry, vpath: &VPath, opts: &ListOptions) -> 
 }
 
 pub fn list_dir(vfs: &dyn VirtualFs, path: &Path, opts: &ListOptions) -> io::Result<Vec<Entry>> {
+    list_dir_with_threshold(vfs, path, opts, PARALLEL_THRESHOLD)
+}
+
+pub fn list_dir_with_threshold(
+    vfs: &dyn VirtualFs,
+    path: &Path,
+    opts: &ListOptions,
+    threshold: usize,
+) -> io::Result<Vec<Entry>> {
     let iter = vfs.read_dir(path)?;
     let has_hidden_attr = vfs.capabilities().contains(VfsCaps::HIDDEN_ATTR);
 
@@ -61,13 +72,24 @@ pub fn list_dir(vfs: &dyn VirtualFs, path: &Path, opts: &ListOptions) -> io::Res
         raw.push(de);
     }
 
-    let mut entries = build_entries(vfs, raw, opts.show_hidden || !has_hidden_attr);
+    let mut entries = build_entries(vfs, raw, opts.show_hidden || !has_hidden_attr, threshold);
     sort_entries(&mut entries, opts);
     Ok(entries)
 }
 
-fn build_entries(vfs: &dyn VirtualFs, raw: Vec<VDirEntry>, keep_all_hidden_attr: bool) -> Vec<Entry> {
-    if raw.len() <= PARALLEL_THRESHOLD {
+fn worker_count(entries: usize, cores: usize) -> usize {
+    entries
+        .div_ceil(ENTRIES_PER_WORKER)
+        .clamp(1, cores.clamp(1, MAX_WORKERS))
+}
+
+fn build_entries(
+    vfs: &dyn VirtualFs,
+    raw: Vec<VDirEntry>,
+    keep_all_hidden_attr: bool,
+    threshold: usize,
+) -> Vec<Entry> {
+    if raw.len() <= threshold {
         let mut out = Vec::with_capacity(raw.len());
         for de in raw {
             let entry = resolve_entry(vfs, de);
@@ -78,7 +100,8 @@ fn build_entries(vfs: &dyn VirtualFs, raw: Vec<VDirEntry>, keep_all_hidden_attr:
         return out;
     }
 
-    let workers = thread::available_parallelism().map_or(2, NonZero::get).min(8);
+    let cores = thread::available_parallelism().map_or(2, NonZero::get);
+    let workers = worker_count(raw.len(), cores);
     let chunk_size = raw.len().div_ceil(workers);
     let mut chunks: Vec<Vec<VDirEntry>> = Vec::with_capacity(workers);
     let mut iter = raw.into_iter();
@@ -422,6 +445,18 @@ mod tests {
         let local = list_dir(&LocalFs, dir.path(), &ListOptions::default()).unwrap();
         let names: Vec<&str> = local.iter().map(|e| e.name.as_str()).collect();
         assert_eq!(names, vec!["alpha", "file2.txt", "file10.txt"]);
+    }
+
+    #[test]
+    fn worker_count_scales_with_entries_and_stays_within_cores() {
+        assert_eq!(worker_count(0, 12), 1);
+        assert_eq!(worker_count(250, 12), 1);
+        assert_eq!(worker_count(1_001, 12), 3);
+        assert_eq!(worker_count(2_000, 12), 4);
+        assert_eq!(worker_count(10_000, 12), MAX_WORKERS);
+        assert_eq!(worker_count(10_000, 2), 2);
+        assert_eq!(worker_count(10_000, 1), 1);
+        assert_eq!(worker_count(10_000, 0), 1);
     }
 
     #[test]

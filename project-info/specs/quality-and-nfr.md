@@ -20,6 +20,30 @@ Rules that make the budgets reachable:
 - Cached formatted rows (invalidated on width/sort/filter change).
 - Graphics query timeout capped at 200 ms.
 
+**Checking the budgets (T060).** `scripts/check-bench-budgets.py` reads `target/criterion/**/new/sample.json`, takes each
+bench's p95 per iteration and fails when `bench_list_10k` + `bench_render_explorer` reaches 50 ms, when a 200×60 frame bench
+(`bench_render_explorer`, `ascii_*200x60*`) reaches 4 ms, or with `--baseline FILE` when a bench is more than 20% over the
+stored p95. `.github/workflows/bench.yml` runs `cargo bench --workspace --all-features` and the script on pull requests
+labeled `perf` and nightly on the default branch; the nightly run saves its p95 values as the baseline in the Actions cache.
+
+**Measured on Linux (T060, 2026-12-25; 12-core x86_64, release build, a desktop session running beside it):**
+
+| Metric | Result | Budget |
+|---|---|---|
+| `bench_list_10k` + `bench_render_explorer` | p95 26.8 + 0.7 = 27.5 ms (means 16.4 + 0.5 ms) | < 50 ms |
+| Frame render 200×60 | explorer p95 0.7 ms; ASCII image frames 0.3–0.8 ms; full-screen modal 1.7 ms | < 4 ms |
+| `bench_filter_10k_entries` | p95 1.5 ms | — |
+| TUI startup to first frame, 10k dir (pty 200×60, protocol forced) | median 18 ms, p95 23 ms; the image protocol query adds up to its 200 ms timeout when the terminal does not answer | < 150 ms |
+| TUI RSS, 10k dir | 14 MB (peak 15 MB) | < 50 MB |
+| Desktop RSS, 10k dir | 86 MB; 78 MB with an empty dir, so the listing adds 7 MB over the GPU context and fonts | see below |
+| Desktop window mapped | 226 ms | — |
+
+The 50 MB budget holds for the TUI; for the desktop it is read as the listing's own cost over the empty-dir baseline.
+Parallel listing threshold (`list_threshold` bench, local temp dirs, warm cache): with 8 workers parallel lost below 500 entries, tied at 500 and won
+10% at 1,000 and 36% at 2,000; with 2 cores it won 13% at 500 and 21% at 1,000. The threshold is 1,000 with one worker per 500
+entries, which gave 1.77 ms instead of 2.08 ms sequential at 1,000 entries on 12 cores. Input latency (< 16 ms p99) is measured by
+the perf HUD (T061). macOS and Windows runs are manual (T062).
+
 ## 2. Terminal & OS Compatibility Matrix (NFR-1)
 
 | OS | Terminals that must pass the manual smoke checklist (T062) | Image protocol expected |
