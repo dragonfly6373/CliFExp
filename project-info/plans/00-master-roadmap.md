@@ -15,7 +15,7 @@
 v1.0 MVP  (plans/v1.0-mvp.md)                 Phases 0–6   T001–T065   (incl. T029 VirtualFs, T049 ASCII images)
    │  gate: v1.0 Release Gate (all NFRs met, smoke matrix green)
    ▼
-v1.5 Power CLI & Data Tools (plans/v1.5-power-cli.md)   Phases 7–10  T070–T094   [provisional] (incl. T087 Parquet)
+v1.5 Power CLI & Data Tools (plans/v1.5-power-cli.md)   Phases 7–10  T070–T094   [re-assessed 2026-12-25] (incl. T087 Parquet)
    │  gate: v1.5 Release Gate
    ▼
 v2.0 Concurrency & Layouts (plans/v2.0-concurrency-layouts.md)  Phase 11  T100–T109  [provisional]
@@ -29,7 +29,7 @@ The highest-risk items, scheduled early as spikes, are: static linking (T005), g
 
 ## 3. Release Plans
 - [ ] **v1.0 MVP:** plans/v1.0-mvp.md
-- [ ] **v1.5:** plans/v1.5-power-cli.md (tasks are provisional, so re-assess them at the v1.0 gate)
+- [ ] **v1.5:** plans/v1.5-power-cli.md (re-assessed at T065, 2026-12-25; starts after the v1.0.0 tag)
 - [ ] **v2.0:** plans/v2.0-concurrency-layouts.md (tasks are provisional, so re-assess them at the v1.5 gate)
 - [ ] **v2.5:** plans/v2.5-remote-extension.md (tasks are provisional, so re-assess them at the v2.0 gate)
 

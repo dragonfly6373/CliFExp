@@ -78,8 +78,9 @@ The full lists, generated from the in-app help:
 Commands run inside clifexp on its own file layer, the same way on every system. Some things a shell would do are not
 supported:
 
-- **No pipes or redirections.** `|`, `>`, `>>`, `<` and `<<` are refused with an error that names the operator. `||` is
-  refused too; chain commands with `&&` or `;`.
+- **No pipes or redirections.** `|`, `>`, `>>`, `<` and `<<` are refused with an error that names the operator.
+- **One command per line.** `&&` and `;` are refused with "chaining is available in v1.5", and a trailing `&` with
+  "background jobs are available in v2.0".
 - **No external programs.** Only the built-in commands run (`cd`, `pwd`, `ls`, `cp`, `mv`, `rm`, `mkdir`, `touch`, `echo`,
   `grep`, `find`, `du`, `dd`, `tar`, `zip`, `unzip`; options in the reference). `~` expands to your home folder; `~user` does not.
 
@@ -113,7 +114,9 @@ which saves them to that file. The [configuration reference](docs/configuration.
   everything else gets half-block characters. **Inside tmux** images always use half blocks. The legacy Windows console
   (conhost) with a raster font or a non-UTF-8 code page uses plain ASCII; `chcp 65001` with a TrueType font gives half
   blocks. `CLIFEXP_IMAGE_PROTOCOL` or `[image] protocol` overrides the choice.
-- **Undo** (`:undo`, `:redo`) and the fuzzy command palette come in v1.5; remote folders (SFTP, S3) in v2.5.
+- **Coming in v1.5:** undo and redo, multi-selection with `$SEL`, command chaining, bookmarks, `:yank`, image pan,
+  archive peek and the table viewer for CSV, JSON and Parquet (v1.0 shows those files as text). Remote folders (SFTP, S3)
+  come in v2.5.
 - **Desktop scaling** was checked on X11 and Xvfb. Wayland fractional scaling, mixed-DPI monitors, macOS and Windows are
   covered by the release smoke checks.
 - Everything under `project-info/` is the project's planning and design record, not user documentation.

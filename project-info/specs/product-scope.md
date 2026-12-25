@@ -112,3 +112,49 @@ No product questions are open. Resolved by the PO on 2026-12-18 and absorbed int
 | A13 | `:tab`/`:tabnew` with an image or an unsupported type | **PO-approved 2026-12-18.** Images (`:tabnew image.png` or `:tab image.png`) go to the floating image modal with no error. Unsupported types → `cannot open <kind> in a tab: <file>`. A bare `:tabnew` → `Usage: :tabnew <file> (multiple Explorer tabs are not supported)`. |
 
 The interpretations A13, A16, A17 and A18 (§3) were signed off by the PO on 2026-12-18. Nothing is pending review.
+
+## 6. v1.0 Traceability Matrix (T065, 2026-12-25)
+
+Evidence for every v1.0 requirement (§2) and interpretation (§3). Test names are Rust tests (`crate: file → test`), run by
+`cargo test --all-features --locked` (819 tests, green on 2026-12-25). "Script" rows are repeatable checks in `scripts/`.
+"Open" marks evidence that needs a machine or a CI run this repository has not had; each open item is listed in T062 or T065.
+
+| ID | Evidence | Status |
+|---|---|---|
+| FR-1.1 | core/platform: `git.rs → fixture_repo_badges_and_directory_aggregation`, `large_repo_guard_skips_badges_when_over_threshold`; tui: `ui/tests.rs → git_badges_arrive_after_dir_loaded_before_and_after_render`, `explorer_narrow_width_{80,60,45}x20_*` (perms, size, mtime columns); engine: `nav.rs → cd_and_ls_report_permission_denied` | Met |
+| FR-1.2 | core: `ui_commands.rs → tab_number_in_{explorer,modal,document_tab}_*`, `tabclose_in_explorer_is_an_error`, `open_in_document_tab_opens_a_new_tab`; `update.rs → tab_wraparound_alt_9_and_tab_number`, `tab_open_dedup_by_canonical_path_and_preserves_state` | Met |
+| FR-1.2a | core: `ui_commands.rs → explorer_tab_cannot_be_closed_or_duplicated` | Met |
+| FR-1.2b | core: `ui_commands.rs → tab_file_and_tabnew_follow_fr_1_2b_in_every_context`; desktop windows: `doc_windows.rs → opening_again_focuses_the_existing_window`, `at_most_eight_windows_are_open` | Met |
+| FR-1.3 | core: `update.rs → cli_enter_emits_run_command_raw_line_and_filter_keeps_query`; tui: `ui/tests.rs → cli_focused_100x30`, `cli_focused_160x40`; script: `smoke-tui.py` (filter, commands) | Met |
+| FR-1.4 | core: `shortcuts.rs → every_binding_and_chord_is_in_the_catalogue`; desktop: `explorer.rs → clicking_the_sorted_column_toggles_direction`, `ui/explorer.rs → entry_menu_offers_a_new_window_for_images_only`, `completion.rs → clicking_a_row_accepts_it`; real-window checks per task (T044–T074, T123, T124). Mouse paths not clicked on Linux are in T062's carried lists | Met on Linux; other OSes open (T062) |
+| FR-2.1 | engine: `lexer.rs`, `parser.rs`, `expand.rs`, `exec.rs`, `nav.rs`, `fileops.rs`, `rm.rs`, `disk.rs`, `archive.rs`, `search.rs`, `glob_fs.rs` (every builtin: success, conflict, error, cancel); core: `update.rs → cli_history_dedup_prefix_and_no_mutation`, `completion.rs → arrows_browse_history_when_no_popup_is_shown`; `help.rs → every_key_command_and_flag_appears_in_the_rendered_help` | Met |
+| FR-2.2 | platform: `path.rs → normalization_table_cases`, `normalize_is_idempotent_{unix,windows}`; `hidden.rs → dotfile_name_rule`, `windows_hidden_attribute_set_and_detected`, `macos_uf_hidden_detected`; engine: `nav.rs → cd_reaches_the_drive_root_both_ways` | Met (Windows tests run on the Windows CI job) |
+| FR-3.1 | core: `update.rs → image_modal_cycles_next_and_prev_with_wrap`, `image_hosts.rs → enter_on_an_image_follows_the_open_in_setting_on_the_desktop_only`, `the_modal_pops_out_into_a_window_keeping_the_gallery_position`; tui: `ui/tests.rs → image_modal_*_60x20`; script: `smoke-tui.py` (modal) | Met |
+| FR-3.2 | tui: `image.rs → detection_uses_the_picker_protocol`, `forced_halfblocks_ascii_and_none_skip_the_query`, `ascii_rule_beats_detection`, `term_caps.rs → windows_rule_uses_the_code_page_host_and_font`; core: `update.rs → zoomed_decodes_stay_within_the_texture_limit`; bench `ascii_frame_200x60_*` | Met for halfblocks/ASCII and the desktop; Kitty/iTerm2/sixel terminals open (T062) |
+| FR-3.3 | core: `ui_commands.rs → next_cycles_image_in_modal`, `prev_cycles_image_in_modal`, `close_in_modal_closes_the_modal`; script: `smoke-tui.py` (n/p with wrap) | Met |
+| FR-4.1 | core: `update.rs → tab_open_dedup_by_canonical_path_and_preserves_state`; `doc_windows.rs → *`; tui: `ui/tests.rs → preview_formatted_markdown_peek_120x16`; Phase 5 gate (PO-confirmed 2026-12-25) | Met |
+| FR-4.2 | render: `markdown_golden.rs`, `html_golden.rs → page_at_{40,70}_columns`, `pdf_golden.rs → text_heavy_at_60_columns`, `multi_column_at_80_columns`, `scanned_and_failed_pages_at_40_columns`, `code_golden.rs`; core: `update.rs → brackets_and_page_move_between_pdf_pages_in_a_tui_tab`, `export_txt_writes_the_pdf_text_and_asks_before_overwriting`; tui: `document_tab_toc_focused_100x30` | Met |
+| FR-5.1 (v1.0 part) | platform: `git.rs → detached_head_shows_short_sha7`, `non_repo_dir_returns_none`; tui: `git_status_detached_head_large_repo_and_non_repo` | Met |
+| FR-6.5 | platform: `vfs.rs → conformance_local_fs`, `conformance_mem_fs`; core: `event.rs → load_dir_handler_lists_vfs_and_reports_errors`; script: `check-dep-direction.sh`; `cargo tree -e normal -i tokio` prints nothing | Met |
+| NFR-1 | script: `smoke-tui.py` 26/26 on 12 Linux setups (T062 ledger); `check-terminal-restore.py` | Linux met; macOS, Windows, other terminals **open (T062)** |
+| NFR-2 | `check-bench-budgets.py` (list+render p95 27.5 ms < 50, frames ≤ 1.7 ms < 4), TUI startup p95 23 ms, RSS 14 MB (T060); `perf-replay.py` p99 2–5 ms < 16 (T061) | Linux met; CI run and macOS/Windows open |
+| NFR-3 | script: `check-terminal-restore.py` ALL PASS (Linux, every gate); core: `event.rs → pool_catches_worker_panic_and_survives` | Linux met; macOS/Windows **open (T062)** |
+| NFR-4 | script: `check-static.sh` on x86_64/aarch64 musl (static, 10.4/9.4 MiB); `.github/workflows/release.yml` for all six targets (T063) | 2 of 6 targets verified; **first Release run open (T065)** |
+| A1 | core: `ui_commands.rs → future_commands_report_their_release` (`:vsplit is available in v2.0`) | Met |
+| A4 | core: `ui_commands.rs → tab_number_in_explorer_goes_to_tab`; TUI status `TAB 2/2` in `smoke-tui.py` captures | Met |
+| A5 | core: `update.rs → commands_typed_over_the_image_modal_run_as_effects_and_keep_the_modal` (added in T065), `cli_enter_emits_run_command_raw_line_and_filter_keeps_query` | Met |
+| A6 | engine: `rm.rs → trashes_files_and_trees_through_the_backend`, `trash_fallback_{prompt,permanent,error}_*`, `force_deletes_permanently_without_prompt_or_trash`, `guards_refuse_home_cwd_and_its_ancestors_even_with_force`; README "Deleting files" | Met |
+| A7 | core: `command_flow.rs → zero_one_and_many_lines_route_to_status_or_output_panel`, `very_large_results_go_to_the_output_tab` | Met |
+| A8 | tui: `ui/tests.rs → preview_pane_hidden_at_99_columns_and_when_disabled` | Met |
+| A9 | core: `ui_commands.rs → next_cycles_image_in_modal`, `prev_cycles_image_in_modal`, tab-context `:next`/`:prev` tests | Met |
+| A10 | core: keymap binds `Alt+1..9` and the `Ctrl+1..9` alias (`shortcuts.rs → every_binding_and_chord_is_in_the_catalogue`); `update.rs → tab_wraparound_alt_9_and_tab_number`; desktop: `input.rs → ctrl_and_alt_chords_come_from_key_events` | Met |
+| A11 | engine: `disk.rs → dd_copies_a_whole_file_and_journals_the_new_output`, `dd_skip_count_and_partial_blocks_are_byte_exact`, `dd_seek_keeps_the_prefix_and_truncates_after_the_data` | Met |
+| A12 | `cargo tree --workspace -e normal -i tokio`: nothing to print | Met |
+| A13 | core: `ui_commands.rs → tab_file_and_tabnew_follow_fr_1_2b_in_every_context` | Met |
+| A14 | `:mark` is v1.5 (T070); `:bookmark`/`:jump` are v1.5 (T092) | Deferred to v1.5 |
+| A16 | render: `code_golden.rs → csv_and_tsv_render_as_numbered_text`, `data_json` | Met |
+| A17 | Pan keys are v1.5 (T081; ui-layout-and-state.md marks them v1.5); zoom shipped in v1.0 | Deferred to v1.5 |
+| A18 | platform: `dirs.rs → default_config_path_{linux,macos,windows}` | Met |
+
+Gaps: none without an owner. The open rows need the user's macOS and Windows machines (T062) and a first push for the CI,
+Bench and Release workflows (T065).

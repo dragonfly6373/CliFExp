@@ -2909,6 +2909,20 @@ mod tests {
     }
 
     #[test]
+    fn commands_typed_over_the_image_modal_run_as_effects_and_keep_the_modal() {
+        let mut state = new_state();
+        state.overlay = Overlay::Image(ImageModalState::new(
+            vec![PathBuf::from("a.png"), PathBuf::from("b.png")],
+            1,
+        ));
+        let _ = update(&mut state, key(KeyCode::Char(':')));
+        type_text(&mut state, "mkdir new");
+        let effects = update(&mut state, key(KeyCode::Enter));
+        assert_eq!(command_lines(&effects), vec!["mkdir new"]);
+        assert!(matches!(&state.overlay, Overlay::Image(m) if m.index == 1));
+    }
+
+    #[test]
     fn tab_open_dedup_by_canonical_path_and_preserves_state() {
         let mut state = new_state();
         let path = PathBuf::from("/tmp/docs/readme.md");
