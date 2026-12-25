@@ -1,5 +1,5 @@
 {
-  "maxParallel": 1,
+  "maxParallel": 2,
   "docLanguage": "en",
   "baseBranch": "dev/init_app",
   "worktreeRoot": "../CliFExp-wt",
