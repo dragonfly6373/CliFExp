@@ -1583,3 +1583,104 @@ fn output_result_links_show_a_line_cursor_100x30() {
     assert!(!row_style(4).add_modifier.contains(Modifier::REVERSED));
     insta::assert_snapshot!(format_snapshot(&buffer, cursor));
 }
+
+fn icon_state(theme: clifexp_platform::config::IconTheme) -> AppState {
+    let mut state = base_state();
+    state.explorer.entries = vec![
+        make_entry("src", EntryKind::Dir, false),
+        make_entry("README.md", EntryKind::File, false),
+        make_entry("main.rs", EntryKind::File, false),
+        make_entry("logo.png", EntryKind::File, false),
+        make_entry("data.json", EntryKind::File, false),
+        make_entry("guide.pdf", EntryKind::File, false),
+        make_entry("release.zip", EntryKind::File, false),
+        make_entry("notes", EntryKind::File, false),
+        make_entry(
+            "latest",
+            EntryKind::Link {
+                target_is_dir: true,
+                broken: false,
+            },
+            false,
+        ),
+        make_entry(
+            "gone",
+            EntryKind::Link {
+                target_is_dir: false,
+                broken: true,
+            },
+            false,
+        ),
+    ];
+    state.config.file.ui.icon_theme = Some(theme);
+    state
+}
+
+#[test]
+fn explorer_unicode_icons_90x16() {
+    let state = icon_state(clifexp_platform::config::IconTheme::Unicode);
+    let snapshot = render_snapshot(&state, 90, 16);
+    assert!(snapshot.contains("▸ src/"));
+    insta::assert_snapshot!(snapshot);
+}
+
+#[test]
+fn explorer_emoji_icons_90x16() {
+    let state = icon_state(clifexp_platform::config::IconTheme::Emoji);
+    let snapshot = render_snapshot(&state, 90, 16);
+    assert!(snapshot.contains("📁"));
+    insta::assert_snapshot!(snapshot);
+}
+
+#[test]
+fn explorer_emoji_icons_no_color_90x16() {
+    let mut state = icon_state(clifexp_platform::config::IconTheme::Emoji);
+    state.config.no_color = true;
+    let (buffer, cursor) = render_frame(&state, 90, 16);
+    assert_no_ansi_colors(&buffer);
+    insta::assert_snapshot!(format_snapshot(&buffer, cursor));
+}
+
+#[test]
+fn explorer_icons_fall_back_to_ascii_90x16() {
+    let mut state = icon_state(clifexp_platform::config::IconTheme::Emoji);
+    state.config.ascii = true;
+    let snapshot = render_snapshot(&state, 90, 16);
+    assert!(snapshot.contains("+ src/"));
+    assert!(snapshot.is_ascii() || !snapshot.contains('📁'));
+    insta::assert_snapshot!(snapshot);
+}
+
+#[test]
+fn explorer_without_icons_keeps_plain_names_90x16() {
+    let state = icon_state(clifexp_platform::config::IconTheme::None);
+    let snapshot = render_snapshot(&state, 90, 16);
+    assert!(snapshot.contains("│  src/ "));
+}
+
+#[test]
+fn settings_tab_with_the_icon_preview_100x30() {
+    let mut state = icon_state(clifexp_platform::config::IconTheme::Unicode);
+    state.config_path = Some(PathBuf::from("/home/user/.config/clifexp/config.toml"));
+    let _ = update(
+        &mut state,
+        AppEvent::Action(clifexp_core::state::Action::OpenSettings),
+    );
+    let snapshot = render_snapshot(&state, 100, 30);
+    assert!(snapshot.contains("‹unicode›"));
+    assert!(snapshot.contains("≡ README.md"));
+    insta::assert_snapshot!(snapshot);
+}
+
+#[test]
+fn settings_tab_ascii_100x30() {
+    let mut state = icon_state(clifexp_platform::config::IconTheme::Emoji);
+    state.config.ascii = true;
+    let _ = update(
+        &mut state,
+        AppEvent::Action(clifexp_core::state::Action::OpenSettings),
+    );
+    let snapshot = render_snapshot(&state, 100, 30);
+    assert!(snapshot.contains("<emoji>"));
+    insta::assert_snapshot!(snapshot);
+}

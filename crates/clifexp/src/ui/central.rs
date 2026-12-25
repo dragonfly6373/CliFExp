@@ -2,7 +2,7 @@ use clifexp_core::event::AppEvent;
 use clifexp_core::state::{EXPLORER_CHROME_ROWS, TabKind};
 use egui::{CentralPanel, Frame, Layout, Panel, RichText, Ui};
 
-use super::{DrawCtx, doc_viewer, explorer, preview};
+use super::{DrawCtx, doc_viewer, explorer, preview, settings_page};
 use crate::theme::{LIST_HEADER_HEIGHT, PREVIEW_DEFAULT_FRACTION, PREVIEW_MIN_WIDTH, ROW_HEIGHT};
 
 const CELL_WIDTH: f32 = 8.0;
@@ -34,6 +34,7 @@ pub fn show(ui: &mut Ui, ctx: &mut DrawCtx<'_>) -> (u16, u16) {
                 ctx.intents.push(AppEvent::OutputLineClicked { line, open });
             }
         }
+        TabKind::Settings(settings) => settings_page::show(ui, state, *settings, ctx.intents),
     }
     cells
 }

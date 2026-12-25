@@ -1,0 +1,49 @@
+---
+source: crates/clifexp-tui/src/ui/tests.rs
+expression: snapshot
+---
+┌──────────────────────────────────────────────────────────────────────────────────────────┐
+│[1: Explorer ~/projects/clifexp]                                                          │
+│  Name                                                               Size Modified        │
+│  📁  src/                                                               - -               │
+│  📝  README.md                                                        128 -               │
+│  📜  main.rs                                                          128 -               │
+│  📷  logo.png                                                         128 -               │
+│  📊  data.json                                                        128 -               │
+│  📕  guide.pdf                                                        128 -               │
+│  📦  release.zip                                                      128 -               │
+│  📄  notes                                                            128 -               │
+│  🔗  latest                                                           128 -               │
+│  ❌  gone                                                             128 -               │
+│                                                                                          │
+│                                                                                          │
+│~/projects/clifexp │ 10 items                                                             │
+│Press : for commands, / to filter                                                         │
+└──────────────────────────────────────────────────────────────────────────────────────────┘
+styles:
+  row 0 [0..32]: fg=Cyan bg=DarkGray mod=BOLD|REVERSED
+  row 0 [32..90]: fg=White bg=DarkGray
+  row 1 [0..90]: fg=DarkGray mod=BOLD
+  row 2 [0..3]: fg=Blue mod=BOLD|REVERSED
+  row 2 [3..4]: default
+  row 2 [4..90]: fg=Blue mod=BOLD|REVERSED
+  row 3 [0..90]: default
+  row 4 [0..90]: default
+  row 5 [0..90]: default
+  row 6 [0..90]: default
+  row 7 [0..90]: default
+  row 8 [0..90]: default
+  row 9 [0..90]: default
+  row 10 [0..3]: mod=DIM
+  row 10 [3..4]: default
+  row 10 [4..90]: mod=DIM
+  row 11 [0..3]: fg=Red
+  row 11 [3..4]: default
+  row 11 [4..90]: fg=Red
+  row 12 [0..90]: default
+  row 13 [0..90]: default
+  row 14 [0..18]: fg=White bg=DarkGray
+  row 14 [18..21]: fg=Gray bg=DarkGray
+  row 14 [21..90]: fg=White bg=DarkGray
+  row 15 [0..33]: fg=DarkGray
+  row 15 [33..90]: default

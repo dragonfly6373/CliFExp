@@ -161,7 +161,7 @@ Shared conventions:
 | `/<query>` | live fuzzy filter of the list (`nucleo-matcher`) | filter the gallery list (n/p cycle within matches) | search and highlight as you type (smart case); `Enter` keeps it, `Esc` clears it; `n`/`N` jump with wraparound (T052) |
 
 Other UI commands (v1.0): `:toc`, `:page <n>`, `:export txt [path]`, `:sort <name|size|mtime|ext> [rev]`,
-`:hidden [on|off]`, `:reload`, `:help [cmd]`, `:log` (session journal), `:messages` (message history),
+`:hidden [on|off]`, `:reload`, `:help [cmd]`, `:settings [next|prev]` (T059), `:log` (session journal), `:messages` (message history),
 `:zoom <in|out|fit|10-800>`, `:rotate`, `:fullscreen` (image modal, T047).
 v1.5: `:mark <glob>`, `:unmark [glob]`, `:undo`, `:redo`, `:bookmark`, `:jump`, `:bookmarks`, `:yank path|content`,
 `:git diff [path]`, `:git log [path]`, `:extract [dest]`, `:sort <col>` (table viewer).

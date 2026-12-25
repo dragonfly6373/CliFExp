@@ -15,6 +15,7 @@ use crate::event::{
 use crate::export::ExportTextHandler;
 use crate::image::DecodeImageHandler;
 use crate::preview::LoadPreviewHandler;
+use crate::settings_store::SaveSettingsHandler;
 use crate::state::DocHost;
 
 /// Worker pool with the default effect handlers and the per-kind cancellation shared by every frontend.
@@ -63,6 +64,7 @@ impl EffectRuntime {
         registry.register(RunCommandHandler::new(Arc::clone(vfs)));
         registry.register(RenderDocHandler::new(Arc::clone(vfs)));
         registry.register(ExportTextHandler::new(Arc::clone(vfs)));
+        registry.register(SaveSettingsHandler);
         registry.register(images);
         let _ = std::thread::Builder::new()
             .name("syntax-warmup".to_owned())
@@ -131,7 +133,7 @@ impl EffectRuntime {
                     token.cancel();
                 }
             }
-            Effect::LoadDir { .. } | Effect::ExportText { .. } => {
+            Effect::LoadDir { .. } | Effect::ExportText { .. } | Effect::SaveSettings { .. } => {
                 let _ = self.pool.submit(effect);
             }
         }

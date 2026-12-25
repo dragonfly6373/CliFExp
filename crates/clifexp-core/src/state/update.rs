@@ -24,6 +24,7 @@ use crate::state::keymap::{
     Action, KeyContext, PENDING_KEY_TIMEOUT, PendingKey, is_chord_prefix, lookup_chord, lookup_key,
 };
 use crate::state::output_links;
+use crate::state::settings;
 use crate::state::types::{
     AppState, CliMode, ConfirmAction, ConfirmState, ExplorerState, Focus, ImageModalState, MessageLevel,
     Overlay, PREVIEW_DEBOUNCE, PreviewPin, TabId, TabKind,
@@ -294,6 +295,12 @@ fn update_event(state: &mut AppState, event: AppEvent) -> Vec<Effect> {
         AppEvent::DocWindowReveal(id) => doc_hosts::window_reveal(state, id),
         AppEvent::DocWindowExport(id) => doc_hosts::export_text(state, Some(DocHost::Window(id)), None),
         AppEvent::OutputLineClicked { line, open } => output_links::click(state, line, open),
+        AppEvent::SetSetting { id, index } => settings::set(state, id, index),
+        AppEvent::ZoomChanged(percent) => settings::zoom_changed(state, percent),
+        AppEvent::SettingsSaved { path, result } => {
+            settings::saved(state, &path, result);
+            Vec::new()
+        }
         AppEvent::Exported { path, result } => {
             match result {
                 Ok(()) => state.set_info(format!("exported text to {}", path.path.display())),
@@ -772,6 +779,7 @@ pub(super) fn active_key_context(state: &AppState) -> KeyContext {
         match state.tabs.active_tab().kind {
             TabKind::Explorer => KeyContext::Explorer,
             TabKind::Document(_) | TabKind::Output(_) => KeyContext::DocumentTab,
+            TabKind::Settings(_) => KeyContext::Settings,
         }
     }
 }
@@ -815,8 +823,12 @@ pub(super) fn dispatch_action(state: &mut AppState, action: Action) -> Vec<Effec
     if let Some(effects) = output_links::cursor_action(state, action) {
         return effects;
     }
+    if let Some(effects) = settings::cursor_action(state, action) {
+        return effects;
+    }
     match action {
-        Action::OpenLink => Vec::new(),
+        Action::OpenLink | Action::SettingNext | Action::SettingPrev => Vec::new(),
+        Action::OpenSettings => settings::open(state),
         Action::FocusCliCommand => {
             enter_cli(state, CliMode::Command);
             Vec::new()
@@ -1015,7 +1027,7 @@ pub(super) fn dispatch_action(state: &mut AppState, action: Action) -> Vec<Effec
                         state.dirty = true;
                     }
                 }
-                TabKind::Explorer | TabKind::Document(_) => {}
+                TabKind::Explorer | TabKind::Document(_) | TabKind::Settings(_) => {}
             }
             Vec::new()
         }
@@ -4218,7 +4230,7 @@ mod tests {
         match &state.tabs.active_tab().kind {
             TabKind::Document(doc) => doc.view.search.clone(),
             TabKind::Output(out) => out.search.clone(),
-            TabKind::Explorer => panic!("no document tab"),
+            TabKind::Explorer | TabKind::Settings(_) => panic!("no document tab"),
         }
     }
 
@@ -4253,7 +4265,7 @@ mod tests {
         match &state.tabs.active_tab().kind {
             TabKind::Document(doc) => doc.view.scroll,
             TabKind::Output(out) => out.scroll,
-            TabKind::Explorer => 0,
+            TabKind::Explorer | TabKind::Settings(_) => 0,
         }
     }
 

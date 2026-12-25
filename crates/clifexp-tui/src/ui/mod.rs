@@ -1,9 +1,11 @@
 pub mod cli;
 pub mod doc;
 pub mod explorer;
+pub mod icons;
 pub mod layout;
 pub mod modal;
 pub mod preview;
+pub mod settings;
 pub mod status;
 pub mod tabbar;
 
@@ -289,6 +291,7 @@ pub fn draw(state: &AppState, frame: &mut Frame<'_>, images: &mut ImageView) {
         TabKind::Document(tab) => {
             doc::render_view(frame, areas.viewport, &tab.view, &theme, !state.config.no_color);
         }
+        TabKind::Settings(settings) => settings::render(state, frame, areas.viewport, *settings, &theme),
     }
     status::render(state, frame, areas.status, &theme, images.protocol_name());
     cli::render(state, frame, areas.cli, &theme);

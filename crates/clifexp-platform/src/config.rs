@@ -26,12 +26,14 @@ protocol = "auto"             # auto|kitty|sixel|iterm2|halfblocks|ascii|none
 modal_percent = 80
 
 [ui]
-icons = false                 # nerd-font icons (off by default)
+icon_theme = "none"           # TUI explorer icons: none | unicode (1-cell symbols) | emoji (2-cell color emoji)
 theme = "terminal"            # terminal (16-color) | truecolor theme name for syntect
 date_format = "%Y-%m-%d %H:%M"
 tab_bar = "auto"              # desktop: auto (hidden while only the Explorer is open) | always
 client_decorations = false    # desktop: draw the window controls in the header bar
 density = "comfortable"       # desktop: comfortable (48 px rows) | compact (28 px rows)
+zoom = 100                    # desktop: GUI zoom in percent (50-300), saved when it changes
+remember_window_size = false  # desktop: save the window size on exit and restore it at launch
 
 [cache]
 remote_max_bytes = 1_073_741_824
@@ -163,11 +165,59 @@ impl Default for ImageConfig {
 #[serde(default)]
 pub struct UiConfig {
     pub icons: bool,
+    #[serde(default)]
+    pub icon_theme: Option<IconTheme>,
     pub theme: String,
     pub date_format: String,
     pub tab_bar: TabBarMode,
     pub client_decorations: bool,
     pub density: Density,
+    pub zoom: u16,
+    pub remember_window_size: bool,
+    pub window_size: Option<[u32; 2]>,
+}
+
+impl UiConfig {
+    #[must_use]
+    pub fn icon_theme(&self) -> IconTheme {
+        self.icon_theme.unwrap_or_default()
+    }
+
+    fn resolve_legacy(&mut self) {
+        if self.icon_theme.is_none() {
+            self.icon_theme = Some(if self.icons {
+                IconTheme::Unicode
+            } else {
+                IconTheme::None
+            });
+        }
+        self.zoom = self.zoom.clamp(ZOOM_MIN_PERCENT, ZOOM_MAX_PERCENT);
+    }
+}
+
+pub const ZOOM_MIN_PERCENT: u16 = 50;
+pub const ZOOM_MAX_PERCENT: u16 = 300;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum IconTheme {
+    #[default]
+    None,
+    Unicode,
+    Emoji,
+}
+
+impl IconTheme {
+    pub const ALL: [Self; 3] = [Self::None, Self::Unicode, Self::Emoji];
+
+    #[must_use]
+    pub const fn name(self) -> &'static str {
+        match self {
+            Self::None => "none",
+            Self::Unicode => "unicode",
+            Self::Emoji => "emoji",
+        }
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
@@ -190,11 +240,15 @@ impl Default for UiConfig {
     fn default() -> Self {
         Self {
             icons: false,
+            icon_theme: Some(IconTheme::None),
             theme: "terminal".to_owned(),
             date_format: "%Y-%m-%d %H:%M".to_owned(),
             tab_bar: TabBarMode::Auto,
             client_decorations: false,
             density: Density::Comfortable,
+            zoom: 100,
+            remember_window_size: false,
+            window_size: None,
         }
     }
 }
@@ -242,9 +296,10 @@ pub struct LoadOutcome {
 pub fn parse_str(input: &str) -> Result<(Config, Vec<String>), toml::de::Error> {
     let mut warnings = Vec::new();
     let deserializer = toml::Deserializer::new(input);
-    let config: Config = serde_ignored::deserialize(deserializer, |path| {
+    let mut config: Config = serde_ignored::deserialize(deserializer, |path| {
         warnings.push(format!("unknown config key: {path}"));
     })?;
+    config.ui.resolve_legacy();
     Ok((config, warnings))
 }
 
@@ -303,6 +358,90 @@ pub fn load_with_overrides(
 #[must_use]
 pub fn load(cli_override: Option<&Path>) -> LoadOutcome {
     load_from_path(dirs::config_path(cli_override))
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum SettingValue {
+    Bool(bool),
+    Int(i64),
+    Text(String),
+    Pair(u32, u32),
+}
+
+impl SettingValue {
+    fn to_toml(&self) -> toml_edit::Value {
+        match self {
+            Self::Bool(value) => (*value).into(),
+            Self::Int(value) => (*value).into(),
+            Self::Text(value) => value.as_str().into(),
+            Self::Pair(first, second) => {
+                toml_edit::Value::Array([i64::from(*first), i64::from(*second)].into_iter().collect())
+            }
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SettingEdit {
+    pub table: &'static str,
+    pub key: &'static str,
+    pub value: SettingValue,
+}
+
+impl SettingEdit {
+    #[must_use]
+    pub const fn new(table: &'static str, key: &'static str, value: SettingValue) -> Self {
+        Self { table, key, value }
+    }
+}
+
+const LEGACY_KEYS: &[(&str, &str, &str)] = &[("ui", "icon_theme", "icons")];
+
+pub fn write_settings(path: &Path, edits: &[SettingEdit]) -> io::Result<()> {
+    let contents = match fs::read_to_string(path) {
+        Ok(contents) => contents,
+        Err(err) if err.kind() == io::ErrorKind::NotFound => DEFAULT_CONFIG_TOML.to_owned(),
+        Err(err) => return Err(err),
+    };
+    let invalid = |message: String| io::Error::new(io::ErrorKind::InvalidData, message);
+    let mut doc: toml_edit::DocumentMut = contents
+        .parse()
+        .map_err(|err| invalid(format!("config {}: {err}", path.display())))?;
+    for edit in edits {
+        let table = doc
+            .entry(edit.table)
+            .or_insert_with(toml_edit::table)
+            .as_table_like_mut()
+            .ok_or_else(|| {
+                invalid(format!(
+                    "config {}: [{}] is not a table",
+                    path.display(),
+                    edit.table
+                ))
+            })?;
+        for (table_name, key, legacy) in LEGACY_KEYS {
+            if *table_name == edit.table && *key == edit.key {
+                let _ = table.remove(legacy);
+            }
+        }
+        let value = edit.value.to_toml();
+        match table.get_mut(edit.key).and_then(toml_edit::Item::as_value_mut) {
+            Some(old) => {
+                let decor = old.decor().clone();
+                *old = value;
+                *old.decor_mut() = decor;
+            }
+            None => {
+                let _ = table.insert(edit.key, toml_edit::Item::Value(value));
+            }
+        }
+    }
+    if let Some(parent) = path.parent() {
+        fs::create_dir_all(parent)?;
+    }
+    let staging = path.with_extension("toml.tmp");
+    fs::write(&staging, doc.to_string())?;
+    fs::rename(&staging, path)
 }
 
 #[cfg(test)]
@@ -442,5 +581,64 @@ bogus_flag = "yes"
         let from_default = load_with_overrides(None, None, Some(default_path.clone()));
         assert_eq!(from_default.config.preview.min_width, 90);
         assert_eq!(from_default.path, Some(default_path));
+    }
+
+    #[test]
+    fn legacy_icons_maps_to_an_icon_theme_unless_one_is_set() {
+        let (cfg, _) = parse_str("[ui]\nicons = true\n").expect("valid");
+        assert_eq!(cfg.ui.icon_theme(), IconTheme::Unicode);
+        let (cfg, _) = parse_str("[ui]\nicons = false\n").expect("valid");
+        assert_eq!(cfg.ui.icon_theme(), IconTheme::None);
+        let (cfg, _) = parse_str("[ui]\nicons = true\nicon_theme = \"emoji\"\n").expect("valid");
+        assert_eq!(cfg.ui.icon_theme(), IconTheme::Emoji);
+        let (cfg, _) = parse_str("[ui]\nzoom = 900\nwindow_size = [1200, 800]\n").expect("valid");
+        assert_eq!(
+            (cfg.ui.zoom, cfg.ui.window_size),
+            (ZOOM_MAX_PERCENT, Some([1200, 800]))
+        );
+        assert!(parse_str("[ui]\nicon_theme = \"nerd\"\n").is_err());
+    }
+
+    #[test]
+    fn write_settings_keeps_comments_and_replaces_the_legacy_key() {
+        let dir = TempDir::new().expect("tempdir");
+        let path = dir.path().join("config.toml");
+        fs::write(
+            &path,
+            "# mine\n[ui]\nicons = true   # old\nzoom = 100     # percent\n\n[general]\nshow_hidden = false\n",
+        )
+        .expect("write");
+        write_settings(
+            &path,
+            &[
+                SettingEdit::new("ui", "icon_theme", SettingValue::Text("emoji".to_owned())),
+                SettingEdit::new("ui", "zoom", SettingValue::Int(120)),
+                SettingEdit::new("ui", "window_size", SettingValue::Pair(1280, 720)),
+                SettingEdit::new("general", "show_hidden", SettingValue::Bool(true)),
+            ],
+        )
+        .expect("saved");
+        let text = fs::read_to_string(&path).expect("read");
+        assert!(text.starts_with("# mine\n[ui]\n"));
+        assert!(text.contains("zoom = 120     # percent"));
+        assert!(!text.contains("icons"));
+        let (cfg, warnings) = parse_str(&text).expect("still valid");
+        assert!(warnings.is_empty());
+        assert_eq!(cfg.ui.icon_theme(), IconTheme::Emoji);
+        assert_eq!((cfg.ui.zoom, cfg.ui.window_size), (120, Some([1280, 720])));
+        assert!(cfg.general.show_hidden);
+    }
+
+    #[test]
+    fn write_settings_starts_from_the_default_file_and_refuses_a_broken_one() {
+        let dir = TempDir::new().expect("tempdir");
+        let path = dir.path().join("nested/config.toml");
+        write_settings(&path, &[SettingEdit::new("ui", "zoom", SettingValue::Int(150))]).expect("created");
+        let text = fs::read_to_string(&path).expect("read");
+        assert!(text.contains("zoom = 150                    # desktop: GUI zoom"));
+        assert!(text.contains("[selection]"));
+        fs::write(&path, "[ui\n").expect("write");
+        assert!(write_settings(&path, &[SettingEdit::new("ui", "zoom", SettingValue::Int(90))]).is_err());
+        assert_eq!(fs::read_to_string(&path).expect("read"), "[ui\n");
     }
 }

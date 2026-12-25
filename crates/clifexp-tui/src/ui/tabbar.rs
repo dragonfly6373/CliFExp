@@ -50,6 +50,7 @@ pub fn render(state: &AppState, frame: &mut Frame<'_>, area: Rect, theme: &Theme
                         format!("{num}: {}", tab.title)
                     }
                 }
+                TabKind::Settings(_) => format!("{num}: {}", tab.title),
             };
             let raw = if theme.ascii {
                 crate::ui::ascii_text(&raw).into_owned()

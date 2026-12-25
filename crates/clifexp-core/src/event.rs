@@ -10,7 +10,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 
-use clifexp_platform::config::SortBy;
+use clifexp_platform::config::{SettingEdit, SortBy};
 use clifexp_platform::git::{GitQueryOptions, GitRepoStatus, GitStatusCache};
 use clifexp_platform::hidden::is_hidden_name;
 use clifexp_platform::listing::{self, ListOptions};
@@ -27,7 +27,7 @@ use crate::doc::RenderedDoc;
 use crate::image::DecodedImage;
 use crate::input::KeyInput;
 use crate::preview::PreviewContent;
-use crate::state::{Action, DocHint, DocHost, DocWindowId, ReqId, TabId, ViewMode};
+use crate::state::{Action, DocHint, DocHost, DocWindowId, ReqId, SettingId, TabId, ViewMode};
 
 pub const TICK_INTERVAL: Duration = Duration::from_millis(250);
 pub const SHORT_TICK_INTERVAL: Duration = Duration::from_millis(20);
@@ -182,6 +182,15 @@ pub enum AppEvent {
         line: usize,
         open: bool,
     },
+    SetSetting {
+        id: SettingId,
+        index: usize,
+    },
+    ZoomChanged(u16),
+    SettingsSaved {
+        path: PathBuf,
+        result: Result<(), String>,
+    },
     #[allow(dead_code)]
     CloseTab {
         id: TabId,
@@ -319,6 +328,10 @@ pub enum Effect {
         path: VPath,
         text: Arc<str>,
         overwrite: bool,
+    },
+    SaveSettings {
+        path: PathBuf,
+        edits: Vec<SettingEdit>,
     },
     RunCommand(CommandRequest),
     CancelCommands,

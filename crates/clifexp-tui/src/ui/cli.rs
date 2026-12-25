@@ -90,6 +90,7 @@ fn idle_line<'a>(state: &'a AppState, theme: &Theme) -> Line<'a> {
     let hint = match state.tabs.active_tab().kind {
         TabKind::Explorer => IDLE_HINT,
         TabKind::Document(_) | TabKind::Output(_) => DOC_IDLE_HINT,
+        TabKind::Settings(_) => crate::ui::settings::SETTINGS_HINT,
     };
     Line::styled(hint, theme.cli_hint)
 }

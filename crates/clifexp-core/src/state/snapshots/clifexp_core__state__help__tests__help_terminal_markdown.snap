@@ -95,11 +95,24 @@ Press a key below, or type a command after `:` on the command line. `:help <comm
 | `q` | Close Tab | `:tabclose` |
 | `g g` | Top of Document | `:top` |
 
+### Settings
+
+| Keys | Action | Command |
+| --- | --- | --- |
+| `j` `Down` | Next Setting |  |
+| `k` `Up` | Previous Setting |  |
+| `G` | Last Setting |  |
+| `l` `Right` `Enter` `Space` | Next Value | `:settings next` |
+| `h` `Left` | Previous Value | `:settings prev` |
+| `q` | Close Tab | `:tabclose` |
+| `g g` | First Setting |  |
+
 ### General
 
 | Keys | Action | Command |
 | --- | --- | --- |
 | `?` | Help | `:help` |
+| `g s` | Settings | `:settings` |
 | `q` | Quit | `:quit` |
 
 ## Commands
@@ -153,6 +166,10 @@ Commands that start with `:` act on CliFExp itself; type them on the command lin
 ### :help
 
 `:help [cmd]`: open help, or show help for a command.
+
+### :settings
+
+`:settings [next|prev]`: open the Settings tab, or change the selected setting.
 
 ### :messages
 

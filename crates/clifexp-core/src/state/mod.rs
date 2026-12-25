@@ -16,6 +16,7 @@ mod history;
 mod keymap;
 mod output_links;
 mod req;
+mod settings;
 mod shortcuts;
 mod types;
 mod ui_commands;
@@ -38,10 +39,11 @@ pub use history::{NAV_HISTORY_LIMIT, NavHistory, NavMove};
 pub use keymap::{
     Action, ChordBinding, DOCUMENT_TAB_BINDINGS, DOCUMENT_TAB_CHORDS, DOCUMENT_WINDOW_BINDINGS,
     EXPLORER_BINDINGS, EXPLORER_CHORDS, GLOBAL_BINDINGS, GLOBAL_CHORDS, IMAGE_MODAL_BINDINGS, KeyBinding,
-    KeyContext, PENDING_KEY_TIMEOUT, PendingKey, bindings_for, chords_for, is_chord_prefix, lookup_chord,
-    lookup_key,
+    KeyContext, PENDING_KEY_TIMEOUT, PendingKey, SETTINGS_BINDINGS, bindings_for, chords_for,
+    is_chord_prefix, lookup_chord, lookup_key,
 };
 pub use req::{ReqId, ReqSlot};
+pub use settings::{SettingId, choices as setting_choices, current as setting_current, settings_for};
 pub use shortcuts::{
     KeyToken, ShortcutRow, ShortcutScope, ShortcutSection, chord_label, key_label, key_tokens, row_matches,
     shortcut_catalogue, split_key,
@@ -50,7 +52,7 @@ pub use types::{
     AppState, CachedRow, CliMode, CommandState, Config, ConfirmAction, ConfirmState, DEFAULT_VISIBLE_ROWS,
     DOC_CHROME_ROWS, DocTabState, EXPLORER_CHROME_ROWS, ExplorerState, Focus, HELP_PATH, INFO_MESSAGE_TTL,
     ImageModalState, MessageLevel, OutputTabState, Overlay, PREVIEW_DEBOUNCE, PREVIEW_PANE_CHROME,
-    PreviewPin, PreviewState, RowCacheKey, RowFormatCache, RunningCommand, StatusLine, StatusMessage, Tab,
-    TabId, TabKind, TabSet, preview_pane_columns,
+    PreviewPin, PreviewState, RowCacheKey, RowFormatCache, RunningCommand, SETTINGS_TITLE, SettingsState,
+    StatusLine, StatusMessage, Tab, TabId, TabKind, TabSet, preview_pane_columns,
 };
 pub use update::{INVALID_FOLDER_NAME, update, validate_folder_name};

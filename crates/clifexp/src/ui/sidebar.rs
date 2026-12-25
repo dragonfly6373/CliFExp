@@ -65,7 +65,8 @@ fn app_menu(ui: &mut Ui, ctx: &mut DrawCtx<'_>) {
                     AppMenuAction::About => ctx.ui_state.about_open = true,
                     AppMenuAction::Quit => ctx.intents.push(AppEvent::Action(Action::Quit)),
                     AppMenuAction::Shortcuts => ctx.open_shortcuts(),
-                    AppMenuAction::Undo | AppMenuAction::Redo | AppMenuAction::Preferences => {}
+                    AppMenuAction::Preferences => ctx.intents.push(AppEvent::Action(Action::OpenSettings)),
+                    AppMenuAction::Undo | AppMenuAction::Redo => {}
                 }
                 ui.close();
             }

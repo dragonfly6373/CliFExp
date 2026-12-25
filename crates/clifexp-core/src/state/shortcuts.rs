@@ -16,19 +16,22 @@ pub enum ShortcutSection {
     ImageViewer,
     /// Document tabs.
     Document,
+    /// The Settings tab.
+    Settings,
     /// Help, quitting and other app-wide keys.
     General,
 }
 
 impl ShortcutSection {
     /// All sections in display order.
-    pub const ALL: [Self; 7] = [
+    pub const ALL: [Self; 8] = [
         Self::Navigation,
         Self::CommandLine,
         Self::View,
         Self::Tabs,
         Self::ImageViewer,
         Self::Document,
+        Self::Settings,
         Self::General,
     ];
 
@@ -42,6 +45,7 @@ impl ShortcutSection {
             Self::Tabs => "Tabs",
             Self::ImageViewer => "Image Viewer",
             Self::Document => "Document",
+            Self::Settings => "Settings",
             Self::General => "General",
         }
     }
@@ -149,6 +153,9 @@ impl Action {
             Self::CloseWindow => "Close Window",
             Self::ClearSearch => "Clear Search",
             Self::OpenLink => "Open Result at Its Line",
+            Self::OpenSettings => "Settings",
+            Self::SettingNext => "Next Value",
+            Self::SettingPrev => "Previous Value",
         }
     }
 
@@ -161,7 +168,7 @@ impl Action {
             }
             Self::NextTab | Self::PrevTab | Self::GoToTab(_) => ShortcutSection::Tabs,
             Self::ToggleHidden | Self::Reload => ShortcutSection::View,
-            Self::OpenHelp | Self::Quit => ShortcutSection::General,
+            Self::OpenHelp | Self::OpenSettings | Self::Quit => ShortcutSection::General,
             Self::ImageNext
             | Self::ImagePrev
             | Self::ImageZoomIn
@@ -187,6 +194,7 @@ impl Action {
             | Self::CloseWindow
             | Self::ClearSearch
             | Self::OpenLink => ShortcutSection::Document,
+            Self::SettingNext | Self::SettingPrev => ShortcutSection::Settings,
             Self::CursorDown
             | Self::CursorUp
             | Self::CursorFirst
@@ -204,12 +212,13 @@ impl Action {
     }
 }
 
-const CONTEXTS: [KeyContext; 5] = [
+const CONTEXTS: [KeyContext; 6] = [
     KeyContext::Global,
     KeyContext::Explorer,
     KeyContext::ImageModal,
     KeyContext::DocumentTab,
     KeyContext::DocumentWindow,
+    KeyContext::Settings,
 ];
 
 struct Extra {
@@ -356,6 +365,13 @@ const EXTRAS: &[Extra] = &[
         &["Ctrl+?"],
         None,
     ),
+    extra(
+        ShortcutSection::General,
+        ShortcutScope::Desktop,
+        "Preferences",
+        &["Ctrl+,"],
+        Some(":settings"),
+    ),
 ];
 
 /// Every keyboard shortcut, generated from the keymap tables plus the static extras, grouped by section.
@@ -383,9 +399,9 @@ pub fn shortcut_catalogue() -> Vec<ShortcutRow> {
             } else {
                 rows.push(ShortcutRow {
                     section: section_in(ctx, action),
-                    label: action.label(),
+                    label: label_in(ctx, action),
                     keys: vec![key],
-                    cli: Some(action.cli_command()),
+                    cli: cli_in(ctx, action),
                     action: Some(action),
                     scope,
                     coming_soon: false,
@@ -413,10 +429,31 @@ const fn row_action(action: Action) -> Action {
     }
 }
 
+const fn label_in(ctx: KeyContext, action: Action) -> &'static str {
+    match (ctx, action) {
+        (KeyContext::Settings, Action::ScrollDown) => "Next Setting",
+        (KeyContext::Settings, Action::ScrollUp) => "Previous Setting",
+        (KeyContext::Settings, Action::ScrollTop) => "First Setting",
+        (KeyContext::Settings, Action::ScrollBottom) => "Last Setting",
+        _ => action.label(),
+    }
+}
+
+const fn cli_in(ctx: KeyContext, action: Action) -> Option<&'static str> {
+    match (ctx, action) {
+        (
+            KeyContext::Settings,
+            Action::ScrollDown | Action::ScrollUp | Action::ScrollTop | Action::ScrollBottom,
+        ) => None,
+        _ => Some(action.cli_command()),
+    }
+}
+
 const fn section_in(ctx: KeyContext, action: Action) -> ShortcutSection {
     match ctx {
         KeyContext::ImageModal => ShortcutSection::ImageViewer,
         KeyContext::DocumentTab | KeyContext::DocumentWindow => ShortcutSection::Document,
+        KeyContext::Settings => ShortcutSection::Settings,
         KeyContext::Global | KeyContext::Explorer => action.section(),
     }
 }

@@ -166,7 +166,7 @@ pub(super) fn active_tab_search(state: &AppState) -> Option<&DocSearch> {
     match &state.tabs.active_tab().kind {
         TabKind::Document(doc) => Some(&doc.view.search),
         TabKind::Output(out) => Some(&out.search),
-        TabKind::Explorer => None,
+        TabKind::Explorer | TabKind::Settings(_) => None,
     }
 }
 
@@ -179,7 +179,7 @@ pub(super) fn search_active_tab(state: &mut AppState, query: &str) -> bool {
             output_reveal(out, rows);
             changed
         }
-        TabKind::Explorer => false,
+        TabKind::Explorer | TabKind::Settings(_) => false,
     };
     if changed {
         state.dirty = true;
@@ -207,7 +207,7 @@ pub(super) fn step_active_tab_search(state: &mut AppState, forward: bool) {
             output_reveal(out, rows);
             (out.search.query.clone(), outcome)
         }
-        TabKind::Explorer => return,
+        TabKind::Explorer | TabKind::Settings(_) => return,
     };
     report_step(state, &query, outcome, forward);
 }
@@ -216,7 +216,7 @@ pub(super) fn clear_active_tab_search(state: &mut AppState) -> bool {
     let cleared = match &mut state.tabs.active_tab_mut().kind {
         TabKind::Document(doc) => doc.view.search.clear(),
         TabKind::Output(out) => out.search.clear(),
-        TabKind::Explorer => false,
+        TabKind::Explorer | TabKind::Settings(_) => false,
     };
     if cleared {
         state.dirty = true;

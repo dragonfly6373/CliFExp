@@ -116,6 +116,7 @@ pub enum TabIcon {
     Folder,
     Document,
     Output,
+    Settings,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -139,6 +140,7 @@ pub fn tab_labels(state: &AppState) -> Vec<TabLabel> {
                 TabKind::Explorer => (TabIcon::Folder, tilde_path(&state.explorer.cwd.path, home), false),
                 TabKind::Document(doc) => (TabIcon::Document, tab.title.clone(), doc.view.loading),
                 TabKind::Output(out) => (TabIcon::Output, tab.title.clone(), out.loading),
+                TabKind::Settings(_) => (TabIcon::Settings, tab.title.clone(), false),
             };
             TabLabel {
                 icon,
@@ -193,6 +195,11 @@ pub fn status_view(state: &AppState) -> StatusView {
             TabKind::Output(out) => (
                 vec![out.command.clone(), format!("{} lines", out.lines.len())],
                 vec![("Ctrl+Tab", "next tab"), (":q", "close tab")],
+                vec![tab_seg],
+            ),
+            TabKind::Settings(_) => (
+                vec![state.tabs.active_tab().title.clone()],
+                vec![("j/k", "choose"), ("h/l", "change"), (":q", "close tab")],
                 vec![tab_seg],
             ),
         }

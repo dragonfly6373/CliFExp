@@ -27,6 +27,8 @@ pub enum KeyContext {
     DocumentTab,
     /// Bindings active in a desktop document window.
     DocumentWindow,
+    /// Bindings active in the Settings tab.
+    Settings,
 }
 
 /// High-level UI action dispatched from keymaps or CLI commands.
@@ -130,6 +132,12 @@ pub enum Action {
     ClearSearch,
     /// Open the result link on the Output tab's cursor line.
     OpenLink,
+    /// Open the Settings tab.
+    OpenSettings,
+    /// Change the selected setting to its next value.
+    SettingNext,
+    /// Change the selected setting to its previous value.
+    SettingPrev,
 }
 
 impl Action {
@@ -184,6 +192,9 @@ impl Action {
         Self::CloseWindow,
         Self::ClearSearch,
         Self::OpenLink,
+        Self::OpenSettings,
+        Self::SettingNext,
+        Self::SettingPrev,
     ];
 
     /// CLI command equivalent for this action (FR-1.4).
@@ -227,6 +238,9 @@ impl Action {
             Self::CloseWindow => ":close",
             Self::ClearSearch => "/",
             Self::OpenLink => ":open",
+            Self::OpenSettings => ":settings",
+            Self::SettingNext => ":settings next",
+            Self::SettingPrev => ":settings prev",
         }
     }
 }
@@ -800,6 +814,11 @@ pub const GLOBAL_CHORDS: &[ChordBinding] = &[
         second: 'T',
         action: Action::PrevTab,
     },
+    ChordBinding {
+        prefix: 'g',
+        second: 's',
+        action: Action::OpenSettings,
+    },
 ];
 
 /// Explorer two-key chord bindings.
@@ -816,6 +835,70 @@ pub const DOCUMENT_TAB_CHORDS: &[ChordBinding] = &[ChordBinding {
     action: Action::ScrollTop,
 }];
 
+/// Settings tab single-key bindings.
+pub const SETTINGS_BINDINGS: &[KeyBinding] = &[
+    KeyBinding {
+        code: KeyCode::Char('j'),
+        modifiers: NONE,
+        action: Action::ScrollDown,
+    },
+    KeyBinding {
+        code: KeyCode::Down,
+        modifiers: NONE,
+        action: Action::ScrollDown,
+    },
+    KeyBinding {
+        code: KeyCode::Char('k'),
+        modifiers: NONE,
+        action: Action::ScrollUp,
+    },
+    KeyBinding {
+        code: KeyCode::Up,
+        modifiers: NONE,
+        action: Action::ScrollUp,
+    },
+    KeyBinding {
+        code: KeyCode::Char('G'),
+        modifiers: NONE,
+        action: Action::ScrollBottom,
+    },
+    KeyBinding {
+        code: KeyCode::Char('l'),
+        modifiers: NONE,
+        action: Action::SettingNext,
+    },
+    KeyBinding {
+        code: KeyCode::Right,
+        modifiers: NONE,
+        action: Action::SettingNext,
+    },
+    KeyBinding {
+        code: KeyCode::Enter,
+        modifiers: NONE,
+        action: Action::SettingNext,
+    },
+    KeyBinding {
+        code: KeyCode::Char(' '),
+        modifiers: NONE,
+        action: Action::SettingNext,
+    },
+    KeyBinding {
+        code: KeyCode::Char('h'),
+        modifiers: NONE,
+        action: Action::SettingPrev,
+    },
+    KeyBinding {
+        code: KeyCode::Left,
+        modifiers: NONE,
+        action: Action::SettingPrev,
+    },
+    KeyBinding {
+        code: KeyCode::Char('q'),
+        modifiers: NONE,
+        action: Action::CloseTab,
+    },
+];
+
 /// Returns the single-key bindings table for `ctx`.
 #[must_use]
 pub const fn bindings_for(ctx: KeyContext) -> &'static [KeyBinding] {
@@ -825,6 +908,7 @@ pub const fn bindings_for(ctx: KeyContext) -> &'static [KeyBinding] {
         KeyContext::ImageModal => IMAGE_MODAL_BINDINGS,
         KeyContext::DocumentTab => DOCUMENT_TAB_BINDINGS,
         KeyContext::DocumentWindow => DOCUMENT_WINDOW_BINDINGS,
+        KeyContext::Settings => SETTINGS_BINDINGS,
     }
 }
 
@@ -835,7 +919,7 @@ pub const fn chords_for(ctx: KeyContext) -> &'static [ChordBinding] {
         KeyContext::Global => GLOBAL_CHORDS,
         KeyContext::Explorer => EXPLORER_CHORDS,
         KeyContext::ImageModal => &[],
-        KeyContext::DocumentTab | KeyContext::DocumentWindow => DOCUMENT_TAB_CHORDS,
+        KeyContext::DocumentTab | KeyContext::DocumentWindow | KeyContext::Settings => DOCUMENT_TAB_CHORDS,
     }
 }
 

@@ -12,6 +12,11 @@ use clifexp_platform::config;
 const MIN_WINDOW: [f32; 2] = [720.0, 480.0];
 const DEFAULT_WINDOW: [f32; 2] = [1280.0, 800.0];
 
+#[allow(clippy::cast_precision_loss)]
+fn window_side(side: u32) -> f32 {
+    side.clamp(1, 16_384) as f32
+}
+
 fn main() -> ExitCode {
     let utc_offset = time::UtcOffset::current_local_offset().unwrap_or(time::UtcOffset::UTC);
     apply_system_scale();
@@ -26,10 +31,15 @@ fn main() -> ExitCode {
 
     let start_dir = args.start_dir();
     let loaded_config = config::load(args.config.as_deref());
+    let ui_config = &loaded_config.config.ui;
+    let size = ui_config
+        .window_size
+        .filter(|_| ui_config.remember_window_size)
+        .map_or(DEFAULT_WINDOW, |[w, h]| [window_side(w), window_side(h)]);
     let mut viewport = egui::ViewportBuilder::default()
         .with_title("clifexp")
         .with_app_id("clifexp")
-        .with_inner_size(DEFAULT_WINDOW)
+        .with_inner_size(size)
         .with_min_inner_size(MIN_WINDOW)
         .with_decorations(!loaded_config.config.ui.client_decorations);
     if let Some(icon) = icon::window_icon() {

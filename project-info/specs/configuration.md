@@ -29,7 +29,8 @@ protocol = "auto"             # auto|kitty|sixel|iterm2|halfblocks|ascii|none  (
 modal_percent = 80
 
 [ui]
-icons = false                 # nerd-font icons (off by default)
+icon_theme = "none"           # TUI Explorer icons (T059): none | unicode (1-cell symbols) | emoji (2-cell color emoji).
+                              # The old `icons = true|false` still loads as unicode|none when icon_theme is absent.
 theme = "terminal"            # code colors: terminal (16-color) | a bundled syntect theme: base16-ocean.dark, base16-eighties.dark,
                               # base16-mocha.dark, base16-ocean.light, InspiredGitHub, Solarized (dark), Solarized (light) (T053; unknown → warning, terminal)
 date_format = "%Y-%m-%d %H:%M"
@@ -37,6 +38,9 @@ date_format = "%Y-%m-%d %H:%M"
 tab_bar = "auto"              # auto (hidden while only the Explorer tab is open) | always
 client_decorations = false    # true: draw window controls in the header bar instead of OS decorations (read at startup)
 density = "comfortable"       # comfortable (48 px rows, 30 px icons) | compact (28 px rows, 18 px icons)
+zoom = 100                    # GUI zoom in percent, 50-300 (T059); Ctrl + + / - / 0 and the ☰ menu change it and save it
+remember_window_size = false  # true: save the window size on exit and restore it at launch (T059)
+# window_size = [1280, 800]   # written on exit while remember_window_size is on, in unscaled logical points
 
 [cache]                       # v2.5
 remote_max_bytes = 1_073_741_824
@@ -61,6 +65,15 @@ keep_selection_on_cd = false
 ```
 
 Loaded at startup into `Config` (serde + `toml`). `:config reload` re-reads the file (v1.5), and `:config path` prints its location.
+
+Settings page (T059): `:settings`, `g s`, desktop `Ctrl+,` and the ☰ Preferences item open the Settings tab. Each change applies
+at once and is written straight away by `clifexp_platform::config::write_settings`, which edits the file in place with `toml_edit`
+(comments, order and other keys stay; the legacy `icons` key is dropped when `icon_theme` is written; a missing file starts from
+`DEFAULT_CONFIG_TOML`; a file that does not parse is left alone and the error is shown). Rows: TUI: Explorer icons, Hidden files
+(`[general] show_hidden`, also toggled now), Preview pane (`[preview] enabled`), Markdown and HTML view (`[preview] doc_view`, also
+the pane's mode now); desktop: the last three plus Tab bar, Row density, Zoom, Remember window size. Without a config location the
+changes last for the session with a warning. In ASCII mode the unicode and emoji icon themes draw `+` (folder), `@` (link),
+`!` (broken or unreadable) and `-` (file).
 
 Desktop theme: the egui palette follows the OS light/dark setting (`ThemePreference::System`). The environment variable
 `CLIFEXP_THEME=dark|light` forces one theme (screenshots, testing); any other value means `system`. There is no config key for it

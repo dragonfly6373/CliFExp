@@ -1,7 +1,7 @@
 use clifexp_core::event::AppEvent;
 use clifexp_core::state::AppState;
 use egui::{Align, Button, Layout, RichText, Stroke, Ui};
-use egui_material_icons::icons::{ICON_CLOSE, ICON_DESCRIPTION, ICON_FOLDER, ICON_TERMINAL};
+use egui_material_icons::icons::{ICON_CLOSE, ICON_DESCRIPTION, ICON_FOLDER, ICON_SETTINGS, ICON_TERMINAL};
 
 use super::header::icon;
 use crate::theme;
@@ -16,6 +16,7 @@ pub fn show(ui: &mut Ui, state: &AppState, intents: &mut Vec<AppEvent>) {
                 TabIcon::Folder => ICON_FOLDER,
                 TabIcon::Document => ICON_DESCRIPTION,
                 TabIcon::Output => ICON_TERMINAL,
+                TabIcon::Settings => ICON_SETTINGS,
             };
             let color = if label.active {
                 theme::ACCENT

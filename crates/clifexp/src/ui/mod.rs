@@ -9,6 +9,7 @@ mod header;
 mod image_modal;
 mod preview;
 mod search;
+mod settings_page;
 mod shortcuts;
 mod sidebar;
 mod status;
@@ -159,6 +160,7 @@ pub fn shell_shortcut(shortcut: ShellShortcut, ctx: &mut DrawCtx<'_>, width: f32
             }
         }
         ShellShortcut::Shortcuts => ctx.open_shortcuts(),
+        ShellShortcut::Settings => ctx.intents.push(AppEvent::Action(Action::OpenSettings)),
         ShellShortcut::Properties => {
             if ctx.state.tabs.is_explorer_active() {
                 ctx.intents.push(AppEvent::ShowProperties(cwd));

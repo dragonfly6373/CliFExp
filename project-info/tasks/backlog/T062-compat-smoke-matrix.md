@@ -46,6 +46,9 @@ and document the known limitations. Windows Command Prompt (conhost) is a **requ
     checks avoid the mouse) writes `<name>.txt` beside the PDF.
   - T058: the desktop Output page on GNOME Wayland, KDE, Windows and macOS: the result cursor fill, `j`/`k` and Enter opening a
     window centred on the line; clicking a row moves the cursor and double-clicking opens it (not clicked on Linux either).
+  - T059: the desktop Settings page on GNOME Wayland, KDE, Windows and macOS (`Cmd+,` on macOS, clicks on the segmented
+    buttons and the Zoom combo box), zoom and window size restored at launch on HiDPI and Wayland; TUI emoji and unicode icons in
+    common terminals (kitty, WezTerm, GNOME Terminal, Windows Terminal, iTerm2, a CJK locale).
 
 ## Implementation Steps
 - [ ] Prepare the checklist script and fixtures bundle

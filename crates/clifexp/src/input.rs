@@ -9,10 +9,12 @@ pub enum ShellShortcut {
     NewFolder,
     Properties,
     Shortcuts,
+    Settings,
 }
 
-pub const SHELL_SHORTCUTS: [(ShellShortcut, Key, Modifiers); 7] = [
+pub const SHELL_SHORTCUTS: [(ShellShortcut, Key, Modifiers); 8] = [
     (ShellShortcut::EditLocation, Key::L, Modifiers::COMMAND),
+    (ShellShortcut::Settings, Key::Comma, Modifiers::COMMAND),
     (ShellShortcut::ToggleSidebar, Key::F9, Modifiers::NONE),
     (
         ShellShortcut::NewFolder,

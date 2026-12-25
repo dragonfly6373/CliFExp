@@ -25,6 +25,8 @@ pub(super) const TAB_USAGE: &str = "Usage: :tab <num|file>";
 pub(super) const ZOOM_USAGE: &str = "Usage: :zoom <in|out|fit|10-800>";
 pub(super) const VIEW_USAGE: &str = "Usage: :view <formatted|source|toggle>";
 pub(super) const EXPLORER_CLOSE_ERROR: &str = "cannot close Explorer";
+pub(super) const SETTINGS_USAGE: &str = "Usage: :settings [next|prev]";
+pub(super) const SETTINGS_NOT_OPEN: &str = "the Settings tab is not active";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Kind {
@@ -40,6 +42,7 @@ enum Kind {
     Hidden,
     Reload,
     Help,
+    Settings,
     Messages,
     Log,
     Toc,
@@ -163,6 +166,13 @@ pub(super) const UI_COMMANDS: &[UiCommand] = &[
         &[],
         ":help [cmd]",
         "open help, or show help for a command",
+    ),
+    ui(
+        Kind::Settings,
+        "settings",
+        &[],
+        ":settings [next|prev]",
+        "open the Settings tab, or change the selected setting",
     ),
     ui(
         Kind::Messages,
@@ -335,7 +345,7 @@ fn by_context(
     let action = match active_key_context(state) {
         KeyContext::Explorer | KeyContext::Global => explorer,
         KeyContext::ImageModal => modal,
-        KeyContext::DocumentTab | KeyContext::DocumentWindow => doc,
+        KeyContext::DocumentTab | KeyContext::DocumentWindow | KeyContext::Settings => doc,
     };
     action.map_or_else(Vec::new, |action| dispatch_action(state, action))
 }
@@ -370,7 +380,9 @@ fn run(state: &mut AppState, verb: &str, arg: Option<String>) -> Vec<Effect> {
         Kind::Close => match active_key_context(state) {
             KeyContext::Explorer | KeyContext::Global => request_quit(state),
             KeyContext::ImageModal => dispatch_action(state, Action::CloseOverlay),
-            KeyContext::DocumentTab | KeyContext::DocumentWindow => dispatch_action(state, Action::CloseTab),
+            KeyContext::DocumentTab | KeyContext::DocumentWindow | KeyContext::Settings => {
+                dispatch_action(state, Action::CloseTab)
+            }
         },
         Kind::Quit => request_quit(state),
         Kind::Tab => match arg {
@@ -389,6 +401,17 @@ fn run(state: &mut AppState, verb: &str, arg: Option<String>) -> Vec<Effect> {
         Kind::Hidden => hidden(state, arg.as_deref()),
         Kind::Reload => reload_explorer(state),
         Kind::Help => help(state, arg.as_deref()),
+        Kind::Settings => match arg.as_deref().map(str::trim) {
+            None => dispatch_action(state, Action::OpenSettings),
+            Some("next") if active_key_context(state) == KeyContext::Settings => {
+                dispatch_action(state, Action::SettingNext)
+            }
+            Some("prev") if active_key_context(state) == KeyContext::Settings => {
+                dispatch_action(state, Action::SettingPrev)
+            }
+            Some("next" | "prev") => fail(state, SETTINGS_NOT_OPEN),
+            Some(_) => fail(state, SETTINGS_USAGE),
+        },
         Kind::Messages => messages(state),
         Kind::Log => log(state),
         Kind::Toc => dispatch_action(state, Action::ToggleToc),

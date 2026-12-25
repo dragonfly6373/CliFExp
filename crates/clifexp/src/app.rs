@@ -1,4 +1,4 @@
-use std::io;
+use std::io::{self, Write as _};
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Instant;
@@ -6,7 +6,7 @@ use std::time::Instant;
 use clifexp_core::event::AppEvent;
 use clifexp_core::runtime::EffectRuntime;
 use clifexp_core::state::{self, Action, AppState, Effect};
-use clifexp_platform::config::LoadOutcome;
+use clifexp_platform::config::{LoadOutcome, SettingEdit, SettingValue, write_settings};
 use clifexp_platform::vfs::VfsRegistry;
 use crossbeam_channel::Receiver;
 use egui::{Context, ViewportCommand};
@@ -31,6 +31,8 @@ pub struct CliFExpApp {
     last_tick: Instant,
     title: String,
     close_sent: bool,
+    zoom: u16,
+    window_size: Option<[u32; 2]>,
 }
 
 impl CliFExpApp {
@@ -49,6 +51,9 @@ impl CliFExpApp {
         state.explorer.child_counts_enabled = true;
         state.image_thumbnails = true;
         state.windows_supported = true;
+
+        let zoom = state.config.file.ui.zoom;
+        ctx.set_zoom_factor(zoom_factor(zoom));
 
         let (app_tx, rx) = crossbeam_channel::unbounded();
         let waker = ctx.clone();
@@ -75,6 +80,8 @@ impl CliFExpApp {
             last_tick: Instant::now(),
             title: String::new(),
             close_sent: false,
+            zoom,
+            window_size: None,
         })
     }
 
@@ -143,10 +150,46 @@ impl CliFExpApp {
             self.close_sent = true;
             ctx.send_viewport_cmd(ViewportCommand::Close);
         }
+        self.sync_zoom(ctx);
+        if let Some(rect) = ctx.input(|i| i.viewport().inner_rect) {
+            let zoom = ctx.zoom_factor();
+            self.window_size = Some([
+                window_points(rect.width() * zoom),
+                window_points(rect.height() * zoom),
+            ]);
+        }
         let title = format!("{} — clifexp", view::folder_title(&self.state.explorer.cwd.path));
         if title != self.title {
             ctx.send_viewport_cmd(ViewportCommand::Title(title.clone()));
             self.title = title;
+        }
+    }
+
+    fn sync_zoom(&mut self, ctx: &Context) {
+        let shown = zoom_percent(ctx.zoom_factor());
+        if shown != self.zoom {
+            self.zoom = shown;
+            self.apply(AppEvent::ZoomChanged(shown));
+        }
+        let wanted = self.state.config.file.ui.zoom;
+        if wanted != self.zoom {
+            self.zoom = wanted;
+            ctx.set_zoom_factor(zoom_factor(wanted));
+        }
+    }
+
+    fn save_window_size(&self) {
+        let ui = &self.state.config.file.ui;
+        let (true, Some([width, height]), Some(path)) = (
+            ui.remember_window_size,
+            self.window_size,
+            self.state.config_path.as_deref(),
+        ) else {
+            return;
+        };
+        let edit = SettingEdit::new("ui", "window_size", SettingValue::Pair(width, height));
+        if let Err(err) = write_settings(path, &[edit]) {
+            let _ = writeln!(io::stderr(), "clifexp: cannot save the window size: {err}");
         }
     }
 
@@ -211,6 +254,7 @@ impl eframe::App for CliFExpApp {
     }
 
     fn on_exit(&mut self, _gl: Option<&eframe::glow::Context>) {
+        self.save_window_size();
         self.shutdown();
     }
 }
@@ -218,5 +262,33 @@ impl eframe::App for CliFExpApp {
 impl Drop for CliFExpApp {
     fn drop(&mut self) {
         self.shutdown();
+    }
+}
+
+fn zoom_factor(percent: u16) -> f32 {
+    f32::from(percent) / 100.0
+}
+
+#[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+fn zoom_percent(factor: f32) -> u16 {
+    (factor * 100.0).round().clamp(1.0, f32::from(u16::MAX)) as u16
+}
+
+#[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+fn window_points(side: f32) -> u32 {
+    side.round().clamp(1.0, 16_384.0) as u32
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn zoom_percent_and_factor_round_trip() {
+        for percent in [50, 90, 100, 110, 300] {
+            assert_eq!(zoom_percent(zoom_factor(percent)), percent);
+        }
+        assert_eq!(zoom_percent(1.1000001), 110);
+        assert_eq!(window_points(1279.6), 1280);
     }
 }

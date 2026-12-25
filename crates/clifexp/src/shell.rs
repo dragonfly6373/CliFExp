@@ -210,7 +210,7 @@ pub fn app_menu(shortcuts_dialog: bool) -> Vec<AppMenuItem> {
     vec![
         item(AppMenuAction::Undo, "Undo", "v1.5", false, 0),
         item(AppMenuAction::Redo, "Redo", "v1.5", false, 0),
-        item(AppMenuAction::Preferences, "Preferences", "coming soon", false, 1),
+        item(AppMenuAction::Preferences, "Preferences", "Ctrl+,", true, 1),
         item(
             AppMenuAction::Shortcuts,
             "Keyboard Shortcuts",
@@ -422,7 +422,7 @@ mod tests {
         assert!(!find(app_menu(false), AppMenuAction::Shortcuts));
         assert!(find(app_menu(true), AppMenuAction::Shortcuts));
         assert!(!find(app_menu(true), AppMenuAction::Undo));
-        assert!(!find(app_menu(true), AppMenuAction::Preferences));
+        assert!(find(app_menu(true), AppMenuAction::Preferences));
         assert!(find(app_menu(true), AppMenuAction::Quit));
     }
 

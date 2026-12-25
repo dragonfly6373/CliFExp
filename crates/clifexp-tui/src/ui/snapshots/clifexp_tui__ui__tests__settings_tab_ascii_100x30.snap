@@ -1,0 +1,100 @@
+---
+source: crates/clifexp-tui/src/ui/tests.rs
+expression: snapshot
+---
+┌────────────────────────────────────────────────────────────────────────────────────────────────────┐
+│1: Explorer ~/projects/clifexp [2: Settings]                                                        │
+│ Settings                                                                                           │
+│                                                                                                    │
+│ > Explorer icons              none   unicode  <emoji>                                              │
+│   Hidden files               <off>  on                                                             │
+│   Preview pane                off  <on>                                                            │
+│   Markdown and HTML view     <formatted>  source                                                   │
+│                                                                                                    │
+│   none: names only · unicode: one-cell symbols · emoji: two-cell color emoji                       │
+│                                                                                                    │
+│     + src/                                                                                         │
+│     - README.md                                                                                    │
+│     - main.rs                                                                                      │
+│     - data.json                                                                                    │
+│     - logo.png                                                                                     │
+│     - guide.pdf                                                                                    │
+│     - release.zip                                                                                  │
+│     @ latest                                                                                       │
+│                                                                                                    │
+│   Changes last for this session: there is no config file location                                  │
+│                                                                                                    │
+│                                                                                                    │
+│                                                                                                    │
+│                                                                                                    │
+│                                                                                                    │
+│                                                                                                    │
+│                                                                                                    │
+│                                                                                                    │
+│TAB 2/2 | Settings | h/l: Change  j/k: Choose | Ctrl+Tab: Next Tab  :q Close Tab                    │
+│Press : for commands, h / l or Enter to change a setting, q to close                                │
+└────────────────────────────────────────────────────────────────────────────────────────────────────┘
+styles:
+  row 0 [0..30]: fg=Gray bg=DarkGray
+  row 0 [30..31]: fg=White bg=DarkGray
+  row 0 [31..44]: fg=Cyan bg=DarkGray mod=BOLD|REVERSED
+  row 0 [44..100]: fg=White bg=DarkGray
+  row 1 [0..9]: fg=DarkGray mod=BOLD
+  row 1 [9..100]: default
+  row 2 [0..100]: default
+  row 3 [0..3]: default
+  row 3 [3..29]: mod=REVERSED
+  row 3 [29..30]: default
+  row 3 [30..36]: fg=DarkGray
+  row 3 [36..37]: default
+  row 3 [37..46]: fg=DarkGray
+  row 3 [46..47]: default
+  row 3 [47..54]: mod=BOLD
+  row 3 [54..100]: default
+  row 4 [0..30]: default
+  row 4 [30..35]: mod=BOLD
+  row 4 [35..36]: default
+  row 4 [36..40]: fg=DarkGray
+  row 4 [40..100]: default
+  row 5 [0..30]: default
+  row 5 [30..35]: fg=DarkGray
+  row 5 [35..36]: default
+  row 5 [36..40]: mod=BOLD
+  row 5 [40..100]: default
+  row 6 [0..30]: default
+  row 6 [30..41]: mod=BOLD
+  row 6 [41..42]: default
+  row 6 [42..50]: fg=DarkGray
+  row 6 [50..100]: default
+  row 7 [0..100]: default
+  row 8 [0..77]: fg=DarkGray
+  row 8 [77..100]: default
+  row 9 [0..100]: default
+  row 10 [0..100]: default
+  row 11 [0..100]: default
+  row 12 [0..100]: default
+  row 13 [0..100]: default
+  row 14 [0..100]: default
+  row 15 [0..100]: default
+  row 16 [0..100]: default
+  row 17 [0..100]: default
+  row 18 [0..100]: default
+  row 19 [0..66]: fg=DarkGray
+  row 19 [66..100]: default
+  row 20 [0..100]: default
+  row 21 [0..100]: default
+  row 22 [0..100]: default
+  row 23 [0..100]: default
+  row 24 [0..100]: default
+  row 25 [0..100]: default
+  row 26 [0..100]: default
+  row 27 [0..100]: default
+  row 28 [0..7]: fg=White bg=DarkGray
+  row 28 [7..10]: fg=Gray bg=DarkGray
+  row 28 [10..18]: fg=White bg=DarkGray
+  row 28 [18..21]: fg=Gray bg=DarkGray
+  row 28 [21..45]: fg=White bg=DarkGray
+  row 28 [45..48]: fg=Gray bg=DarkGray
+  row 28 [48..100]: fg=White bg=DarkGray
+  row 29 [0..68]: fg=DarkGray
+  row 29 [68..100]: default

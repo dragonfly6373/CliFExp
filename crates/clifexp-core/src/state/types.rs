@@ -5,7 +5,7 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use clifexp_engine::exec::OutputLink;
-use clifexp_platform::config::{Config as FileConfig, LoadOutcome, SortBy};
+use clifexp_platform::config::{Config as FileConfig, IconTheme, LoadOutcome, SortBy};
 use clifexp_platform::git::{GitBadge, GitRepoStatus};
 use clifexp_platform::listing::{ListOptions, is_dir_like};
 use clifexp_platform::meta::Entry;
@@ -373,7 +373,19 @@ pub enum TabKind {
     Document(DocTabState),
     /// Reusable command output tab.
     Output(OutputTabState),
+    /// Settings page.
+    Settings(SettingsState),
 }
+
+/// State of the Settings tab.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct SettingsState {
+    /// Selected row among the settings shown on this surface.
+    pub cursor: usize,
+}
+
+/// Title of the Settings tab.
+pub const SETTINGS_TITLE: &str = "Settings";
 
 /// Single tab in the tab bar.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -549,7 +561,7 @@ impl TabSet {
             return false;
         };
         match &mut tab.kind {
-            TabKind::Explorer => false,
+            TabKind::Explorer | TabKind::Settings(_) => false,
             TabKind::Document(doc) => {
                 if doc.view.loading == loading {
                     false
@@ -654,6 +666,27 @@ impl TabSet {
         true
     }
 
+    /// Opens the Settings tab or focuses it if already open.
+    pub fn open_settings(&mut self) -> TabId {
+        if let Some(idx) = self
+            .tabs
+            .iter()
+            .position(|tab| matches!(tab.kind, TabKind::Settings(_)))
+        {
+            self.active = idx;
+            return self.tabs[idx].id;
+        }
+        let id = TabId(self.next_id);
+        self.next_id += 1;
+        self.tabs.push(Tab {
+            id,
+            title: SETTINGS_TITLE.to_owned(),
+            kind: TabKind::Settings(SettingsState::default()),
+        });
+        self.active = self.tabs.len() - 1;
+        id
+    }
+
     /// Opens the Help tab, empty until rendered, or focuses it if already open.
     pub fn open_help(&mut self) -> TabId {
         for (idx, tab) in self.tabs.iter().enumerate() {
@@ -716,6 +749,8 @@ pub struct RowCacheKey {
     pub ascii: bool,
     /// Whether colors are disabled.
     pub no_color: bool,
+    /// Explorer icon theme.
+    pub icon_theme: IconTheme,
 }
 
 /// Pre-formatted text cells for a single explorer row.
@@ -725,6 +760,8 @@ pub struct CachedRow {
     pub badge: String,
     /// Structured Git badge for styling.
     pub badge_kind: Option<GitBadge>,
+    /// Icon glyph shown before the name; empty without an icon theme.
+    pub icon: &'static str,
     /// Display name cell (including symlink target or error tag).
     pub name: String,
     /// Matched character indices in `name` for active filter highlighting.

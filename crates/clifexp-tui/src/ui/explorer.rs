@@ -6,7 +6,7 @@ use ratatui::style::{Modifier, Style};
 use ratatui::text::{Line, Span};
 use ratatui::widgets::{Cell, Row, Table, TableState};
 
-use crate::ui::Theme;
+use crate::ui::{Theme, icons};
 use clifexp_core::state::{
     AppState, CachedRow, RowCacheKey, RowFormatCache, match_indices_with, new_matcher, parse_pattern,
 };
@@ -125,7 +125,9 @@ pub fn render_with_cache(
         date_format: date_format.to_owned(),
         ascii: theme.ascii,
         no_color: state.config.no_color,
+        icon_theme: state.config.file.ui.icon_theme(),
     };
+    let icon_theme = key.icon_theme;
 
     let cache = cache_slot.get_or_insert_with(|| RowFormatCache::new(key.clone()));
     cache.ensure_key(&key);
@@ -150,7 +152,9 @@ pub fn render_with_cache(
                 Vec::new()
             };
             let badge = state.explorer.git.as_ref().and_then(|g| g.badge_for(&entry.path));
-            format_entry_with_badge(entry, date_format, indices, badge)
+            let mut row = format_entry_with_badge(entry, date_format, indices, badge);
+            row.icon = icons::icon(entry, icon_theme, theme.ascii);
+            row
         });
     }
     drop(matcher_slot);
@@ -235,6 +239,7 @@ pub fn format_entry_with_badge(
     CachedRow {
         badge: badge.map_or(" ", GitBadge::symbol).to_owned(),
         badge_kind: badge,
+        icon: "",
         name,
         match_indices,
         size,
@@ -269,15 +274,16 @@ fn build_row<'a>(cached: &'a CachedRow, cols: ColumnLayout, style: Style, theme:
     } else {
         cells.push(Cell::from(cached.badge.as_str()));
     }
-    if cached.match_indices.is_empty() {
-        cells.push(Cell::from(cached.name.as_str()));
+    let mut name = if cached.match_indices.is_empty() {
+        Line::from(cached.name.as_str())
     } else {
-        cells.push(Cell::from(build_highlighted_name(
-            &cached.name,
-            &cached.match_indices,
-            theme.explorer_match,
-        )));
+        build_highlighted_name(&cached.name, &cached.match_indices, theme.explorer_match)
+    };
+    if !cached.icon.is_empty() {
+        name.spans.insert(0, Span::raw(" "));
+        name.spans.insert(0, Span::raw(cached.icon));
     }
+    cells.push(Cell::from(name));
     if cols.show_size {
         cells.push(Cell::from(cached.size.as_str()));
     }

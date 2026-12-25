@@ -184,6 +184,12 @@ fn build_segments(state: &AppState, theme: &Theme, image_protocol: &str) -> Vec<
             segs.push("Ctrl+Tab: Next Tab  :q Close Tab".to_owned());
             segs
         }
+        TabKind::Settings(_) => vec![
+            format!("TAB {}/{}", state.tabs.active + 1, state.tabs.tabs.len()),
+            "Settings".to_owned(),
+            "h/l: Change  j/k: Choose".to_owned(),
+            "Ctrl+Tab: Next Tab  :q Close Tab".to_owned(),
+        ],
         TabKind::Output(out) => {
             let total = out.total_lines();
             let line_seg = if total > 0 {
