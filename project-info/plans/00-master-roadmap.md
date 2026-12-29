@@ -31,7 +31,7 @@ The critical path inside v1.0 is T001 → T002 → T010/T011/T012 → T030 → T
 The highest-risk items, scheduled early as spikes, are: static linking (T005), graphics protocols in overlays (T045/T047), and PDF quality (T056).
 
 ## 3. Release Plans
-- [ ] **v1.0 MVP:** plans/v1.0-mvp.md
+- [x] **v1.0 MVP:** plans/v1.0-mvp.md
 - [ ] **v1.1:** plans/v1.1-desktop-shell.md (Search Home, Bookmarks, Open With…, OS file clipboard, Set as Background; adr/0026; PDF page view and printing, adr/0027)
 - [ ] **v1.5:** plans/v1.5-power-cli.md (re-assessed at T065, 2026-12-25; starts after the v1.0.0 tag)
 - [ ] **v2.0:** plans/v2.0-concurrency-layouts.md (tasks are provisional, so re-assess them at the v1.5 gate)
