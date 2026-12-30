@@ -227,6 +227,10 @@ Commands that start with `:` act on CliFExp itself; type them on the command lin
 
 `:export txt [path]`: save the text of a PDF document or the Output tab to a file.
 
+### :print
+
+`:print [file]`: print the current or given PDF document.
+
 ### :top
 
 `:top`: go to the first row or line.

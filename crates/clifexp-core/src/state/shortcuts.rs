@@ -180,6 +180,7 @@ impl Action {
             Self::ClipboardCopy => "Copy",
             Self::ClipboardPaste => "Paste",
             Self::TrashSelected => "Move to Trash",
+            Self::PrintDocument => "Print PDF",
         }
     }
 
@@ -228,7 +229,8 @@ impl Action {
             | Self::ReloadDoc
             | Self::CloseWindow
             | Self::ClearSearch
-            | Self::OpenLink => ShortcutSection::Document,
+            | Self::OpenLink
+            | Self::PrintDocument => ShortcutSection::Document,
             Self::SettingNext | Self::SettingPrev => ShortcutSection::Settings,
             Self::TogglePanel
             | Self::ClosePanel

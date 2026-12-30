@@ -7,6 +7,7 @@ pub mod input;
 pub mod launch;
 pub mod pdf_raster;
 pub mod preview;
+pub mod print;
 pub mod runtime;
 pub mod settings_store;
 pub mod state;

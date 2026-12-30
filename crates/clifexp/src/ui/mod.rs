@@ -22,7 +22,8 @@ use std::path::PathBuf;
 
 use clifexp_core::event::AppEvent;
 use clifexp_core::state::{
-    Action, AppState, ConfirmAction, KeyContext, Overlay, ShortcutRow, ShortcutScope, shortcut_catalogue,
+    Action, AppState, ConfirmAction, KeyContext, Overlay, PrintDialogState, ShortcutRow, ShortcutScope,
+    shortcut_catalogue,
 };
 use egui::{Align2, Frame, Id, Margin, Modal, Panel, PointerButton, Ui};
 use time::UtcOffset;
@@ -119,6 +120,7 @@ pub struct UiState {
     pub location_fresh: bool,
     pub new_folder: Option<NewFolderPrompt>,
     pub bookmark_dialog: Option<BookmarkPrompt>,
+    pub print_dialog: Option<PrintDialogState>,
     pub search_home_open: bool,
     pub search_home_query: String,
     pub search_home_request_focus: bool,
@@ -150,6 +152,7 @@ impl Default for UiState {
             location_fresh: false,
             new_folder: None,
             bookmark_dialog: None,
+            print_dialog: None,
             search_home_open: false,
             search_home_query: String::new(),
             search_home_request_focus: false,
@@ -181,6 +184,7 @@ impl UiState {
     pub const fn egui_owns_keys(&self) -> bool {
         self.new_folder.is_some()
             || self.bookmark_dialog.is_some()
+            || self.print_dialog.is_some()
             || self.search_home_has_focus
             || self.about_open
             || self.shortcuts.is_some()
@@ -357,6 +361,7 @@ pub fn draw(ui: &mut Ui, ctx: &mut DrawCtx<'_>, viewport_cells: &mut Option<(u16
     confirm(ui, ctx.state, ctx.intents);
     dialogs::new_folder(ui, ctx);
     dialogs::bookmark(ui, ctx);
+    dialogs::print(ui, ctx);
     dialogs::about(ui, ctx);
     shortcuts::show(ui, ctx);
     if decorations {

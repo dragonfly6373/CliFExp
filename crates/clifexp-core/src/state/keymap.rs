@@ -182,6 +182,8 @@ pub enum Action {
     ClipboardPaste,
     /// Move the focused Explorer entry to the OS trash via engine `rm`.
     TrashSelected,
+    /// Print the current or selected PDF document.
+    PrintDocument,
 }
 
 impl Action {
@@ -259,6 +261,7 @@ impl Action {
         Self::ClipboardCopy,
         Self::ClipboardPaste,
         Self::TrashSelected,
+        Self::PrintDocument,
     ];
 
     /// CLI command equivalent for this action (FR-1.4).
@@ -324,6 +327,7 @@ impl Action {
             Self::ClipboardCopy => ":copy",
             Self::ClipboardPaste => ":paste",
             Self::TrashSelected => ":trash",
+            Self::PrintDocument => ":print",
         }
     }
 }
@@ -971,6 +975,11 @@ pub const DOCUMENT_WINDOW_BINDINGS: &[KeyBinding] = &[
         code: KeyCode::Char('R'),
         modifiers: NONE,
         action: Action::DocRotate,
+    },
+    KeyBinding {
+        code: KeyCode::Char('p'),
+        modifiers: CTRL,
+        action: Action::PrintDocument,
     },
     KeyBinding {
         code: KeyCode::Char('r'),

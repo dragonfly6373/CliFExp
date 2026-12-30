@@ -16,6 +16,7 @@ use clifexp_platform::git::{GitQueryOptions, GitRepoStatus, GitStatusCache};
 use clifexp_platform::hidden::is_hidden_name;
 use clifexp_platform::listing::{self, ListOptions};
 use clifexp_platform::meta::{Entry, EntryKind};
+use clifexp_platform::print::{PrintBackendKind, PrintError, PrintJobOptions, PrintOutcome, PrinterList};
 use clifexp_platform::vfs::{VPath, VfsCaps, VfsRegistry};
 use clifexp_render::classify::{self, OpenTarget};
 use clifexp_render::code::HighlightPatch;
@@ -333,6 +334,25 @@ pub enum AppEvent {
     StatusInfo(String),
     StatusError(String),
     ConfirmWallpaper(PathBuf),
+    PrintAvailability(Result<PrintBackendKind, String>),
+    PrintFile(PathBuf),
+    PrintersListed {
+        path: PathBuf,
+        title: String,
+        result: Result<PrinterList, PrintError>,
+    },
+    SubmitCupsPrint {
+        path: PathBuf,
+        title: String,
+        options: PrintJobOptions,
+    },
+    ClosePrintDialog,
+    PrintFinished {
+        path: PathBuf,
+        title: String,
+        via_portal: bool,
+        result: Result<PrintOutcome, PrintError>,
+    },
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -478,6 +498,20 @@ pub enum Effect {
         max_results: usize,
     },
     SetWallpaper(PathBuf),
+    ProbePrintService,
+    PrintViaPortal {
+        path: PathBuf,
+        title: String,
+    },
+    ListPrinters {
+        path: PathBuf,
+        title: String,
+    },
+    PrintViaCups {
+        path: PathBuf,
+        title: String,
+        options: PrintJobOptions,
+    },
     RunCommand(CommandRequest),
     CancelCommands,
     Quit,

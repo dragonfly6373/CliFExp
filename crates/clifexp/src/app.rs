@@ -70,7 +70,16 @@ impl CliFExpApp {
         let (app_tx, rx) = crossbeam_channel::unbounded();
         let waker = ctx.clone();
         let bridge = RepaintBridge::spawn(app_tx, move || waker.request_repaint())?;
-        let mut runtime = EffectRuntime::new(&Arc::new(VfsRegistry::with_local()), bridge.sender())?;
+
+        let clear_tx = bridge.sender().clone();
+        let os = OsServices::system_with_clipboard_clear(Some(Arc::new(move || {
+            let _ = clear_tx.send(AppEvent::FileClipboardCleared);
+        })));
+        let mut runtime = EffectRuntime::with_print_service(
+            &Arc::new(VfsRegistry::with_local()),
+            bridge.sender(),
+            Arc::clone(&os.print),
+        )?;
 
         let bookmarks_path = default_bookmarks_path();
         let bookmarks_store = bookmarks_path
@@ -81,10 +90,6 @@ impl CliFExpApp {
             bookmarks_store.resolved_entries(OsKind::current(), state.config.home_dir.as_deref());
         state.bookmarks_path = bookmarks_path;
 
-        let clear_tx = bridge.sender().clone();
-        let os = OsServices::system_with_clipboard_clear(Some(Arc::new(move || {
-            let _ = clear_tx.send(AppEvent::FileClipboardCleared);
-        })));
         let (probe_tx, probe_rx) = crossbeam_channel::bounded(1);
         let probe_open = Arc::clone(&os.open_with);
         let probe_wall = Arc::clone(&os.wallpaper);
@@ -100,6 +105,7 @@ impl CliFExpApp {
         let initial_cwd = state.explorer.cwd.clone();
         state.explorer.pending_git_refresh = true;
         runtime.dispatch(state.explorer.request_load(initial_cwd, None));
+        runtime.dispatch(Effect::ProbePrintService);
 
         let ui_state = UiState {
             places: places::build(&KnownDirs::detect(state.config.home_dir.as_deref())),
@@ -176,7 +182,23 @@ impl CliFExpApp {
         while let Ok(event) = self.rx.try_recv() {
             self.apply(event);
         }
+        self.sync_print_dialog();
         self.sync_clipboard_requests();
+    }
+
+    fn sync_print_dialog(&mut self) {
+        match (&self.state.print_dialog, &self.ui_state.print_dialog) {
+            (Some(dialog), None) => {
+                self.ui_state.print_dialog = Some(dialog.clone());
+            }
+            (Some(dialog), Some(current)) if current.path != dialog.path => {
+                self.ui_state.print_dialog = Some(dialog.clone());
+            }
+            (None, Some(_)) => {
+                self.ui_state.print_dialog = None;
+            }
+            _ => {}
+        }
     }
 
     fn sync_clipboard_requests(&mut self) {
@@ -432,7 +454,9 @@ impl CliFExpApp {
 impl eframe::App for CliFExpApp {
     fn raw_input_hook(&mut self, ctx: &Context, raw_input: &mut egui::RawInput) {
         let keys = &mut self.keys;
-        keys.passthrough = self.ui_state.egui_owns_keys() || egui::Popup::is_any_open(ctx);
+        keys.passthrough = self.ui_state.egui_owns_keys()
+            || self.state.print_dialog.is_some()
+            || egui::Popup::is_any_open(ctx);
         let out = &mut self.key_events;
         raw_input.events.retain(|event| !keys.translate(event, out));
         if raw_input.events.iter().any(input::is_zoom_event) {
@@ -484,6 +508,7 @@ impl eframe::App for CliFExpApp {
             for event in intents {
                 self.apply(event);
             }
+            self.sync_print_dialog();
             self.sync_window(ui.ctx());
             ui.ctx().request_repaint();
         }

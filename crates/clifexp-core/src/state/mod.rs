@@ -62,8 +62,8 @@ pub use types::{
     DOC_CHROME_ROWS, DocTabState, EXPLORER_CHROME_ROWS, ExplorerState, FileClipboard, FileClipboardOp, Focus,
     HELP_PATH, INFO_MESSAGE_TTL, ImageModalState, MessageLevel, OUTPUT_PANEL_MAX_ROWS, OUTPUT_PANEL_MIN_ROWS,
     OUTPUT_PANEL_ROWS, OutputPanelState, OutputTabState, OutputUrl, Overlay, PREVIEW_DEBOUNCE,
-    PREVIEW_PANE_CHROME, PreviewPin, PreviewState, ResultTarget, RowCacheKey, RowFormatCache, RunningCommand,
-    SEARCH_HOME_MAX_RESULTS, SETTINGS_TITLE, SettingsState, StatusLine, StatusMessage, Tab, TabId, TabKind,
-    TabSet, first_url, preview_pane_columns,
+    PREVIEW_PANE_CHROME, PreviewPin, PreviewState, PrintDialogState, ResultTarget, RowCacheKey,
+    RowFormatCache, RunningCommand, SEARCH_HOME_MAX_RESULTS, SETTINGS_TITLE, SettingsState, StatusLine,
+    StatusMessage, Tab, TabId, TabKind, TabSet, first_url, preview_pane_columns,
 };
 pub use update::{INVALID_FOLDER_NAME, update, validate_folder_name};

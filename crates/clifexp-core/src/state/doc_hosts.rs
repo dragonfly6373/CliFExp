@@ -1180,6 +1180,12 @@ pub(super) fn window_action(state: &mut AppState, id: DocWindowId, action: Actio
             window_closed(state, id);
             return Vec::new();
         }
+        Action::PrintDocument => {
+            let Some(path) = state.windows.get(id).map(|w| w.source.path.clone()) else {
+                return Vec::new();
+            };
+            return crate::state::update::start_print_path(state, path);
+        }
         Action::ToggleView => return set_view(state, Some(DocHost::Window(id)), ViewRequest::Toggle),
         Action::NextPage | Action::PrevPage => {
             let delta = if action == Action::NextPage { 1 } else { -1 };

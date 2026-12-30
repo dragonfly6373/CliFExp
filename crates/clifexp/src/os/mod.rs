@@ -1,11 +1,15 @@
 pub mod clipboard;
 pub mod open_with;
+pub mod print;
 pub mod wallpaper;
 
 use std::sync::Arc;
 
+use clifexp_platform::print::PrintService;
+
 use self::clipboard::{ClipboardClearCallback, FileClipboardBackend, SystemFileClipboard};
 use self::open_with::{OpenWithBackend, SystemOpenWith};
+use self::print::DesktopPrintService;
 use self::wallpaper::{SystemWallpaper, WallpaperBackend};
 
 #[derive(Clone)]
@@ -13,6 +17,7 @@ pub struct OsServices {
     pub clipboard: Arc<dyn FileClipboardBackend>,
     pub open_with: Arc<dyn OpenWithBackend>,
     pub wallpaper: Arc<dyn WallpaperBackend>,
+    pub print: Arc<dyn PrintService>,
 }
 
 impl OsServices {
@@ -27,6 +32,7 @@ impl OsServices {
             clipboard: Arc::new(SystemFileClipboard::with_on_clear(on_clear)),
             open_with: Arc::new(SystemOpenWith::new()),
             wallpaper: Arc::new(SystemWallpaper::new()),
+            print: Arc::new(DesktopPrintService::new()),
         }
     }
 
@@ -35,11 +41,13 @@ impl OsServices {
         clipboard: Arc<dyn FileClipboardBackend>,
         open_with: Arc<dyn OpenWithBackend>,
         wallpaper: Arc<dyn WallpaperBackend>,
+        print: Arc<dyn PrintService>,
     ) -> Self {
         Self {
             clipboard,
             open_with,
             wallpaper,
+            print,
         }
     }
 }
@@ -52,6 +60,7 @@ mod tests {
             ("mod.rs", include_str!("mod.rs")),
             ("clipboard.rs", include_str!("clipboard.rs")),
             ("open_with.rs", include_str!("open_with.rs")),
+            ("print.rs", include_str!("print.rs")),
             ("wallpaper.rs", include_str!("wallpaper.rs")),
         ];
         let forbidden = [
@@ -65,6 +74,8 @@ mod tests {
             concat!("x", "sel"),
             concat!("wl", "-copy"),
             concat!("wl", "-paste"),
+            concat!("lp", "stat"),
+            concat!("cups", "ctl"),
         ];
         for (name, src) in sources {
             for needle in forbidden {

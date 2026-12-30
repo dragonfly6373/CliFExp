@@ -163,7 +163,7 @@ Shared conventions:
 Other UI commands (v1.0): `:toc`, `:page <n>`, `:export txt [path]`, `:sort <name|size|mtime|ext> [rev]`,
 `:hidden [on|off]`, `:reload`, `:help [cmd]`, `:settings [next|prev]` (T059), `:log` (session journal), `:messages` (message history),
 `:zoom <in|out|fit|width|page|10-800>`, `:rotate`, `:fullscreen` (image modal, T047; PDF Page view zoom & rotate, T129), `:window [file]` (desktop image and document windows, T123).
-v1.1 (T125): `:cut`, `:copy`, `:paste` (OS file clipboard on desktop, internal staged list otherwise; runs engine `cp -r`/`mv`), `:trash` (runs engine `rm` on focused item), `:search-home <query>` (streams up to 1,000 home-folder matches into the output panel with reveal-on-open links).
+v1.1 (T125, T130): `:cut`, `:copy`, `:paste` (OS file clipboard on desktop, internal staged list otherwise; runs engine `cp -r`/`mv`), `:trash` (runs engine `rm` on focused item), `:search-home <query>` (streams up to 1,000 home-folder matches into the output panel with reveal-on-open links), `:print [file]` (prints the original PDF unchanged via XDG Desktop Portal `Print` on Linux desktop with a CUPS IPP fallback dialog, or direct CUPS IPP with a confirmation naming printer and host in the TUI; respects `CUPS_SERVER`).
 v1.5: `:mark <glob>`, `:unmark [glob]`, `:undo`, `:redo`, `:bookmark`, `:jump`, `:bookmarks`, `:yank path|content`,
 `:git diff [path]`, `:git log [path]`, `:extract [dest]`, `:sort <col>` (table viewer).
 v2.0: `:vsplit [n]` (alias `:split`), `:only`, `:jobs`, `:kill <id>`, `:diffimg`.
@@ -180,7 +180,7 @@ v2.5 (Remote Extension): `:connect <ssh-alias|sftp://…|s3://…>`, `:disconnec
   `:open my notes.md` works without quoting.
 - **Table.** `:next`/`:n`, `:prev`/`:p`, `:open [file]`, `:close`/`:q`, `:quit`/`:qa`, `:tab <num|file>`,
   `:tabnew <file>`, `:tabclose [num]`, `:sort <name|size|mtime|ext> [rev]`, `:hidden [on|off]`, `:reload`,
-  `:help [cmd]`, `:messages`, `:log`, `:window [file]` (T123), `:toc`, `:page <n|+k|-k>` (T056: page starts of PDFs), `:export txt [path]` (T056, previews-and-renderers §3), `:zoom <in|out|fit|10-800>`, `:rotate`, `:fullscreen`, plus the keymap aliases `:top`, `:bottom`,
+  `:help [cmd]`, `:messages`, `:log`, `:window [file]` (T123), `:toc`, `:page <n|+k|-k>` (T056: page starts of PDFs), `:export txt [path]` (T056, previews-and-renderers §3), `:print [file]` (T130, adr/0027 §4), `:zoom <in|out|fit|10-800>`, `:rotate`, `:fullscreen`, plus the keymap aliases `:top`, `:bottom`,
   `:pagedown`, `:pageup`, `:back`, `:forward`, `:cancel`, `:search-next`, `:search-prev`. Every `Action::cli_command()`
   is checked against this table and the engine registry. For each context, every bound key is checked to change the
   state exactly as its command does. The exceptions are listed in the test (`CONTEXT_REMAPS`): Ctrl+Tab in the

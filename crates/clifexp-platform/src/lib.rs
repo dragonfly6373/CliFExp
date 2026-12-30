@@ -14,6 +14,7 @@ pub mod hidden;
 pub mod listing;
 pub mod meta;
 pub mod path;
+pub mod print;
 pub mod trash;
 pub mod vfs;
 

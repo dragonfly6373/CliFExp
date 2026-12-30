@@ -9,7 +9,7 @@ use clifexp_core::state::{
 use clifexp_platform::git::GitBadge;
 use clifexp_platform::listing::is_dir_like;
 use clifexp_platform::meta::{Entry, EntryKind};
-use clifexp_render::classify::classify_by_extension;
+use clifexp_render::classify::{OpenTarget, classify_by_extension};
 use egui::text::{LayoutJob, TextFormat};
 use egui::{
     Align2, Color32, CornerRadius, FontFamily, FontId, Pos2, Rect, Response, ScrollArea, Sense, Stroke,
@@ -241,6 +241,10 @@ fn list(ui: &mut Ui, ctx: &mut DrawCtx<'_>) {
     let kinds = &mut ui_state.kinds;
     let open_with_available = ui_state.open_with_available;
     let wallpaper_available = ui_state.wallpaper_available;
+    let print_available = match &state.print_availability {
+        Some(Err(reason)) => Err(reason.as_str()),
+        _ => Ok(()),
+    };
     let offset = ui_state.utc_offset;
     let now = SystemTime::now();
     let pattern = explorer.is_filtered().then(|| parse_pattern(&explorer.filter));
@@ -309,6 +313,7 @@ fn list(ui: &mut Ui, ctx: &mut DrawCtx<'_>) {
                     entry,
                     open_with_available,
                     wallpaper_available,
+                    print_available,
                     intents,
                     desktop_requests,
                 );
@@ -491,6 +496,10 @@ fn grid(ui: &mut Ui, ctx: &mut DrawCtx<'_>) {
     let kinds = &mut ui_state.kinds;
     let open_with_available = ui_state.open_with_available;
     let wallpaper_available = ui_state.wallpaper_available;
+    let print_available = match &state.print_availability {
+        Some(Err(reason)) => Err(reason.as_str()),
+        _ => Ok(()),
+    };
     virtual_rows(
         ui,
         &mut ui_state.list,
@@ -543,6 +552,7 @@ fn grid(ui: &mut Ui, ctx: &mut DrawCtx<'_>) {
                         entry,
                         open_with_available,
                         wallpaper_available,
+                        print_available,
                         intents,
                         desktop_requests,
                     );
@@ -611,26 +621,28 @@ pub enum EntryCommand {
     Copy,
     MoveToTrash,
     SetAsBackground,
+    Print,
     Properties,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct EntryMenuItem {
+pub struct EntryMenuItem<'a> {
     pub label: &'static str,
     pub hint: &'static str,
     pub command: EntryCommand,
     pub section: u8,
     pub enabled: bool,
-    pub disabled_hint: Option<&'static str>,
+    pub disabled_hint: Option<&'a str>,
 }
 
 #[must_use]
-pub fn entry_menu_items(
+pub fn entry_menu_items<'a>(
     path: &std::path::Path,
     is_dir: bool,
-    open_with_available: Result<(), &'static str>,
-    wallpaper_available: Result<(), &'static str>,
-) -> Vec<EntryMenuItem> {
+    open_with_available: Result<(), &'a str>,
+    wallpaper_available: Result<(), &'a str>,
+    print_available: Result<(), &'a str>,
+) -> Vec<EntryMenuItem<'a>> {
     let item = |label, hint, command, section, enabled, disabled_hint| EntryMenuItem {
         label,
         hint,
@@ -639,7 +651,9 @@ pub fn entry_menu_items(
         enabled,
         disabled_hint,
     };
-    let is_image = !is_dir && classify_by_extension(path).is_some_and(|target| target.is_image());
+    let target = if is_dir { None } else { classify_by_extension(path) };
+    let is_image = target.as_ref().is_some_and(OpenTarget::is_image);
+    let is_pdf = target == Some(OpenTarget::Pdf);
     let mut items = vec![item("Open", "Enter", EntryCommand::Open, 0, true, None)];
     if is_image {
         items.push(item(
@@ -681,6 +695,16 @@ pub fn entry_menu_items(
             wallpaper_available.err(),
         ));
     }
+    if is_pdf {
+        items.push(item(
+            "Print…",
+            "Ctrl+P",
+            EntryCommand::Print,
+            3,
+            print_available.is_ok(),
+            print_available.err(),
+        ));
+    }
     if is_dir {
         items.push(item(
             "Add to Bookmarks",
@@ -702,12 +726,14 @@ pub fn entry_menu_items(
     items
 }
 
+#[allow(clippy::too_many_arguments)]
 fn entry_menu(
     response: &Response,
     row: usize,
     entry: &Entry,
     open_with_available: Result<(), &'static str>,
     wallpaper_available: Result<(), &'static str>,
+    print_available: Result<(), &str>,
     intents: &mut Vec<AppEvent>,
     desktop_requests: &mut Vec<DesktopRequest>,
 ) {
@@ -715,7 +741,13 @@ fn entry_menu(
     let is_dir = is_dir_like(entry.kind);
     let _ = response.context_menu(|ui| {
         ui.set_width(ENTRY_MENU_WIDTH);
-        let items = entry_menu_items(&path, is_dir, open_with_available, wallpaper_available);
+        let items = entry_menu_items(
+            &path,
+            is_dir,
+            open_with_available,
+            wallpaper_available,
+            print_available,
+        );
         let mut prev_section = None;
         for item in items {
             if prev_section.is_some_and(|s| s != item.section) {
@@ -751,6 +783,7 @@ fn entry_menu(
                     EntryCommand::SetAsBackground => {
                         desktop_requests.push(DesktopRequest::SetWallpaper(path.clone()));
                     }
+                    EntryCommand::Print => intents.push(AppEvent::PrintFile(path.clone())),
                     EntryCommand::Properties => intents.push(AppEvent::ShowProperties(path.clone())),
                 }
                 ui.close();
@@ -766,7 +799,7 @@ mod tests {
     #[test]
     fn entry_menu_groups_and_visibility_match_file_kind() {
         let labels = |name: &str, is_dir: bool| -> Vec<&str> {
-            entry_menu_items(std::path::Path::new(name), is_dir, Ok(()), Ok(()))
+            entry_menu_items(std::path::Path::new(name), is_dir, Ok(()), Ok(()), Ok(()))
                 .into_iter()
                 .map(|item| item.label)
                 .collect()
@@ -801,6 +834,18 @@ mod tests {
             ["Open", "Open With…", "Cut", "Copy", "Move to Trash", "Properties",]
         );
         assert_eq!(
+            labels("report.pdf", false),
+            [
+                "Open",
+                "Open With…",
+                "Cut",
+                "Copy",
+                "Move to Trash",
+                "Print…",
+                "Properties",
+            ]
+        );
+        assert_eq!(
             labels("projects", true),
             [
                 "Open",
@@ -820,6 +865,7 @@ mod tests {
             false,
             Err("needs xdg-desktop-portal"),
             Err("needs xdg-desktop-portal"),
+            Ok(()),
         );
         let open_with = items
             .iter()
@@ -833,6 +879,23 @@ mod tests {
             .expect("wallpaper");
         assert!(!bg.enabled);
         assert_eq!(bg.disabled_hint, Some("needs xdg-desktop-portal"));
+
+        let pdf_items = entry_menu_items(
+            std::path::Path::new("report.pdf"),
+            false,
+            Ok(()),
+            Ok(()),
+            Err("no print service (portal or CUPS)"),
+        );
+        let print_item = pdf_items
+            .iter()
+            .find(|i| i.command == EntryCommand::Print)
+            .expect("print");
+        assert!(!print_item.enabled);
+        assert_eq!(
+            print_item.disabled_hint,
+            Some("no print service (portal or CUPS)")
+        );
     }
 
     #[test]

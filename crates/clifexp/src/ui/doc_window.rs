@@ -4,6 +4,7 @@ use clifexp_core::event::AppEvent;
 use clifexp_core::state::{
     Action, AppState, DocHost, DocWindow, DocWindowId, MessageLevel, Overlay, ViewMode, ViewModes, view_modes,
 };
+use clifexp_platform::print::PrintBackendKind;
 use clifexp_render::doc::{DocKind, StyledDoc};
 use egui::{
     Align, Button, CentralPanel, Context, CornerRadius, Frame, Key, Label, Layout, Margin, Panel, Popup,
@@ -77,7 +78,14 @@ pub fn show_all(ctx: &Context, state: &AppState, ui_state: &mut DocWindowsUi, in
             .with_inner_size(WINDOW_SIZE)
             .with_min_inner_size(WINDOW_MIN_SIZE);
         ctx.show_viewport_immediate(id, builder, |ui, _| {
-            window_contents(ui, window, window_ui, prompt, intents);
+            window_contents(
+                ui,
+                window,
+                window_ui,
+                prompt,
+                state.print_availability.as_ref(),
+                intents,
+            );
         });
     }
 }
@@ -87,6 +95,7 @@ fn window_contents(
     window: &DocWindow,
     window_ui: &mut WindowUi,
     prompt: Option<&str>,
+    print_availability: Option<&Result<PrintBackendKind, String>>,
     intents: &mut Vec<AppEvent>,
 ) {
     let id = window.id;
@@ -128,7 +137,7 @@ fn window_contents(
                 .fill(palette.header)
                 .inner_margin(Margin::symmetric(12, 6)),
         )
-        .show(ui, |ui| header(ui, window, intents));
+        .show(ui, |ui| header(ui, window, print_availability, intents));
     if window.find_open {
         let _ = Panel::top(("doc-window-find", id.raw()))
             .frame(
@@ -203,11 +212,16 @@ fn window_contents(
     }
 }
 
-fn header(ui: &mut Ui, window: &DocWindow, intents: &mut Vec<AppEvent>) {
+fn header(
+    ui: &mut Ui,
+    window: &DocWindow,
+    print_availability: Option<&Result<PrintBackendKind, String>>,
+    intents: &mut Vec<AppEvent>,
+) {
     let id = window.id;
     let modes = view_modes(&window.source.path);
     if modes == ViewModes::PageAndText {
-        pdf_header(ui, window, intents);
+        pdf_header(ui, window, print_availability, intents);
         return;
     }
     let both = modes == ViewModes::Both;
@@ -228,7 +242,7 @@ fn header(ui: &mut Ui, window: &DocWindow, intents: &mut Vec<AppEvent>) {
             let menu = ui
                 .add(Button::new(icon(ICON_MORE_VERT).size(ICON_SIZE)).frame_when_inactive(false))
                 .on_hover_text("Document menu");
-            let _ = Popup::menu(&menu).show(|ui| document_menu(ui, window, intents));
+            let _ = Popup::menu(&menu).show(|ui| document_menu(ui, window, print_availability, intents));
             if flat_icon(ui, ICON_SEARCH, true, "Find (/)").clicked() {
                 intents.push(AppEvent::DocWindowAction {
                     id,
@@ -248,7 +262,12 @@ fn header(ui: &mut Ui, window: &DocWindow, intents: &mut Vec<AppEvent>) {
     });
 }
 
-fn pdf_header(ui: &mut Ui, window: &DocWindow, intents: &mut Vec<AppEvent>) {
+fn pdf_header(
+    ui: &mut Ui,
+    window: &DocWindow,
+    print_availability: Option<&Result<PrintBackendKind, String>>,
+    intents: &mut Vec<AppEvent>,
+) {
     let id = window.id;
     ui.horizontal(|ui| {
         if let Some(mode) = doc_viewer::pdf_view_switch(ui, window.view.mode) {
@@ -291,7 +310,7 @@ fn pdf_header(ui: &mut Ui, window: &DocWindow, intents: &mut Vec<AppEvent>) {
             let menu = ui
                 .add(Button::new(icon(ICON_MORE_VERT).size(ICON_SIZE)).frame_when_inactive(false))
                 .on_hover_text("Document menu");
-            let _ = Popup::menu(&menu).show(|ui| document_menu(ui, window, intents));
+            let _ = Popup::menu(&menu).show(|ui| document_menu(ui, window, print_availability, intents));
             if flat_icon(ui, ICON_SEARCH, true, "Find (/)").clicked() {
                 intents.push(AppEvent::DocWindowAction {
                     id,
@@ -302,7 +321,12 @@ fn pdf_header(ui: &mut Ui, window: &DocWindow, intents: &mut Vec<AppEvent>) {
     });
 }
 
-fn document_menu(ui: &mut Ui, window: &DocWindow, intents: &mut Vec<AppEvent>) {
+fn document_menu(
+    ui: &mut Ui,
+    window: &DocWindow,
+    print_availability: Option<&Result<PrintBackendKind, String>>,
+    intents: &mut Vec<AppEvent>,
+) {
     ui.set_width(MENU_WIDTH);
     let id = window.id;
     let item = |ui: &mut Ui, label: &str, hint: &str, enabled: bool| {
@@ -321,11 +345,30 @@ fn document_menu(ui: &mut Ui, window: &DocWindow, intents: &mut Vec<AppEvent>) {
         });
         ui.close();
     }
-    let pdf = window
-        .view
-        .doc
-        .as_ref()
-        .is_some_and(|doc| doc.meta.kind == DocKind::Pdf);
+    let pdf = view_modes(&window.source.path) == ViewModes::PageAndText
+        || window
+            .view
+            .doc
+            .as_ref()
+            .is_some_and(|doc| doc.meta.kind == DocKind::Pdf);
+    let (print_enabled, print_reason) = if !pdf {
+        (false, "Available for PDF documents")
+    } else if let Some(Err(reason)) = print_availability {
+        (false, reason.as_str())
+    } else {
+        (true, "")
+    };
+    let mut print_resp = item(ui, "Print…", "Ctrl+P", print_enabled);
+    if !print_enabled {
+        print_resp = print_resp.on_disabled_hover_text(print_reason);
+    }
+    if print_resp.clicked() {
+        intents.push(AppEvent::DocWindowAction {
+            id,
+            action: Action::PrintDocument,
+        });
+        ui.close();
+    }
     if item(ui, "Export as Text…", "", pdf)
         .on_disabled_hover_text("Available for PDF documents")
         .clicked()

@@ -109,6 +109,7 @@ Press a key below, or type a command after `:` on the command line. `:help <comm
 | `-` | Zoom Out | `:zoom out` |
 | `0` | Cycle Fit Width / Fit Page | `:zoom fit` |
 | `R` | Rotate Clockwise | `:rotate` |
+| `Ctrl+p` | Print PDF | `:print` |
 | `r` | Reload Document | `:reload` |
 | `q` `Ctrl+w` | Close Window | `:close` |
 | `Esc` | Clear Search | `/` |
@@ -252,6 +253,10 @@ Commands that start with `:` act on CliFExp itself; type them on the command lin
 ### :export
 
 `:export txt [path]`: save the text of a PDF document or the Output tab to a file.
+
+### :print
+
+`:print [file]`: print the current or given PDF document.
 
 ### :top
 

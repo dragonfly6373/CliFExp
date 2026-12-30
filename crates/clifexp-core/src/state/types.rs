@@ -11,6 +11,7 @@ use clifexp_platform::git::{GitBadge, GitRepoStatus};
 use clifexp_platform::listing::{ListOptions, is_dir_like};
 use clifexp_platform::meta::Entry;
 use clifexp_platform::path::normalize_user_path;
+use clifexp_platform::print::{PrintBackendKind, PrintJobOptions, PrinterInfo};
 use clifexp_platform::vfs::VPath;
 use clifexp_render::doc::StyledDoc;
 use clifexp_render::text;
@@ -281,6 +282,38 @@ pub enum ConfirmAction {
         /// Image path to set as the desktop background.
         path: PathBuf,
     },
+    /// Confirm sending a PDF job to a CUPS printer in the TUI.
+    Print {
+        /// PDF file path to print.
+        path: PathBuf,
+        /// Display title of the print job.
+        title: String,
+        /// Selected CUPS printer and job options.
+        options: PrintJobOptions,
+        /// Host where the CUPS printer lives.
+        host: String,
+    },
+}
+
+/// State for the desktop CUPS fallback print dialog.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PrintDialogState {
+    /// PDF file path to print.
+    pub path: PathBuf,
+    /// Display file name shown in the dialog.
+    pub title: String,
+    /// Printers returned by CUPS, with the default printer first.
+    pub printers: Vec<PrinterInfo>,
+    /// Target CUPS host name.
+    pub host: String,
+    /// Index of the selected printer in `printers`.
+    pub selected_printer: usize,
+    /// Number of copies to print.
+    pub copies: u32,
+    /// Optional page-range expression (empty means all pages).
+    pub page_range: String,
+    /// Validation error message, if any.
+    pub error: Option<String>,
 }
 
 /// Command line submitted to the engine and still running on a worker.
@@ -1587,6 +1620,10 @@ pub struct AppState {
     pub bookmarks_path: Option<PathBuf>,
     /// Request tracker for Search Home jobs.
     pub search_home_req: ReqSlot,
+    /// Result of probing the print service (`None` until checked).
+    pub print_availability: Option<Result<PrintBackendKind, String>>,
+    /// Open desktop CUPS fallback print dialog, when active.
+    pub print_dialog: Option<PrintDialogState>,
 }
 
 impl AppState {
@@ -1630,6 +1667,8 @@ impl AppState {
             bookmarks: Vec::new(),
             bookmarks_path: None,
             search_home_req: ReqSlot::new(),
+            print_availability: None,
+            print_dialog: None,
         }
     }
 

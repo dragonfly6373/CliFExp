@@ -5,6 +5,9 @@ use clifexp_platform::config::SortBy;
 use clifexp_platform::listing::is_dir_like;
 use clifexp_platform::meta::{Entry, EntryKind, format_size};
 use clifexp_platform::path::normalize_user_path;
+use clifexp_platform::print::{
+    NO_PRINT_SERVICE, PrintBackendKind, PrintError, PrintJobOptions, PrintOutcome, PrinterList,
+};
 use clifexp_platform::vfs::VPath;
 use clifexp_render::classify::{OpenTarget, check_image_size_guard, classify_by_extension};
 
@@ -32,7 +35,7 @@ use crate::state::output_panel;
 use crate::state::settings;
 use crate::state::types::{
     AppState, CliMode, ConfirmAction, ConfirmState, ExplorerState, FileClipboard, FileClipboardOp, Focus,
-    ImageModalState, MessageLevel, Overlay, PREVIEW_DEBOUNCE, PreviewPin, RunningCommand,
+    ImageModalState, MessageLevel, Overlay, PREVIEW_DEBOUNCE, PreviewPin, PrintDialogState, RunningCommand,
     SEARCH_HOME_MAX_RESULTS, TabId, TabKind,
 };
 use crate::state::ui_commands;
@@ -510,6 +513,30 @@ fn update_event(state: &mut AppState, event: AppEvent) -> Vec<Effect> {
             state.dirty = true;
             Vec::new()
         }
+        AppEvent::PrintAvailability(result) => {
+            state.print_availability = Some(result);
+            state.dirty = true;
+            Vec::new()
+        }
+        AppEvent::PrintFile(path) => start_print_path(state, path),
+        AppEvent::PrintersListed { path, title, result } => printers_listed(state, path, title, result),
+        AppEvent::SubmitCupsPrint { path, title, options } => {
+            state.print_dialog = None;
+            state.dirty = true;
+            vec![Effect::PrintViaCups { path, title, options }]
+        }
+        AppEvent::ClosePrintDialog => {
+            if state.print_dialog.take().is_some() {
+                state.dirty = true;
+            }
+            Vec::new()
+        }
+        AppEvent::PrintFinished {
+            path,
+            title,
+            via_portal,
+            result,
+        } => print_finished(state, path, title, via_portal, result),
     }
 }
 
@@ -690,6 +717,175 @@ fn trash_selected(state: &mut AppState) -> Vec<Effect> {
         format!("rm -- {path}")
     };
     command_flow::start_command(state, line)
+}
+
+fn is_pdf_path(path: &Path) -> bool {
+    classify_by_extension(path) == Some(OpenTarget::Pdf)
+}
+
+fn print_error(state: &mut AppState, message: String) -> Vec<Effect> {
+    state.messages.push((MessageLevel::Error, message.clone()));
+    state.status.set_error(message);
+    state.dirty = true;
+    Vec::new()
+}
+
+pub(super) fn start_print_path(state: &mut AppState, path: PathBuf) -> Vec<Effect> {
+    if !is_pdf_path(&path) {
+        return print_error(state, "printing is available for PDF files".to_owned());
+    }
+    let title = path.file_name().map_or_else(
+        || path.display().to_string(),
+        |n| n.to_string_lossy().into_owned(),
+    );
+    if state.windows_supported {
+        match &state.print_availability {
+            Some(Err(reason)) => print_error(state, reason.clone()),
+            Some(Ok(PrintBackendKind::Cups)) => vec![Effect::ListPrinters { path, title }],
+            Some(Ok(PrintBackendKind::Portal)) | None => vec![Effect::PrintViaPortal { path, title }],
+        }
+    } else {
+        match &state.print_availability {
+            Some(Err(reason)) => print_error(state, reason.clone()),
+            _ => vec![Effect::ListPrinters { path, title }],
+        }
+    }
+}
+
+fn print_current_target(state: &mut AppState) -> Vec<Effect> {
+    if state.windows_supported {
+        if state.tabs.is_explorer_active()
+            && let Some(entry) = state.explorer.selected_entry()
+            && !is_dir_like(entry.kind)
+            && is_pdf_path(&entry.path)
+        {
+            return start_print_path(state, entry.path.clone());
+        }
+        if let Some(id) = state.windows.last_focused()
+            && let Some(window) = state.windows.get(id)
+            && is_pdf_path(&window.source.path)
+        {
+            return start_print_path(state, window.source.path.clone());
+        }
+        return print_error(state, "printing is available for PDF files".to_owned());
+    }
+    match &state.tabs.active_tab().kind {
+        TabKind::Document(doc) => {
+            if let Some(source) = &doc.source
+                && is_pdf_path(&source.path)
+            {
+                return start_print_path(state, source.path.clone());
+            }
+            print_error(state, "printing is available for PDF files".to_owned())
+        }
+        TabKind::Explorer => {
+            if let Some(entry) = state.explorer.selected_entry()
+                && !is_dir_like(entry.kind)
+                && is_pdf_path(&entry.path)
+            {
+                return start_print_path(state, entry.path.clone());
+            }
+            print_error(state, "printing is available for PDF files".to_owned())
+        }
+        TabKind::Output(_) | TabKind::Settings(_) => {
+            print_error(state, "printing is available for PDF files".to_owned())
+        }
+    }
+}
+
+fn printers_listed(
+    state: &mut AppState,
+    path: PathBuf,
+    title: String,
+    result: Result<PrinterList, PrintError>,
+) -> Vec<Effect> {
+    let list = match result {
+        Ok(list) => list,
+        Err(PrintError::Unavailable(msg)) => {
+            state.print_availability = Some(Err(msg.clone()));
+            return print_error(state, msg);
+        }
+        Err(err) => return print_error(state, format!("print: {}", err.message())),
+    };
+    if list.printers.is_empty() {
+        return print_error(state, "print: no printers configured".to_owned());
+    }
+    if state.windows_supported {
+        state.print_dialog = Some(PrintDialogState {
+            path,
+            title,
+            printers: list.printers,
+            host: list.host,
+            selected_printer: 0,
+            copies: 1,
+            page_range: String::new(),
+            error: None,
+        });
+        state.dirty = true;
+        return Vec::new();
+    }
+    let printer = list.printers[0].name.clone();
+    let host = list.host;
+    state.overlay = Overlay::Confirm(ConfirmState {
+        prompt: format!("Print {title} on {printer} ({host})? (y/n)"),
+        action: ConfirmAction::Print {
+            path,
+            title,
+            options: PrintJobOptions::single_copy(printer),
+            host,
+        },
+    });
+    state.dirty = true;
+    Vec::new()
+}
+
+fn print_finished(
+    state: &mut AppState,
+    path: PathBuf,
+    title: String,
+    via_portal: bool,
+    result: Result<PrintOutcome, PrintError>,
+) -> Vec<Effect> {
+    match result {
+        Ok(PrintOutcome::Cancelled) => Vec::new(),
+        Ok(PrintOutcome::Submitted {
+            printer,
+            job_id,
+            host,
+        }) => {
+            let msg = match (printer, job_id) {
+                (Some(printer), Some(id)) => format!("Printed {title} on {printer} (job #{id})"),
+                (Some(printer), None) => {
+                    if let Some(host) = host
+                        && !state.windows_supported
+                    {
+                        format!("Printed {title} on {printer} ({host})")
+                    } else {
+                        format!("Printed {title} on {printer}")
+                    }
+                }
+                (None, _) => format!("Sent {title} to printer"),
+            };
+            state.set_info(msg);
+            state.dirty = true;
+            Vec::new()
+        }
+        Err(PrintError::PortalUnavailable(_)) if via_portal => {
+            state.print_availability = Some(Ok(PrintBackendKind::Cups));
+            state.dirty = true;
+            vec![Effect::ListPrinters { path, title }]
+        }
+        Err(PrintError::Unavailable(msg)) => {
+            let msg = if msg.is_empty() {
+                NO_PRINT_SERVICE.to_owned()
+            } else {
+                msg
+            };
+            state.print_availability = Some(Err(msg.clone()));
+            print_error(state, msg)
+        }
+        Err(err) => print_error(state, format!("print: {}", err.message())),
+    }
 }
 
 fn start_search_home(state: &mut AppState, query: &str) -> Vec<Effect> {
@@ -913,6 +1109,13 @@ fn handle_confirm_key(state: &mut AppState, key: KeyInput) -> Vec<Effect> {
         }
         ConfirmAction::Wallpaper { path } if choice == Choice::Yes => vec![Effect::SetWallpaper(path)],
         ConfirmAction::Wallpaper { .. } => Vec::new(),
+        ConfirmAction::Print {
+            path, title, options, ..
+        } if choice == Choice::Yes => vec![Effect::PrintViaCups { path, title, options }],
+        ConfirmAction::Print { .. } => {
+            state.set_info("print cancelled");
+            Vec::new()
+        }
         action @ ConfirmAction::Command { .. } => command_flow::answer_confirm(action, choice),
     }
 }
@@ -1129,6 +1332,12 @@ fn handle_viewport_key(state: &mut AppState, key: KeyInput) -> Vec<Effect> {
         {
             return dispatch_action(state, Action::ClipboardPaste);
         }
+        if key.code == KeyCode::Char('p')
+            && key.modifiers.contains(KeyModifiers::CONTROL)
+            && !key.modifiers.contains(KeyModifiers::ALT)
+        {
+            return dispatch_action(state, Action::PrintDocument);
+        }
     }
 
     let Some(action) = lookup_key(ctx, key) else {
@@ -1219,6 +1428,7 @@ pub(super) fn dispatch_action(state: &mut AppState, action: Action) -> Vec<Effec
         Action::ClipboardCopy => stage_clipboard(state, FileClipboardOp::Copy),
         Action::ClipboardPaste => request_paste(state),
         Action::TrashSelected => trash_selected(state),
+        Action::PrintDocument => print_current_target(state),
         Action::OpenHelp => {
             if matches!(state.overlay, Overlay::Image(_)) {
                 state.overlay = Overlay::None;
@@ -6646,6 +6856,149 @@ mod tests {
             thumb_effects
                 .iter()
                 .any(|eff| matches!(eff, Effect::RenderPdfThumbnails { .. }))
+        );
+    }
+
+    #[test]
+    fn print_command_portal_cancel_and_cups_fallback_and_tui_confirm() {
+        use clifexp_platform::print::{PrinterInfo, PrinterState};
+
+        let mut desktop = AppState::new(PathBuf::from("/docs"));
+        desktop.windows_supported = true;
+        desktop.print_availability = Some(Ok(PrintBackendKind::Portal));
+        let pdf = PathBuf::from("/docs/report.pdf");
+        let (win_id, _) = desktop
+            .windows
+            .open(VPath::local(&pdf), pdf.clone(), ViewMode::Page, 0)
+            .expect("open pdf window");
+
+        let effects = update(
+            &mut desktop,
+            AppEvent::DocWindowKey {
+                id: win_id,
+                key: KeyInput::new(KeyCode::Char('p'), KeyModifiers::CONTROL),
+            },
+        );
+        assert_eq!(
+            effects,
+            vec![Effect::PrintViaPortal {
+                path: pdf.clone(),
+                title: "report.pdf".to_owned(),
+            }]
+        );
+
+        let _ = update(
+            &mut desktop,
+            AppEvent::PrintFinished {
+                path: pdf.clone(),
+                title: "report.pdf".to_owned(),
+                via_portal: true,
+                result: Ok(PrintOutcome::Cancelled),
+            },
+        );
+        assert!(desktop.status.message.is_none());
+
+        let fallback = update(
+            &mut desktop,
+            AppEvent::PrintFinished {
+                path: pdf.clone(),
+                title: "report.pdf".to_owned(),
+                via_portal: true,
+                result: Err(PrintError::PortalUnavailable("no portal".to_owned())),
+            },
+        );
+        assert_eq!(
+            fallback,
+            vec![Effect::ListPrinters {
+                path: pdf.clone(),
+                title: "report.pdf".to_owned(),
+            }]
+        );
+
+        let printers = vec![PrinterInfo {
+            name: "Office_Laser".to_owned(),
+            info: "2nd floor".to_owned(),
+            is_default: true,
+            accepting_jobs: true,
+            state: PrinterState::Idle,
+        }];
+        let _ = update(
+            &mut desktop,
+            AppEvent::PrintersListed {
+                path: pdf.clone(),
+                title: "report.pdf".to_owned(),
+                result: Ok(PrinterList {
+                    printers: printers.clone(),
+                    host: "workstation".to_owned(),
+                }),
+            },
+        );
+        let dialog = desktop.print_dialog.as_ref().expect("cups print dialog");
+        assert_eq!(dialog.printers[0].name, "Office_Laser");
+
+        let submit = update(
+            &mut desktop,
+            AppEvent::SubmitCupsPrint {
+                path: pdf.clone(),
+                title: "report.pdf".to_owned(),
+                options: PrintJobOptions::single_copy("Office_Laser"),
+            },
+        );
+        assert!(desktop.print_dialog.is_none());
+        assert!(matches!(submit.as_slice(), [Effect::PrintViaCups { .. }]));
+
+        let _ = update(
+            &mut desktop,
+            AppEvent::PrintFinished {
+                path: pdf.clone(),
+                title: "report.pdf".to_owned(),
+                via_portal: false,
+                result: Ok(PrintOutcome::Submitted {
+                    printer: Some("Office_Laser".to_owned()),
+                    job_id: Some(12),
+                    host: Some("workstation".to_owned()),
+                }),
+            },
+        );
+        assert_eq!(
+            desktop.status.message.as_ref().map(|m| m.text.as_str()),
+            Some("Printed report.pdf on Office_Laser (job #12)")
+        );
+
+        let mut tui = AppState::new(PathBuf::from("/docs"));
+        tui.windows_supported = false;
+        let _ = update(
+            &mut tui,
+            AppEvent::PrintersListed {
+                path: pdf.clone(),
+                title: "report.pdf".to_owned(),
+                result: Ok(PrinterList {
+                    printers,
+                    host: "prod-box".to_owned(),
+                }),
+            },
+        );
+        let Overlay::Confirm(confirm) = &tui.overlay else {
+            panic!("expected TUI print confirm overlay");
+        };
+        assert_eq!(
+            confirm.prompt,
+            "Print report.pdf on Office_Laser (prod-box)? (y/n)"
+        );
+
+        let confirmed = update(
+            &mut tui,
+            AppEvent::Key(KeyInput::new(KeyCode::Char('y'), KeyModifiers::NONE)),
+        );
+        assert!(matches!(confirmed.as_slice(), [Effect::PrintViaCups { .. }]));
+
+        let mut unavail = AppState::new(PathBuf::from("/docs"));
+        unavail.windows_supported = true;
+        unavail.print_availability = Some(Err(NO_PRINT_SERVICE.to_owned()));
+        let _ = update(&mut unavail, AppEvent::PrintFile(pdf));
+        assert_eq!(
+            unavail.status.message.as_ref().map(|m| m.text.as_str()),
+            Some(NO_PRINT_SERVICE)
         );
     }
 

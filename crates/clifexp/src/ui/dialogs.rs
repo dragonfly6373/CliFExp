@@ -1,7 +1,8 @@
 use clifexp_core::event::AppEvent;
 use clifexp_core::state::validate_folder_name;
 use clifexp_platform::bookmarks::BookmarkStore;
-use egui::{Align, Button, Id, Key, Layout, Modal, RichText, TextEdit, Ui, vec2};
+use clifexp_platform::print::{MAX_COPIES, PrintJobOptions, PrinterInfo, parse_page_ranges};
+use egui::{Align, Button, ComboBox, Id, Key, Layout, Modal, RichText, TextEdit, Ui, vec2};
 
 use super::{BookmarkPromptMode, DesktopRequest, DrawCtx};
 
@@ -177,5 +178,142 @@ pub fn about(ui: &Ui, ctx: &mut DrawCtx<'_>) {
     });
     if modal.inner || modal.should_close() {
         ctx.ui_state.about_open = false;
+    }
+}
+
+fn printer_label(printer: &PrinterInfo) -> String {
+    let mut label = printer.name.clone();
+    if printer.is_default {
+        label.push_str(" (default)");
+    }
+    if !printer.info.is_empty() && printer.info != printer.name {
+        label.push_str(" — ");
+        label.push_str(&printer.info);
+    }
+    label
+}
+
+pub fn print(ui: &Ui, ctx: &mut DrawCtx<'_>) {
+    let Some(prompt) = ctx.ui_state.print_dialog.as_mut() else {
+        return;
+    };
+    if prompt.printers.is_empty() {
+        ctx.intents.push(AppEvent::ClosePrintDialog);
+        ctx.ui_state.print_dialog = None;
+        return;
+    }
+    if prompt.selected_printer >= prompt.printers.len() {
+        prompt.selected_printer = 0;
+    }
+    let mut submit = false;
+    let mut cancel = false;
+    let parsed_ranges = parse_page_ranges(&prompt.page_range);
+    let valid_ranges = parsed_ranges.is_ok();
+    let modal = Modal::new(Id::unique("cups-print-dialog")).show(ui.ctx(), |ui| {
+        ui.set_width(380.0);
+        ui.heading("Print PDF");
+        ui.add_space(4.0);
+        ui.label(
+            RichText::new(format!("{} · CUPS ({})", prompt.title, prompt.host))
+                .weak()
+                .small(),
+        );
+        ui.add_space(10.0);
+
+        ui.horizontal(|ui| {
+            ui.label("Printer:");
+            let current_label = printer_label(&prompt.printers[prompt.selected_printer]);
+            ComboBox::from_id_salt("cups-printer-select")
+                .selected_text(current_label)
+                .width(280.0)
+                .show_ui(ui, |ui| {
+                    for (idx, printer) in prompt.printers.iter().enumerate() {
+                        let text = printer_label(printer);
+                        let _ = ui.selectable_value(&mut prompt.selected_printer, idx, text);
+                    }
+                });
+        });
+
+        ui.add_space(8.0);
+        ui.horizontal(|ui| {
+            ui.label("Copies:");
+            if ui
+                .add_enabled(prompt.copies > 1, Button::new("−").min_size(vec2(28.0, 24.0)))
+                .clicked()
+            {
+                prompt.copies = prompt.copies.saturating_sub(1).max(1);
+            }
+            ui.label(RichText::new(prompt.copies.to_string()).strong());
+            if ui
+                .add_enabled(
+                    prompt.copies < MAX_COPIES,
+                    Button::new("+").min_size(vec2(28.0, 24.0)),
+                )
+                .clicked()
+            {
+                prompt.copies = (prompt.copies + 1).min(MAX_COPIES);
+            }
+        });
+
+        ui.add_space(8.0);
+        ui.horizontal(|ui| {
+            ui.label("Pages:");
+            let edit = ui.add(
+                TextEdit::singleline(&mut prompt.page_range)
+                    .hint_text("All pages (e.g. 1-3, 5)")
+                    .desired_width(f32::INFINITY),
+            );
+            if edit.changed() {
+                prompt.error = None;
+            }
+            if edit.lost_focus() && ui.input(|i| i.key_pressed(Key::Enter)) {
+                submit = true;
+            }
+        });
+
+        if let Err(err) = &parsed_ranges {
+            ui.add_space(4.0);
+            ui.label(RichText::new(err).color(ui.visuals().error_fg_color).small());
+        } else if let Some(err) = &prompt.error {
+            ui.add_space(4.0);
+            ui.label(RichText::new(err).color(ui.visuals().error_fg_color).small());
+        }
+
+        ui.add_space(12.0);
+        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+            if ui
+                .add_enabled(valid_ranges, Button::new("Print").min_size(vec2(84.0, 30.0)))
+                .clicked()
+            {
+                submit = true;
+            }
+            if ui.add(Button::new("Cancel").min_size(vec2(84.0, 30.0))).clicked() {
+                cancel = true;
+            }
+        });
+    });
+    if modal.should_close() {
+        cancel = true;
+    }
+    if submit {
+        match parse_page_ranges(&prompt.page_range) {
+            Ok(page_ranges) => {
+                let printer = prompt.printers[prompt.selected_printer].name.clone();
+                ctx.intents.push(AppEvent::SubmitCupsPrint {
+                    path: prompt.path.clone(),
+                    title: prompt.title.clone(),
+                    options: PrintJobOptions {
+                        printer,
+                        copies: prompt.copies.clamp(1, MAX_COPIES),
+                        page_ranges,
+                    },
+                });
+                ctx.ui_state.print_dialog = None;
+            }
+            Err(err) => prompt.error = Some(err),
+        }
+    } else if cancel {
+        ctx.intents.push(AppEvent::ClosePrintDialog);
+        ctx.ui_state.print_dialog = None;
     }
 }

@@ -20,7 +20,7 @@ use crate::state::pdf_view::{PDF_ZOOM_MAX, PDF_ZOOM_MIN, PdfZoom};
 use crate::state::types::{AppState, MessageLevel, Overlay, TabKind};
 use crate::state::update::{
     active_key_context, dispatch_action, dispatch_open_target, navigate_to, open_document, reload_explorer,
-    request_quit, schedule_preview, update,
+    request_quit, schedule_preview, start_print_path, update,
 };
 
 pub(super) const TABNEW_USAGE: &str = "Usage: :tabnew <file> (multiple Explorer tabs are not supported)";
@@ -57,6 +57,7 @@ enum Kind {
     View,
     Page,
     Export,
+    Print,
     Top,
     Bottom,
     PageDown,
@@ -230,6 +231,13 @@ pub(super) const UI_COMMANDS: &[UiCommand] = &[
         &[],
         ":export txt [path]",
         "save the text of a PDF document or the Output tab to a file",
+    ),
+    ui(
+        Kind::Print,
+        "print",
+        &[],
+        ":print [file]",
+        "print the current or given PDF document",
     ),
     ui(Kind::Top, "top", &[], ":top", "go to the first row or line"),
     ui(
@@ -497,6 +505,7 @@ fn run(state: &mut AppState, verb: &str, arg: Option<String>) -> Vec<Effect> {
         Kind::View => view(state, arg.as_deref()),
         Kind::Page => page(state, arg.as_deref()),
         Kind::Export => export(state, arg.as_deref()),
+        Kind::Print => print(state, arg.as_deref()),
         Kind::Top => by_context(state, Some(Action::CursorFirst), None, Some(Action::ScrollTop)),
         Kind::Bottom => by_context(state, Some(Action::CursorLast), None, Some(Action::ScrollBottom)),
         Kind::PageDown => by_context(state, Some(Action::PageDown), None, Some(Action::PageDown)),
@@ -810,6 +819,17 @@ fn export(state: &mut AppState, arg: Option<&str>) -> Vec<Effect> {
         return fail(state, doc_hosts::EXPORT_USAGE);
     }
     doc_hosts::export_text(state, None, target.filter(|target| !target.is_empty()))
+}
+
+fn print(state: &mut AppState, arg: Option<&str>) -> Vec<Effect> {
+    match arg.map(str::trim).filter(|s| !s.is_empty()) {
+        Some(file) => {
+            let home = state.config.home_dir.as_deref().unwrap_or_else(|| Path::new(""));
+            let resolved = normalize_user_path(file, &state.explorer.cwd.path, home);
+            start_print_path(state, resolved)
+        }
+        None => dispatch_action(state, Action::PrintDocument),
+    }
 }
 
 fn refuse(state: &mut AppState, kind: &str, display: &str) -> Vec<Effect> {
