@@ -125,6 +125,20 @@ def main():
                              ("main.rs", "fn main")):
             command_line(f"open {name}")
             wait_for(f"open {name}", needle)
+            if name == "sample.pdf":
+                tmux.keys("v")
+                wait_for("sample.pdf page view", "Page 1/3", "Fit Page", "halfblocks")
+                tmux.keys("]")
+                wait_for("sample.pdf page next", "Page 2/3")
+                tmux.keys("+")
+                wait_for("sample.pdf page zoom in", "%", absent=("Fit Page",))
+                tmux.keys("j")
+                tmux.keys("R")
+                wait_for("sample.pdf page rotate", "90")
+                tmux.keys("0")
+                wait_for("sample.pdf page fit", "Fit Page")
+                tmux.keys("v")
+                wait_for("sample.pdf back to text", "Page 2")
             command_line("q")
             wait_for(f"close {name}", "sample.png", "page.html")
 

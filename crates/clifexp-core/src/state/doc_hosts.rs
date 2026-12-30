@@ -204,18 +204,26 @@ pub(super) fn active_tab_search(state: &AppState) -> Option<&DocSearch> {
     }
 }
 
-pub(super) fn search_active_tab(state: &mut AppState, query: &str) -> bool {
+pub(super) fn search_active_tab(state: &mut AppState, query: &str) -> Vec<Effect> {
     if let Some((out, rows)) = focused_panel(state) {
         let changed = out.search.set_query(query, Some(&out.doc), out.scroll);
         output_reveal(out, rows, true);
         if changed {
             state.dirty = true;
         }
-        return changed;
+        return Vec::new();
     }
-    let rows = host_rows(state, DocHost::Tab(state.tabs.active_id()));
+    let id = state.tabs.active_id();
+    let rows = host_rows(state, DocHost::Tab(id));
+    let mut effects = Vec::new();
     let changed = match &mut state.tabs.active_tab_mut().kind {
-        TabKind::Document(doc) => doc.view.set_search(query, rows),
+        TabKind::Document(doc) => {
+            let changed = doc.view.set_search(query, rows);
+            if changed && let Some(path) = doc.source.clone() {
+                effects = sync_search_match_page(&mut doc.view, DocHost::Tab(id), path);
+            }
+            changed
+        }
         TabKind::Output(out) => {
             let changed = out.search.set_query(query, Some(&out.doc), out.scroll);
             output_reveal(out, rows, false);
@@ -226,7 +234,7 @@ pub(super) fn search_active_tab(state: &mut AppState, query: &str) -> bool {
     if changed {
         state.dirty = true;
     }
-    changed
+    effects
 }
 
 pub(super) fn report_search(state: &mut AppState) {
@@ -240,26 +248,35 @@ pub(super) fn report_search(state: &mut AppState) {
     }
 }
 
-pub(super) fn step_active_tab_search(state: &mut AppState, forward: bool) {
+pub(super) fn step_active_tab_search(state: &mut AppState, forward: bool) -> Vec<Effect> {
     if let Some((out, rows)) = focused_panel(state) {
         let outcome = out.search.step(forward).map(|(_, wrapped)| wrapped);
         output_reveal(out, rows, true);
         let query = out.search.query.clone();
         state.dirty = true;
         report_step(state, &query, outcome, forward);
-        return;
+        return Vec::new();
     }
-    let rows = host_rows(state, DocHost::Tab(state.tabs.active_id()));
+    let id = state.tabs.active_id();
+    let rows = host_rows(state, DocHost::Tab(id));
+    let mut effects = Vec::new();
     let (query, outcome) = match &mut state.tabs.active_tab_mut().kind {
-        TabKind::Document(doc) => (doc.view.search.query.clone(), doc.view.step_search(forward, rows)),
+        TabKind::Document(doc) => {
+            let outcome = doc.view.step_search(forward, rows);
+            if let Some(path) = doc.source.clone() {
+                effects = sync_search_match_page(&mut doc.view, DocHost::Tab(id), path);
+            }
+            (doc.view.search.query.clone(), outcome)
+        }
         TabKind::Output(out) => {
             let outcome = out.search.step(forward).map(|(_, wrapped)| wrapped);
             output_reveal(out, rows, false);
             (out.search.query.clone(), outcome)
         }
-        TabKind::Explorer | TabKind::Settings(_) => return,
+        TabKind::Explorer | TabKind::Settings(_) => return Vec::new(),
     };
     report_step(state, &query, outcome, forward);
+    effects
 }
 
 pub(super) fn clear_active_tab_search(state: &mut AppState) -> bool {
@@ -364,8 +381,15 @@ pub(super) fn render_host(state: &mut AppState, host: DocHost, width: usize, rel
     };
     let is_pdf = view_modes(&path.path) == ViewModes::PageAndText;
     let mut effects = Vec::new();
-    if is_pdf && matches!(host, DocHost::Window(_)) {
-        let pdf = view.pdf.get_or_insert_with(|| Box::new(PdfViewState::new()));
+    if is_pdf && (matches!(host, DocHost::Window(_)) || view.mode == ViewMode::Page) {
+        let single_page = matches!(host, DocHost::Tab(_));
+        let pdf = view.pdf.get_or_insert_with(|| {
+            Box::new(if single_page {
+                PdfViewState::new_single_page()
+            } else {
+                PdfViewState::new()
+            })
+        });
         if reload || (pdf.page_sizes.is_empty() && pdf.error.is_none()) {
             let open_req = pdf.begin_open(reload);
             effects.push(Effect::OpenPdfRaster {
@@ -793,8 +817,18 @@ pub(super) fn set_view(state: &mut AppState, host: Option<DocHost>, request: Vie
             }
             return Vec::new();
         }
-        let pdf = view.pdf.get_or_insert_with(|| Box::new(PdfViewState::new()));
+        let single_page = matches!(host, DocHost::Tab(_));
+        let pdf = view.pdf.get_or_insert_with(|| {
+            Box::new(if single_page {
+                PdfViewState::new_single_page()
+            } else {
+                PdfViewState::new()
+            })
+        });
         let effects = if pdf.page_sizes.is_empty() && pdf.error.is_none() {
+            if let Some(page) = prev_page {
+                pdf.current_page = page.saturating_sub(1);
+            }
             let open_req = pdf.begin_open(false);
             vec![Effect::OpenPdfRaster {
                 host,
@@ -880,7 +914,8 @@ pub(super) fn toggle_tab_toc(state: &mut AppState) -> Vec<Effect> {
 }
 
 pub(super) fn toc_key(state: &mut AppState, key: KeyInput) -> Option<Vec<Effect>> {
-    let rows = host_rows(state, DocHost::Tab(state.tabs.active_id()));
+    let id = state.tabs.active_id();
+    let rows = host_rows(state, DocHost::Tab(id));
     let TabKind::Document(doc) = &mut state.tabs.active_tab_mut().kind else {
         return None;
     };
@@ -893,6 +928,68 @@ pub(super) fn toc_key(state: &mut AppState, key: KeyInput) -> Option<Vec<Effect>
         return None;
     }
     let cursor = view.toc_cursor;
+    if view.mode == ViewMode::Page
+        && let Some(pdf) = view.pdf.as_mut()
+    {
+        let outline_len = pdf.outline.len();
+        let mut jump_page = None;
+        let mut changed = match key.code {
+            KeyCode::Char('j') | KeyCode::Down if outline_len > 0 => {
+                let next = cursor.saturating_add(1).min(outline_len - 1);
+                let moved = next != view.toc_cursor;
+                view.toc_cursor = next;
+                jump_page = Some(pdf.outline[next].page + 1);
+                moved
+            }
+            KeyCode::Char('k') | KeyCode::Up if outline_len > 0 => {
+                let next = cursor.saturating_sub(1).min(outline_len - 1);
+                let moved = next != view.toc_cursor;
+                view.toc_cursor = next;
+                jump_page = Some(pdf.outline[next].page + 1);
+                moved
+            }
+            KeyCode::Char('g') | KeyCode::Home if outline_len > 0 => {
+                let moved = view.toc_cursor != 0;
+                view.toc_cursor = 0;
+                jump_page = Some(pdf.outline[0].page + 1);
+                moved
+            }
+            KeyCode::Char('G') | KeyCode::End if outline_len > 0 => {
+                let last = outline_len - 1;
+                let moved = view.toc_cursor != last;
+                view.toc_cursor = last;
+                jump_page = Some(pdf.outline[last].page + 1);
+                moved
+            }
+            KeyCode::Enter => {
+                if outline_len > 0 {
+                    let idx = cursor.min(outline_len - 1);
+                    jump_page = Some(pdf.outline[idx].page + 1);
+                }
+                view.toc_focus = false;
+                true
+            }
+            KeyCode::Esc | KeyCode::Tab => {
+                view.toc_focus = false;
+                true
+            }
+            _ => return None,
+        };
+        let mut effects = Vec::new();
+        if let Some(page) = jump_page {
+            if move_view_page(view, PageMove::Go(page), rows) == Some(true) {
+                changed = true;
+            }
+            if let Some(path) = doc.source.clone() {
+                effects = request_pdf_pages(view, DocHost::Tab(id), path, false);
+            }
+        }
+        state.pending_key = None;
+        if changed || !effects.is_empty() {
+            state.dirty = true;
+        }
+        return Some(effects);
+    }
     let changed = match key.code {
         KeyCode::Char('j') | KeyCode::Down => view.toc_select(cursor.saturating_add(1), rows),
         KeyCode::Char('k') | KeyCode::Up => view.toc_select(cursor.saturating_sub(1), rows),
@@ -1396,6 +1493,128 @@ pub(super) fn focused_window_action(state: &mut AppState, action: Action) -> Vec
             Vec::new()
         }
     }
+}
+
+pub(super) fn active_tab_is_pdf_page(state: &AppState) -> bool {
+    matches!(
+        &state.tabs.active_tab().kind,
+        TabKind::Document(doc) if doc.view.mode == ViewMode::Page && doc.view.pdf.is_some()
+    )
+}
+
+pub(super) fn tab_pdf_viewport(
+    state: &mut AppState,
+    id: TabId,
+    width_centipt: u32,
+    height_centipt: u32,
+    pixels_per_point_milli: u32,
+) -> Vec<Effect> {
+    let Some((view, Some(path))) = host_parts(state, DocHost::Tab(id)) else {
+        return Vec::new();
+    };
+    let Some(pdf) = view.pdf.as_mut() else {
+        return Vec::new();
+    };
+    if !pdf.set_viewport(width_centipt, height_centipt, pixels_per_point_milli) {
+        return Vec::new();
+    }
+    let effects = request_pdf_pages(view, DocHost::Tab(id), path, false);
+    state.dirty = true;
+    effects
+}
+
+pub(super) fn active_tab_pdf_zoom(state: &mut AppState, zoom: PdfZoom) -> Vec<Effect> {
+    let id = state.tabs.active_id();
+    let Some((view, Some(path))) = host_parts(state, DocHost::Tab(id)) else {
+        return Vec::new();
+    };
+    if view.mode != ViewMode::Page {
+        return Vec::new();
+    }
+    let Some(pdf) = view.pdf.as_mut() else {
+        return Vec::new();
+    };
+    if !pdf.set_zoom(zoom) {
+        return Vec::new();
+    }
+    let effects = request_pdf_pages(view, DocHost::Tab(id), path, false);
+    state.dirty = true;
+    effects
+}
+
+pub(super) fn active_tab_pdf_action(state: &mut AppState, action: Action) -> Vec<Effect> {
+    let id = state.tabs.active_id();
+    let rows = host_rows(state, DocHost::Tab(id));
+    let Some((view, Some(path))) = host_parts(state, DocHost::Tab(id)) else {
+        return Vec::new();
+    };
+    if view.mode != ViewMode::Page {
+        return Vec::new();
+    }
+    let Some(pdf) = view.pdf.as_mut() else {
+        return Vec::new();
+    };
+    let (changed, request_pages) = match action {
+        Action::DocZoomIn => (pdf.zoom_in(), true),
+        Action::DocZoomOut => (pdf.zoom_out(), true),
+        Action::DocZoomFit => (pdf.cycle_fit(), true),
+        Action::DocRotate => {
+            pdf.rotate_cw();
+            (true, true)
+        }
+        Action::ScrollDown => (pdf.scroll_by_pt(PDF_SCROLL_STEP), false),
+        Action::ScrollUp => (pdf.scroll_by_pt(-PDF_SCROLL_STEP), false),
+        Action::HalfPageDown => {
+            let (_, vp_h) = pdf.viewport_pt();
+            let half = (vp_h * 0.5).max(PDF_SCROLL_STEP);
+            (pdf.scroll_by_pt(half), false)
+        }
+        Action::HalfPageUp => {
+            let (_, vp_h) = pdf.viewport_pt();
+            let half = (vp_h * 0.5).max(PDF_SCROLL_STEP);
+            (pdf.scroll_by_pt(-half), false)
+        }
+        Action::PageDown => {
+            let (_, vp_h) = pdf.viewport_pt();
+            let full = (vp_h * 0.9).max(PDF_SCROLL_STEP);
+            (pdf.scroll_by_pt(full), false)
+        }
+        Action::PageUp => {
+            let (_, vp_h) = pdf.viewport_pt();
+            let full = (vp_h * 0.9).max(PDF_SCROLL_STEP);
+            (pdf.scroll_by_pt(-full), false)
+        }
+        Action::ScrollTop => {
+            let prev = pdf.current_page;
+            let moved = pdf.scroll_top();
+            let page_changed = pdf.current_page != prev;
+            if page_changed {
+                let target = pdf.current_page + 1;
+                let _ = view.go_to_page(target, rows);
+            }
+            (moved, page_changed)
+        }
+        Action::ScrollBottom => {
+            let prev = pdf.current_page;
+            let moved = pdf.scroll_bottom();
+            let page_changed = pdf.current_page != prev;
+            if page_changed {
+                let target = pdf.current_page + 1;
+                let _ = view.go_to_page(target, rows);
+            }
+            (moved, page_changed)
+        }
+        _ => (false, false),
+    };
+    let effects = if request_pages {
+        request_pdf_pages(view, DocHost::Tab(id), path, false)
+    } else {
+        Vec::new()
+    };
+    if changed || !effects.is_empty() {
+        state.dirty = true;
+    }
+    effects
 }
 
 pub(super) fn scroll_active_doc(

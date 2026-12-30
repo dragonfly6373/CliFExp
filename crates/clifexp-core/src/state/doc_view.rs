@@ -368,9 +368,14 @@ impl DocView {
         self.doc.as_ref().map_or(0, |doc| doc.outline.len())
     }
 
-    /// Outline entry of the section holding the first visible line.
+    #[doc = "Outline entry of the section holding the first visible line or active PDF page."]
     #[must_use]
     pub fn active_section(&self) -> Option<usize> {
+        if self.mode == ViewMode::Page
+            && let Some(pdf) = &self.pdf
+        {
+            return pdf.active_outline_index();
+        }
         let doc = self.doc.as_ref()?;
         let after = doc.outline.partition_point(|item| item.line <= self.scroll);
         after.checked_sub(1)

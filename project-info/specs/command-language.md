@@ -162,7 +162,7 @@ Shared conventions:
 
 Other UI commands (v1.0): `:toc`, `:page <n>`, `:export txt [path]`, `:sort <name|size|mtime|ext> [rev]`,
 `:hidden [on|off]`, `:reload`, `:help [cmd]`, `:settings [next|prev]` (T059), `:log` (session journal), `:messages` (message history),
-`:zoom <in|out|fit|width|page|10-800>`, `:rotate`, `:fullscreen` (image modal, T047; PDF Page view zoom & rotate, T129), `:window [file]` (desktop image and document windows, T123).
+`:zoom <in|out|fit|width|page|10-800>`, `:rotate`, `:fullscreen` (image modal, T047; PDF Page view zoom & rotate, T129/T131), `:window [file]` (desktop image and document windows, T123).
 v1.1 (T125, T130): `:cut`, `:copy`, `:paste` (OS file clipboard on desktop, internal staged list otherwise; runs engine `cp -r`/`mv`), `:trash` (runs engine `rm` on focused item), `:search-home <query>` (streams up to 1,000 home-folder matches into the output panel with reveal-on-open links), `:print [file]` (prints the original PDF unchanged via XDG Desktop Portal `Print` on Linux desktop with a CUPS IPP fallback dialog, or direct CUPS IPP with a confirmation naming printer and host in the TUI; respects `CUPS_SERVER`).
 v1.5: `:mark <glob>`, `:unmark [glob]`, `:undo`, `:redo`, `:bookmark`, `:jump`, `:bookmarks`, `:yank path|content`,
 `:git diff [path]`, `:git log [path]`, `:extract [dest]`, `:sort <col>` (table viewer).
@@ -199,8 +199,8 @@ v2.5 (Remote Extension): `:connect <ssh-alias|sftp://…|s3://…>`, `:disconnec
     and `:tabnew` alike. The window starts in the preview pane's view mode; a 9th window (document and image windows
     together) gives `too many windows`. With `image.open_in = "window"`, images open in an image window (T123).
     `:toc`, `:reload`, `:zoom`, `:rotate` and `:close` typed in the main window act on the most recently focused window, or give
-    `no document window is open`. `:view formatted|source|page|text|toggle` (T069, T129) sets the view mode of the preview pane (desktop, and the TUI
-    Explorer tab), the focused PDF document window (`page`/`text`/`toggle`), or the active document tab (TUI). Source-only files give
+    `no document window is open`. `:view formatted|source|page|text|toggle` (T069, T129, T131) sets the view mode of the preview pane (desktop, and the TUI
+    Explorer tab), the focused PDF document window (`page`/`text`/`toggle`), or the active document tab (TUI, where `:zoom` and `:rotate` also act on an active PDF Page-view tab). Source-only files give
     `only source view is available`; a bad argument gives `Usage: :view <formatted|source|page|text|toggle>`.
   - `:window <file>` (T123, desktop) resolves like `:open` and opens an image in an image window and a document in a document
     window. A directory, special file, archive or binary gives `cannot open <kind> in a window: <file>`. A bare `:window` opens the

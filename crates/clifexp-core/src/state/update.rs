@@ -65,10 +65,9 @@ fn update_event(state: &mut AppState, event: AppEvent) -> Vec<Effect> {
                 state.cli.paste(&text);
                 state.dirty = true;
                 if mode == CliMode::Filter {
-                    apply_cli_filter(state);
-                } else {
-                    return completion::refresh(state, false);
+                    return apply_cli_filter(state);
                 }
+                return completion::refresh(state, false);
             } else if explorer_file_list_focused(state) {
                 state.pending_paste_request = true;
                 state.dirty = true;
@@ -341,6 +340,12 @@ fn update_event(state: &mut AppState, event: AppEvent) -> Vec<Effect> {
             height_centipt,
             pixels_per_point_milli,
         } => doc_hosts::window_pdf_viewport(state, id, width_centipt, height_centipt, pixels_per_point_milli),
+        AppEvent::DocTabPdfViewport {
+            id,
+            width_centipt,
+            height_centipt,
+            pixels_per_point_milli,
+        } => doc_hosts::tab_pdf_viewport(state, id, width_centipt, height_centipt, pixels_per_point_milli),
         AppEvent::DocWindowPdfScroll { id, scroll_y_centipt } => {
             doc_hosts::window_pdf_scroll(state, id, scroll_y_centipt)
         }
@@ -1161,7 +1166,9 @@ fn edit_cli(state: &mut AppState, mode: CliMode, key: KeyInput) -> Vec<Effect> {
             _ => false,
         };
         if edited && mode == CliMode::Filter {
-            apply_cli_filter(state);
+            let effects = apply_cli_filter(state);
+            state.dirty = true;
+            return effects;
         }
         if moved {
             state.dirty = true;
@@ -1245,28 +1252,28 @@ fn edit_cli(state: &mut AppState, mode: CliMode, key: KeyInput) -> Vec<Effect> {
         }
         KeyCode::Backspace => {
             if state.cli.backspace() {
-                if mode == CliMode::Filter {
-                    apply_cli_filter(state);
-                }
                 state.dirty = true;
+                if mode == CliMode::Filter {
+                    return apply_cli_filter(state);
+                }
             }
             Vec::new()
         }
         KeyCode::Delete => {
             if state.cli.delete() {
-                if mode == CliMode::Filter {
-                    apply_cli_filter(state);
-                }
                 state.dirty = true;
+                if mode == CliMode::Filter {
+                    return apply_cli_filter(state);
+                }
             }
             Vec::new()
         }
         KeyCode::Char(ch) if no_ctrl_alt(key.modifiers) => {
             state.cli.push_char(ch);
-            if mode == CliMode::Filter {
-                apply_cli_filter(state);
-            }
             state.dirty = true;
+            if mode == CliMode::Filter {
+                return apply_cli_filter(state);
+            }
             Vec::new()
         }
         _ => Vec::new(),
@@ -1513,6 +1520,8 @@ pub(super) fn dispatch_action(state: &mut AppState, action: Action) -> Vec<Effec
                     let _ =
                         scroll_active_doc(state, |view, rows| view.scroll_by(page_step(rows, true), rows));
                 }
+            } else if doc_hosts::active_tab_is_pdf_page(state) {
+                return doc_hosts::active_tab_pdf_action(state, Action::HalfPageDown);
             } else {
                 let _ = scroll_active_doc(state, |view, rows| view.scroll_by(page_step(rows, true), rows));
             }
@@ -1529,6 +1538,8 @@ pub(super) fn dispatch_action(state: &mut AppState, action: Action) -> Vec<Effec
                     let _ =
                         scroll_active_doc(state, |view, rows| view.scroll_by(-page_step(rows, true), rows));
                 }
+            } else if doc_hosts::active_tab_is_pdf_page(state) {
+                return doc_hosts::active_tab_pdf_action(state, Action::HalfPageUp);
             } else {
                 let _ = scroll_active_doc(state, |view, rows| view.scroll_by(-page_step(rows, true), rows));
             }
@@ -1544,6 +1555,8 @@ pub(super) fn dispatch_action(state: &mut AppState, action: Action) -> Vec<Effec
                     let _ =
                         scroll_active_doc(state, |view, rows| view.scroll_by(page_step(rows, false), rows));
                 }
+            } else if doc_hosts::active_tab_is_pdf_page(state) {
+                return doc_hosts::active_tab_pdf_action(state, Action::PageDown);
             } else {
                 let _ = scroll_active_doc(state, |view, rows| view.scroll_by(page_step(rows, false), rows));
             }
@@ -1559,12 +1572,17 @@ pub(super) fn dispatch_action(state: &mut AppState, action: Action) -> Vec<Effec
                     let _ =
                         scroll_active_doc(state, |view, rows| view.scroll_by(-page_step(rows, false), rows));
                 }
+            } else if doc_hosts::active_tab_is_pdf_page(state) {
+                return doc_hosts::active_tab_pdf_action(state, Action::PageUp);
             } else {
                 let _ = scroll_active_doc(state, |view, rows| view.scroll_by(-page_step(rows, false), rows));
             }
             Vec::new()
         }
         Action::ScrollDown => {
+            if doc_hosts::active_tab_is_pdf_page(state) {
+                return doc_hosts::active_tab_pdf_action(state, Action::ScrollDown);
+            }
             if scroll_active_doc(state, |view, rows| view.scroll_by(1, rows)) {
                 return Vec::new();
             }
@@ -1581,6 +1599,9 @@ pub(super) fn dispatch_action(state: &mut AppState, action: Action) -> Vec<Effec
             Vec::new()
         }
         Action::ScrollUp => {
+            if doc_hosts::active_tab_is_pdf_page(state) {
+                return doc_hosts::active_tab_pdf_action(state, Action::ScrollUp);
+            }
             if scroll_active_doc(state, |view, rows| view.scroll_by(-1, rows)) {
                 return Vec::new();
             }
@@ -1594,6 +1615,9 @@ pub(super) fn dispatch_action(state: &mut AppState, action: Action) -> Vec<Effec
             Vec::new()
         }
         Action::ScrollTop => {
+            if doc_hosts::active_tab_is_pdf_page(state) {
+                return doc_hosts::active_tab_pdf_action(state, Action::ScrollTop);
+            }
             if scroll_active_doc(state, |view, rows| view.scroll_to(0, rows)) {
                 return Vec::new();
             }
@@ -1614,13 +1638,17 @@ pub(super) fn dispatch_action(state: &mut AppState, action: Action) -> Vec<Effec
             vec![state.explorer.request_load(path, selected)]
         }
         Action::ToggleToc if state.windows_supported => doc_hosts::focused_window_action(state, action),
-        Action::OpenFind
-        | Action::ReloadDoc
-        | Action::CloseWindow
-        | Action::DocZoomIn
-        | Action::DocZoomOut
-        | Action::DocZoomFit
-        | Action::DocRotate => doc_hosts::focused_window_action(state, action),
+        Action::OpenFind | Action::ReloadDoc | Action::CloseWindow => {
+            doc_hosts::focused_window_action(state, action)
+        }
+        Action::DocZoomIn | Action::DocZoomOut | Action::DocZoomFit | Action::DocRotate
+            if state.windows_supported =>
+        {
+            doc_hosts::focused_window_action(state, action)
+        }
+        Action::DocZoomIn | Action::DocZoomOut | Action::DocZoomFit | Action::DocRotate => {
+            doc_hosts::active_tab_pdf_action(state, action)
+        }
         Action::ClearSearch | Action::SearchNext | Action::SearchPrev if state.windows_supported => {
             doc_hosts::focused_window_action(state, action)
         }
@@ -1629,8 +1657,7 @@ pub(super) fn dispatch_action(state: &mut AppState, action: Action) -> Vec<Effec
             Vec::new()
         }
         Action::SearchNext | Action::SearchPrev => {
-            doc_hosts::step_active_tab_search(state, action == Action::SearchNext);
-            Vec::new()
+            doc_hosts::step_active_tab_search(state, action == Action::SearchNext)
         }
         Action::ToggleToc => doc_hosts::toggle_tab_toc(state),
         Action::ToggleView if state.windows_supported => doc_hosts::focused_window_action(state, action),
@@ -1701,6 +1728,9 @@ pub(super) fn dispatch_action(state: &mut AppState, action: Action) -> Vec<Effec
             Vec::new()
         }
         Action::ScrollBottom => {
+            if doc_hosts::active_tab_is_pdf_page(state) {
+                return doc_hosts::active_tab_pdf_action(state, Action::ScrollBottom);
+            }
             let _ = scroll_active_doc(state, |view, rows| view.scroll_to(usize::MAX, rows));
             Vec::new()
         }
@@ -1960,16 +1990,16 @@ fn history_move(state: &mut AppState, direction: NavMove) -> Vec<Effect> {
     vec![effect]
 }
 
-fn apply_cli_filter(state: &mut AppState) {
+fn apply_cli_filter(state: &mut AppState) -> Vec<Effect> {
     if doc_hosts::active_tab_search(state).is_some() {
         let query = state.cli.buffer.clone();
-        let _ = doc_hosts::search_active_tab(state, &query);
-        return;
+        return doc_hosts::search_active_tab(state, &query);
     }
     state.explorer.set_filter(&state.cli.buffer);
     let rows = ExplorerState::visible_rows(state.view_size());
     state.explorer.ensure_cursor_visible(rows);
     schedule_preview(state, false);
+    Vec::new()
 }
 
 fn enter_cli(state: &mut AppState, mode: CliMode) {
@@ -6857,6 +6887,250 @@ mod tests {
                 .iter()
                 .any(|eff| matches!(eff, Effect::RenderPdfThumbnails { .. }))
         );
+    }
+
+    #[test]
+    fn tui_pdf_tab_defaults_to_text_and_supports_page_view_navigation_zoom_scroll_rotate_and_search() {
+        use crate::pdf_raster::{PageSizePt, PdfDocumentInfo};
+        use crate::state::PdfZoom;
+        use clifexp_render::pdf::{PageRotation, PageText, PdfOutlineItem};
+
+        let mut state = AppState::new(PathBuf::from("/docs"));
+        state.windows_supported = false;
+        state.viewport_size = (100, 30);
+        let open_effects = update(
+            &mut state,
+            AppEvent::OpenTab {
+                path: PathBuf::from("/docs/manual.pdf"),
+                canonical: None,
+            },
+        );
+        let tab_id = state.tabs.active_id();
+        assert!(
+            open_effects
+                .iter()
+                .all(|e| !matches!(e, Effect::OpenPdfRaster { .. }))
+        );
+        let text_req = open_effects
+            .iter()
+            .find_map(|eff| match eff {
+                Effect::RenderDoc {
+                    host: DocHost::Tab(id),
+                    req,
+                    ..
+                } if *id == tab_id => Some(*req),
+                _ => None,
+            })
+            .expect("RenderDoc emitted for TUI PDF");
+        let TabKind::Document(doc) = &state.tabs.active_tab().kind else {
+            panic!("expected document tab");
+        };
+        assert_eq!(doc.view.mode, ViewMode::Text);
+
+        let texts: Vec<PageText> = (1..=4)
+            .map(|n| PageText::Text(format!("Page {n} body with needle-{n}.")))
+            .collect();
+        let _ = update(
+            &mut state,
+            AppEvent::DocRendered {
+                host: DocHost::Tab(tab_id),
+                req: text_req,
+                result: Ok(rendered(clifexp_render::pdf::layout(&texts, 100))),
+            },
+        );
+
+        let _ = command(&mut state, ":page 2");
+        let TabKind::Document(doc) = &state.tabs.active_tab().kind else {
+            panic!("expected document tab");
+        };
+        assert_eq!(doc.view.page_position(), Some((2, 4)));
+
+        let to_page = update(
+            &mut state,
+            AppEvent::Key(KeyInput::new(KeyCode::Char('v'), KeyModifiers::NONE)),
+        );
+        let open_req = to_page
+            .iter()
+            .find_map(|eff| match eff {
+                Effect::OpenPdfRaster {
+                    host: DocHost::Tab(id),
+                    req,
+                    ..
+                } if *id == tab_id => Some(*req),
+                _ => None,
+            })
+            .expect("OpenPdfRaster emitted on switching TUI PDF tab to Page view");
+
+        let vp_effects = update(
+            &mut state,
+            AppEvent::DocTabPdfViewport {
+                id: tab_id,
+                width_centipt: 100_000,
+                height_centipt: 54_000,
+                pixels_per_point_milli: 1000,
+            },
+        );
+        assert!(vp_effects.is_empty());
+
+        let opened_effects = update(
+            &mut state,
+            AppEvent::PdfOpened {
+                host: DocHost::Tab(tab_id),
+                req: open_req,
+                result: Ok(PdfDocumentInfo {
+                    page_sizes: vec![PageSizePt::from_pt(612.0, 792.0); 4],
+                    outline: vec![
+                        PdfOutlineItem {
+                            level: 1,
+                            title: "Start".to_owned(),
+                            page: 0,
+                        },
+                        PdfOutlineItem {
+                            level: 1,
+                            title: "Chapter 4".to_owned(),
+                            page: 3,
+                        },
+                    ],
+                }),
+            },
+        );
+        assert!(opened_effects.iter().any(|eff| matches!(
+            eff,
+            Effect::RenderPdfPages { host: DocHost::Tab(id), requests, .. }
+            if *id == tab_id && requests.first().map(|r| r.page) == Some(1)
+        )));
+        let TabKind::Document(doc) = &state.tabs.active_tab().kind else {
+            panic!("expected document tab");
+        };
+        assert_eq!(doc.view.mode, ViewMode::Page);
+        assert_eq!(doc.view.page_position(), Some((2, 4)));
+        assert_eq!(
+            doc.view.pdf.as_ref().map(|p| (p.single_page, p.zoom)),
+            Some((true, PdfZoom::FitPage))
+        );
+
+        let next_effects = update(
+            &mut state,
+            AppEvent::Key(KeyInput::new(KeyCode::Char(']'), KeyModifiers::NONE)),
+        );
+        assert!(
+            next_effects
+                .iter()
+                .any(|e| matches!(e, Effect::RenderPdfPages { .. }))
+        );
+        let TabKind::Document(doc) = &state.tabs.active_tab().kind else {
+            panic!("expected document tab");
+        };
+        assert_eq!(doc.view.page_position(), Some((3, 4)));
+
+        let _ = update(
+            &mut state,
+            AppEvent::Key(KeyInput::new(KeyCode::Char('['), KeyModifiers::NONE)),
+        );
+        let TabKind::Document(doc) = &state.tabs.active_tab().kind else {
+            panic!("expected document tab");
+        };
+        assert_eq!(doc.view.page_position(), Some((2, 4)));
+
+        let zoom_effects = command(&mut state, ":zoom 150%");
+        assert!(
+            zoom_effects
+                .iter()
+                .any(|e| matches!(e, Effect::RenderPdfPages { .. }))
+        );
+        let TabKind::Document(doc) = &state.tabs.active_tab().kind else {
+            panic!("expected document tab");
+        };
+        assert_eq!(doc.view.pdf.as_ref().map(|p| p.zoom), Some(PdfZoom::Percent(150)));
+        assert_eq!(doc.view.pdf.as_ref().map(|p| p.scroll_y_centipt), Some(0));
+
+        let _ = update(
+            &mut state,
+            AppEvent::Key(KeyInput::new(KeyCode::Char('j'), KeyModifiers::NONE)),
+        );
+        let TabKind::Document(doc) = &state.tabs.active_tab().kind else {
+            panic!("expected document tab");
+        };
+        let scrolled_y = doc.view.pdf.as_ref().map_or(0, |p| p.scroll_y_centipt);
+        assert!(scrolled_y > 0);
+        assert_eq!(doc.view.page_position(), Some((2, 4)));
+
+        let _ = update(
+            &mut state,
+            AppEvent::Key(KeyInput::new(KeyCode::Char('k'), KeyModifiers::NONE)),
+        );
+        let TabKind::Document(doc) = &state.tabs.active_tab().kind else {
+            panic!("expected document tab");
+        };
+        assert_eq!(doc.view.pdf.as_ref().map(|p| p.scroll_y_centipt), Some(0));
+
+        let fit_effects = update(
+            &mut state,
+            AppEvent::Key(KeyInput::new(KeyCode::Char('0'), KeyModifiers::NONE)),
+        );
+        assert!(
+            fit_effects
+                .iter()
+                .any(|e| matches!(e, Effect::RenderPdfPages { .. }))
+        );
+        let TabKind::Document(doc) = &state.tabs.active_tab().kind else {
+            panic!("expected document tab");
+        };
+        assert_eq!(doc.view.pdf.as_ref().map(|p| p.zoom), Some(PdfZoom::FitPage));
+
+        let rot_effects = update(
+            &mut state,
+            AppEvent::Key(KeyInput::new(KeyCode::Char('R'), KeyModifiers::SHIFT)),
+        );
+        assert!(
+            rot_effects
+                .iter()
+                .any(|e| matches!(e, Effect::RenderPdfPages { .. }))
+        );
+        let TabKind::Document(doc) = &state.tabs.active_tab().kind else {
+            panic!("expected document tab");
+        };
+        assert_eq!(
+            doc.view.pdf.as_ref().map(|p| p.rotation),
+            Some(PageRotation::Deg90)
+        );
+
+        let resize_effects = update(
+            &mut state,
+            AppEvent::DocTabPdfViewport {
+                id: tab_id,
+                width_centipt: 80_000,
+                height_centipt: 40_000,
+                pixels_per_point_milli: 1000,
+            },
+        );
+        assert!(
+            resize_effects
+                .iter()
+                .any(|e| matches!(e, Effect::RenderPdfPages { .. }))
+        );
+
+        for ch in "/needle-4".chars() {
+            let _ = update(
+                &mut state,
+                AppEvent::Key(KeyInput::new(KeyCode::Char(ch), KeyModifiers::NONE)),
+            );
+        }
+        let _ = update(
+            &mut state,
+            AppEvent::Key(KeyInput::new(KeyCode::Enter, KeyModifiers::NONE)),
+        );
+        let TabKind::Document(doc) = &state.tabs.active_tab().kind else {
+            panic!("expected document tab");
+        };
+        assert_eq!(doc.view.page_position(), Some((4, 4)));
+
+        let _ = command(&mut state, ":view text");
+        let TabKind::Document(doc) = &state.tabs.active_tab().kind else {
+            panic!("expected document tab");
+        };
+        assert_eq!(doc.view.mode, ViewMode::Text);
+        assert_eq!(doc.view.page_position(), Some((4, 4)));
     }
 
     #[test]

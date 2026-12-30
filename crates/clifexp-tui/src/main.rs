@@ -8,8 +8,10 @@ use std::sync::Arc;
 
 use clap::Parser;
 use clifexp_core::event::{self, AppEvent, TickThread};
+use clifexp_core::image::DecodeImageHandler;
+use clifexp_core::pdf_raster::TUI_PDF_CACHE_BYTES;
 use clifexp_core::runtime::EffectRuntime;
-use clifexp_core::state::{self, AppState, MessageLevel};
+use clifexp_core::state::{self, AppState, MessageLevel, TabKind};
 use clifexp_engine as _;
 use clifexp_platform::config::{self, LoadOutcome};
 use clifexp_platform::vfs::VfsRegistry;
@@ -164,7 +166,12 @@ fn run_ui(
         perf::spawn_replay(keys, interval, event_tx.clone(), Arc::clone(&recorder))?;
     }
     let tick = TickThread::spawn(event_tx.clone(), event::TICK_INTERVAL)?;
-    let mut runtime = EffectRuntime::new(&Arc::new(VfsRegistry::with_local()), event_tx)?;
+    let mut runtime = EffectRuntime::with_handlers(
+        &Arc::new(VfsRegistry::with_local()),
+        event_tx,
+        DecodeImageHandler::new(),
+        TUI_PDF_CACHE_BYTES,
+    )?;
 
     let initial_cwd = app.explorer.cwd.clone();
     app.explorer.pending_git_refresh = true;
@@ -188,15 +195,31 @@ fn run_ui(
         |s| s.dirty,
         |s| {
             let _ = images.poll();
-            if let Ok(size) = term.size()
-                && let Some(view_box) =
-                    ui::image_view_box(s, Rect::new(0, 0, size.width, size.height), &images)
-                && view_box != s.image_target
-            {
-                let _ = event_tx.send(AppEvent::ImageViewport {
-                    width: view_box.0,
-                    height: view_box.1,
-                });
+            if let Ok(size) = term.size() {
+                let frame_rect = Rect::new(0, 0, size.width, size.height);
+                if let Some(view_box) = ui::image_view_box(s, frame_rect, &images)
+                    && view_box != s.image_target
+                {
+                    let _ = event_tx.send(AppEvent::ImageViewport {
+                        width: view_box.0,
+                        height: view_box.1,
+                    });
+                }
+                if let Some((id, width_centipt, height_centipt, pixels_per_point_milli)) =
+                    ui::pdf_tab_viewport(s, frame_rect, &images)
+                    && let TabKind::Document(tab) = &s.tabs.active_tab().kind
+                    && tab.view.pdf.as_ref().is_some_and(|pdf| {
+                        pdf.viewport_centipt != (width_centipt, height_centipt)
+                            || pdf.pixels_per_point_milli != pixels_per_point_milli
+                    })
+                {
+                    let _ = event_tx.send(AppEvent::DocTabPdfViewport {
+                        id,
+                        width_centipt,
+                        height_centipt,
+                        pixels_per_point_milli,
+                    });
+                }
             }
             #[cfg(feature = "perf-hud")]
             let hud = recorder.summary();

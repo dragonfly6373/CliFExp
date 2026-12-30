@@ -9,11 +9,13 @@ Linux and macOS only (pty).
 Usage: cargo build --release -p clifexp-tui --features perf-hud
        python3 -I scripts/perf-replay.py target/release/clifexp-tui [--keys FILE] [--interval-ms 20] [--runs 3]
 """
-import argparse, csv, fcntl, os, select, struct, subprocess, sys, tempfile, termios, time
+import argparse, csv, fcntl, os, select, shutil, struct, subprocess, sys, tempfile, termios, time
 
 BUDGET_US = 16_000
 QUERY = b"\x1b[?u\x1b[c"
-DEFAULT_KEYS = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "tests", "fixtures", "perf", "replay-10k.keys")
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+DEFAULT_KEYS = os.path.join(ROOT, "tests", "fixtures", "perf", "replay-10k.keys")
+SAMPLE_PDF = os.path.join(ROOT, "tests", "fixtures", "docs", "sample.pdf")
 
 
 def make_dir(root, count):
@@ -21,6 +23,8 @@ def make_dir(root, count):
     os.mkdir(folder)
     for i in range(count):
         open(os.path.join(folder, f"file_{i:05d}.txt"), "w").close()
+    if os.path.exists(SAMPLE_PDF):
+        shutil.copy(SAMPLE_PDF, os.path.join(folder, "sample.pdf"))
     return folder
 
 

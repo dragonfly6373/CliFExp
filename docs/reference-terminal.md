@@ -90,6 +90,10 @@ Press a key below, or type a command after `:` on the command line. `:help <comm
 | `Tab` | Focus Contents | `:toc` |
 | `]` | Next Page | `:page +1` |
 | `[` | Previous Page | `:page -1` |
+| `+` `=` | Zoom In | `:zoom in` |
+| `-` | Zoom Out | `:zoom out` |
+| `0` | Cycle Fit Width / Fit Page | `:zoom fit` |
+| `R` | Rotate Clockwise | `:rotate` |
 | `q` | Close Tab | `:tabclose` |
 | `g g` | Top of Document | `:top` |
 

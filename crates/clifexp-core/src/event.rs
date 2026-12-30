@@ -208,6 +208,12 @@ pub enum AppEvent {
         height_centipt: u32,
         pixels_per_point_milli: u32,
     },
+    DocTabPdfViewport {
+        id: TabId,
+        width_centipt: u32,
+        height_centipt: u32,
+        pixels_per_point_milli: u32,
+    },
     DocWindowPdfScroll {
         id: DocWindowId,
         scroll_y_centipt: u32,

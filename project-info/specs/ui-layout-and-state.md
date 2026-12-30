@@ -214,7 +214,8 @@ drop columns in this order: perms, mtime, size.
 |---|---|
 | Explorer | `<cwd>` · `<n> items (<k> hidden)` · `filter: <q>` · ` <branch>` · `<sel n>` (v1.5) · job spinner |
 | Image modal | `<file> (<i>/<n>)` · `<W>×<H>` · `<protocol>` · `n/p: Next/Prev  Esc: Close` |
-| Document | `TAB <i>/<n>` · `<Kind>` · `Line <l>/<total> (<pct>%)` · `[page p/P]` (PDF) · `Ctrl+Tab: Next Tab  :q Close Tab` |
+| Document | `TAB <i>/<n>` · `<Kind>` · `Line <l>/<total> (<pct>%)` · `[page p/P]` (PDF Text) · `Ctrl+Tab: Next Tab  :q Close Tab` |
+| Document (PDF Page) | `TAB <i>/<n>` · `PDF` · `Page <p>/<P>` · `<zoom>` · `[<deg>°]` · `<protocol>` · `[match i/n]` · `Ctrl+Tab: Next Tab  :q Close Tab` |
 | Message | Overrides the line for 4 s (info) or until the next key (error). Color shows the level. |
 
 ## 6. Keymap (v1.0 defaults; remapping is out of scope until a config ADR adds it)
@@ -283,7 +284,10 @@ appears in both pages.
 | `t` | Toggle TOC (same as `:toc`, Markdown/HTML); showing it focuses it (T054) |
 | `Tab` | Swap focus between the TOC and the document (T054) |
 | `j/k`, `↓/↑`, `g`/`G`, `Enter`, `Esc` (TOC focused) | Move to the next / previous / first / last heading and scroll there; `Enter` jumps and returns focus; `Esc` returns focus |
+| `v` | Switch view mode: Formatted / Source (Markdown/HTML) or Page / Text (PDF; Text is the TUI default, T131) |
 | `]` / `[` | Next / previous page (PDF) |
+| `+`/`=` / `-` / `0` | Zoom in / out / toggle Fit Page & Fit Width (PDF Page view, T131) |
+| `R` | Rotate 90° clockwise (PDF Page view, T131) |
 | `Enter` (Output tab with result links) | Open the result on the cursor line (T058; the scroll keys move the cursor) |
 | `q` | Close tab |
 

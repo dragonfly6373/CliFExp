@@ -49,7 +49,9 @@ Size guards: text > 20 MB → only the first 20 MB is loaded, and a banner says 
   `Open to read the rest` button when truncated, and the header holds the `Source | Formatted` switch beside **Open in new window**;
   the window header holds the same switch. The TUI pane shows as many lines as fit and `Open to read the rest (Enter)` when more remain.
 - **PDF:** on the desktop the preview pane renders page 1 as a raster image at pane width (`PreviewContent::PdfPage`, T129)
-  with *Open to read the rest* when more pages remain; the TUI pane keeps the first-pages text peek (T056). A view switch runs an active search again on the new lines (T052).
+  with *Open to read the rest* when more pages remain; the TUI pane keeps the first-pages text peek (T056). TUI PDF document
+  tabs open in Text view by default and switch to Page view with `v` / `:view page` (T131). A view switch runs an active search
+  again on the new lines (T052).
 
 ## 2. Image Modal (FR-3.1 – 3.4)
 
@@ -242,6 +244,22 @@ PDF page rasterizer as built (T128, `clifexp_render::pdf_raster`, adr/0027):
   - **Search (`/`):** runs on the extracted text layer (`StyledDoc`) in parallel and jumps Page view to each match's page, showing
     `match i/n · Page p` in the find bar. Text view behaves as in v1.0.
   - **Preview pane:** desktop `LoadPreview` renders page 1 at pane pixel width (`PreviewContent::PdfPage`) with `Open to read the rest`.
+- **TUI Page view as built (T131, `clifexp_core::state::{pdf_view, doc_hosts}`, `crates/clifexp-tui/src/{image.rs, ui/doc.rs, ui/status.rs}`):**
+  - **Default & view toggle:** TUI PDF tabs open in `ViewMode::Text` by default (deferring `OpenPdfRaster` until Page view is
+    requested) and toggle `Page | Text` with `v` or `:view page|text|toggle`, preserving the current page across switches.
+  - **Single-page fitting & image protocols:** `PdfViewState::new_single_page()` shows one page at a time defaulting to `FitPage`
+    with zero desktop canvas padding, rendered through the `ImageView` pipeline of adr/0008 (Kitty, iTerm2, Sixel, half blocks,
+    or ASCII per the existing startup detection; tmux forces half blocks; `image.protocol = none` shows a hint to use Text view).
+    The TUI wires `EffectRuntime::with_handlers(..., TUI_PDF_CACHE_BYTES)` for the 64 MB byte-bounded worker LRU cache,
+    prefetching `current_page ± 1`.
+  - **Navigation, zoom, scroll, rotate & resize:** `]`/`[` and `:page N` change pages (resetting vertical scroll to the top);
+    `+`/`=`/`-`/`0` and `:zoom in|out|fit|width|page|<n>%` zoom (`0` toggles `FitPage` / `FitWidth` or returns from explicit zoom
+    to `FitPage`); `j`/`k`/`Ctrl+d`/`Ctrl+u`/`PgDn`/`PgUp`/`gg`/`G` scroll a zoomed page vertically within the tab; `R` /
+    `:rotate` rotates 90° clockwise; `/` search jumps to the matching page; `t` displays PDF `/Outlines` when present. Terminal
+    resizes report `AppEvent::DocTabPdfViewport`, re-fitting the page and clearing graphics overlays via `ImageView::end_frame()`
+    (emitting `KITTY_DELETE_ALL` and terminal clear on graphics protocols) without residue.
+  - **Status line:** shows `Page n/N`, the zoom label (e.g. `Fit Page (68%)` or `150%`), rotation when non-zero, and the active
+    image protocol. Failed pages show `page N could not be drawn` with `Text view may still work`.
 - **Corpus results (T128, 2026-12-30, release build, `cargo run --release --locked -p clifexp-render --example pdf_corpus_measure`):**
   - **ADR 0027 §1 Gate: PASS.** Unencrypted failures: `0 / 9` at 1× and `0 / 9` at 2× (limit `≤ 2`); `encrypted.pdf` kept its v1.0
     error at both scales; 1× median first page `1.95 ms` render-only / `2.03 ms` open+render (limit `< 500 ms`); 2× median first

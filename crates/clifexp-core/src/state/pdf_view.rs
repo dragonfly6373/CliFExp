@@ -197,8 +197,10 @@ pub struct PdfViewState {
     pub thumbnails: BTreeMap<usize, Arc<PageRenderResult>>,
     /// Last visible thumbnail range `(start, end)` reported by the UI.
     pub thumb_range: Option<(usize, usize)>,
-    /// Incremented whenever core updates `scroll_y_centipt` programmatically.
+    #[doc = "Incremented whenever core updates `scroll_y_centipt` programmatically."]
     pub scroll_revision: u64,
+    #[doc = "Whether this host shows one page at a time (TUI) instead of continuous scroll."]
+    pub single_page: bool,
 }
 
 impl Default for PdfViewState {
@@ -230,7 +232,75 @@ impl PdfViewState {
             thumbnails: BTreeMap::new(),
             thumb_range: None,
             scroll_revision: 0,
+            single_page: false,
         }
+    }
+
+    #[doc = "Creates a single-page loading PDF Page view state fitted to the tab."]
+    #[must_use]
+    pub fn new_single_page() -> Self {
+        Self {
+            zoom: PdfZoom::FitPage,
+            single_page: true,
+            ..Self::new()
+        }
+    }
+
+    #[doc = "Normalizes raw viewport centipoints and pixels-per-point into valid bounds."]
+    #[must_use]
+    pub const fn normalize_viewport(
+        width_centipt: u32,
+        height_centipt: u32,
+        ppp_milli: u32,
+    ) -> (u32, u32, u32) {
+        let width = if width_centipt < 6_400 {
+            6_400
+        } else {
+            width_centipt
+        };
+        let height = if height_centipt < 6_400 {
+            6_400
+        } else {
+            height_centipt
+        };
+        let ppp = if ppp_milli < 500 {
+            500
+        } else if ppp_milli > 8_000 {
+            8_000
+        } else {
+            ppp_milli
+        };
+        (width, height, ppp)
+    }
+
+    #[doc = "Logical scale factor for a rotated page inside the current viewport."]
+    #[must_use]
+    pub fn page_scale(&self, rotated: PageSizePt) -> f32 {
+        let (vp_w, vp_h) = self.viewport_pt();
+        if !self.single_page {
+            return self.zoom.scale_for(rotated, vp_w, vp_h);
+        }
+        let avail_w = vp_w.max(1.0);
+        let avail_h = vp_h.max(1.0);
+        let w = rotated.width_pt().max(1.0);
+        let h = rotated.height_pt().max(1.0);
+        match self.zoom {
+            PdfZoom::FitWidth => (avail_w / w).clamp(0.05, f32::from(PDF_ZOOM_MAX) / 100.0),
+            PdfZoom::FitPage => (avail_w / w)
+                .min(avail_h / h)
+                .clamp(0.05, f32::from(PDF_ZOOM_MAX) / 100.0),
+            PdfZoom::Percent(pct) => (f32::from(pct) / 100.0)
+                .clamp(f32::from(PDF_ZOOM_MIN) / 100.0, f32::from(PDF_ZOOM_MAX) / 100.0),
+        }
+    }
+
+    #[doc = "Scaled width and height in logical points of the current page."]
+    #[must_use]
+    pub fn current_page_size_pt(&self) -> Option<(f32, f32)> {
+        let size = self.page_sizes.get(self.current_page).copied()?;
+        let rotated = size.rotated(self.rotation);
+        let scale = self.page_scale(rotated);
+        Some((rotated.width_pt() * scale, rotated.height_pt() * scale))
     }
 
     /// Number of pages in the opened PDF.
@@ -290,8 +360,13 @@ impl PdfViewState {
                     self.scroll_y_centipt = 0;
                 } else {
                     self.current_page = self.current_page.min(self.page_sizes.len() - 1);
-                    let max_y = self.max_scroll_y();
-                    self.scroll_y_centipt = to_centipt(self.scroll_y().clamp(0.0, max_y));
+                    if !self.single_page && self.current_page > 0 && self.scroll_y_centipt == 0 {
+                        let target = self.current_page + 1;
+                        let _ = self.go_to_page(target);
+                    } else {
+                        let max_y = self.max_scroll_y();
+                        self.scroll_y_centipt = to_centipt(self.scroll_y().clamp(0.0, max_y));
+                    }
                 }
             }
             Err(message) => {
@@ -366,15 +441,22 @@ impl PdfViewState {
         (pages, total_height, content_width)
     }
 
-    /// Largest vertical scroll offset in logical points.
+    #[doc = "Largest vertical scroll offset in logical points."]
     #[must_use]
     pub fn max_scroll_y(&self) -> f32 {
+        if self.single_page {
+            let Some((_, page_h)) = self.current_page_size_pt() else {
+                return 0.0;
+            };
+            let (_, vp_h) = self.viewport_pt();
+            return (page_h - vp_h).max(0.0);
+        }
         let (_, total_height, _) = self.layout();
         let (_, vp_h) = self.viewport_pt();
         (total_height - vp_h).max(0.0)
     }
 
-    /// Effective zoom percentage of the current page.
+    #[doc = "Effective zoom percentage of the current page."]
     #[must_use]
     #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
     pub fn effective_zoom_percent(&self) -> u16 {
@@ -389,24 +471,27 @@ impl PdfViewState {
                 PdfZoom::FitWidth | PdfZoom::FitPage => 100,
             };
         };
-        let (vp_w, vp_h) = self.viewport_pt();
-        let scale = self.zoom.scale_for(size.rotated(self.rotation), vp_w, vp_h);
+        let scale = self.page_scale(size.rotated(self.rotation));
         (scale * 100.0).round().clamp(1.0, 1000.0) as u16
     }
 
-    /// Display zoom label such as `Fit Width (108%)` or `150%`.
+    #[doc = "Display zoom label such as Fit Width (108%) or 150%."]
     #[must_use]
     pub fn display_zoom_label(&self) -> String {
         self.zoom.label(self.effective_zoom_percent())
     }
 
-    /// Inclusive `(first, last)` zero-based indices of pages intersecting the current viewport.
+    #[doc = "Inclusive zero-based indices of pages intersecting the current viewport."]
     #[must_use]
     pub fn visible_range(&self) -> Option<(usize, usize)> {
-        let (pages, _, _) = self.layout();
-        if pages.is_empty() {
+        if self.page_sizes.is_empty() {
             return None;
         }
+        if self.single_page {
+            let page = self.current_page.min(self.page_sizes.len() - 1);
+            return Some((page, page));
+        }
+        let (pages, _, _) = self.layout();
         let scroll_y = self.scroll_y();
         let (_, vp_h) = self.viewport_pt();
         let bottom = scroll_y + vp_h.max(1.0);
@@ -423,13 +508,12 @@ impl PdfViewState {
         Some((first, last))
     }
 
-    /// Raster scale in thousandths of 1× for `page`, accounting for `HiDPI` and texture limits.
+    #[doc = "Raster scale in thousandths of 1x for page, accounting for `HiDPI` and texture limits."]
     #[must_use]
     pub fn raster_scale_milli(&self, page: usize) -> Option<u32> {
         let size = self.page_sizes.get(page).copied()?;
-        let (vp_w, vp_h) = self.viewport_pt();
         let rotated = size.rotated(self.rotation);
-        let logical = self.zoom.scale_for(rotated, vp_w, vp_h);
+        let logical = self.page_scale(rotated);
         let raster = logical * self.pixels_per_point().max(0.5);
         Some(clamped_scale_milli(rotated, raster))
     }
@@ -481,6 +565,16 @@ impl PdfViewState {
     }
 
     fn center_anchor(&self) -> Option<(usize, f32)> {
+        if self.single_page {
+            let (_, page_h) = self.current_page_size_pt()?;
+            let (_, vp_h) = self.viewport_pt();
+            let frac = if page_h <= vp_h {
+                0.5
+            } else {
+                ((self.scroll_y() + vp_h * 0.5) / page_h.max(1.0)).clamp(0.0, 1.0)
+            };
+            return Some((self.current_page, frac));
+        }
         let (pages, _, _) = self.layout();
         if pages.is_empty() {
             return None;
@@ -499,6 +593,22 @@ impl PdfViewState {
         let Some((page, frac)) = anchor else {
             return;
         };
+        if self.single_page {
+            if page >= self.page_sizes.len() {
+                return;
+            }
+            self.current_page = page;
+            let Some((_, page_h)) = self.current_page_size_pt() else {
+                self.scroll_y_centipt = 0;
+                return;
+            };
+            let (_, vp_h) = self.viewport_pt();
+            let max_y = (page_h - vp_h).max(0.0);
+            let new_y = (page_h * frac - vp_h * 0.5).clamp(0.0, max_y);
+            self.scroll_y_centipt = to_centipt(new_y);
+            self.scroll_revision = self.scroll_revision.wrapping_add(1);
+            return;
+        }
         let (pages, total_height, _) = self.layout();
         let Some(p) = pages.get(page) else {
             return;
@@ -552,13 +662,20 @@ impl PdfViewState {
         self.set_zoom(target)
     }
 
-    /// Cycles Fit Width / Fit Page, preserving the viewport anchor.
+    #[doc = "Cycles Fit Width and Fit Page while preserving the viewport anchor."]
     pub fn cycle_fit(&mut self) -> bool {
-        let target = self.zoom.cycle_fit();
+        let target = if self.single_page {
+            match self.zoom {
+                PdfZoom::FitPage => PdfZoom::FitWidth,
+                PdfZoom::FitWidth | PdfZoom::Percent(_) => PdfZoom::FitPage,
+            }
+        } else {
+            self.zoom.cycle_fit()
+        };
         self.set_zoom(target)
     }
 
-    /// Rotates every page 90 degrees clockwise, preserving the viewport anchor.
+    #[doc = "Rotates every page 90 degrees clockwise, preserving the viewport anchor."]
     pub fn rotate_cw(&mut self) {
         let anchor = self.center_anchor();
         self.rotation = self.rotation.next_cw();
@@ -567,12 +684,20 @@ impl PdfViewState {
         self.restore_anchor(anchor);
     }
 
-    /// Scrolls to the top of 1-based `page_number` (clamped); returns `true` when anything changed.
+    #[doc = "Navigates to 1-based `page_number` (clamped); returns true when anything changed."]
     pub fn go_to_page(&mut self, page_number: usize) -> bool {
-        let (pages, total_height, _) = self.layout();
-        if pages.is_empty() {
+        if self.page_sizes.is_empty() {
             return false;
         }
+        if self.single_page {
+            let index = page_number.clamp(1, self.page_sizes.len()) - 1;
+            let changed = self.current_page != index || self.scroll_y_centipt != 0;
+            self.current_page = index;
+            self.scroll_y_centipt = 0;
+            self.scroll_revision = self.scroll_revision.wrapping_add(1);
+            return changed;
+        }
+        let (pages, total_height, _) = self.layout();
         let index = page_number.clamp(1, pages.len()) - 1;
         let (_, vp_h) = self.viewport_pt();
         let max_y = (total_height - vp_h).max(0.0);
@@ -585,7 +710,7 @@ impl PdfViewState {
         changed
     }
 
-    /// Moves `delta` pages from `current_page` (clamped).
+    #[doc = "Moves delta pages from `current_page` (clamped)."]
     pub fn step_page(&mut self, delta: isize) -> bool {
         if self.page_sizes.is_empty() {
             return false;
@@ -595,12 +720,23 @@ impl PdfViewState {
         self.go_to_page(target)
     }
 
-    /// Scrolls vertically by `delta_pt` logical points (clamped); returns `true` when moved.
+    #[doc = "Scrolls vertically by `delta_pt` logical points (clamped); returns true when moved."]
     pub fn scroll_by_pt(&mut self, delta_pt: f32) -> bool {
-        let (pages, total_height, _) = self.layout();
-        if pages.is_empty() {
+        if self.page_sizes.is_empty() {
             return false;
         }
+        if self.single_page {
+            let max_y = self.max_scroll_y();
+            let next_y = (self.scroll_y() + delta_pt).clamp(0.0, max_y);
+            let next_centipt = to_centipt(next_y);
+            if next_centipt == self.scroll_y_centipt {
+                return false;
+            }
+            self.scroll_y_centipt = next_centipt;
+            self.scroll_revision = self.scroll_revision.wrapping_add(1);
+            return true;
+        }
+        let (pages, total_height, _) = self.layout();
         let (_, vp_h) = self.viewport_pt();
         let max_y = (total_height - vp_h).max(0.0);
         let next_y = (self.scroll_y() + delta_pt).clamp(0.0, max_y);
@@ -614,17 +750,35 @@ impl PdfViewState {
         true
     }
 
-    /// Scrolls to the very top of page 1.
+    #[doc = "Scrolls to the top of the current page or first page."]
     pub fn scroll_top(&mut self) -> bool {
+        if self.page_sizes.is_empty() {
+            return false;
+        }
+        if self.single_page && self.scroll_y_centipt > 0 {
+            self.scroll_y_centipt = 0;
+            self.scroll_revision = self.scroll_revision.wrapping_add(1);
+            return true;
+        }
         self.go_to_page(1)
     }
 
-    /// Scrolls to the bottom of the last page.
+    #[doc = "Scrolls to the bottom of the current page or last page."]
     pub fn scroll_bottom(&mut self) -> bool {
-        let (pages, total_height, _) = self.layout();
-        if pages.is_empty() {
+        if self.page_sizes.is_empty() {
             return false;
         }
+        if self.single_page {
+            let max_centipt = to_centipt(self.max_scroll_y());
+            if self.scroll_y_centipt < max_centipt {
+                self.scroll_y_centipt = max_centipt;
+                self.scroll_revision = self.scroll_revision.wrapping_add(1);
+                return true;
+            }
+            let last = self.page_sizes.len();
+            return self.go_to_page(last);
+        }
+        let (pages, total_height, _) = self.layout();
         let (_, vp_h) = self.viewport_pt();
         let max_centipt = to_centipt((total_height - vp_h).max(0.0));
         let last_page = pages.len() - 1;
@@ -635,7 +789,7 @@ impl PdfViewState {
         changed
     }
 
-    /// Records the user's manual scroll offset from the UI without forcing a scroll reset.
+    #[doc = "Records the manual scroll offset from the UI without forcing a scroll reset."]
     pub fn sync_scroll_from_ui(&mut self, scroll_y_centipt: u32) -> bool {
         let (pages, total_height, _) = self.layout();
         if pages.is_empty() {
@@ -651,11 +805,10 @@ impl PdfViewState {
         true
     }
 
-    /// Updates the canvas viewport geometry, preserving the scroll anchor on resize.
+    #[doc = "Updates the canvas viewport geometry, preserving the scroll anchor on resize."]
     pub fn set_viewport(&mut self, width_centipt: u32, height_centipt: u32, ppp_milli: u32) -> bool {
-        let width_centipt = width_centipt.max(6_400);
-        let height_centipt = height_centipt.max(6_400);
-        let ppp_milli = ppp_milli.clamp(500, 8_000);
+        let (width_centipt, height_centipt, ppp_milli) =
+            Self::normalize_viewport(width_centipt, height_centipt, ppp_milli);
         if self.viewport_centipt == (width_centipt, height_centipt)
             && self.pixels_per_point_milli == ppp_milli
         {
@@ -669,7 +822,7 @@ impl PdfViewState {
         };
         self.viewport_centipt = (width_centipt, height_centipt);
         self.pixels_per_point_milli = ppp_milli;
-        if size_changed && matches!(self.zoom, PdfZoom::FitWidth | PdfZoom::FitPage) {
+        if size_changed && (self.single_page || matches!(self.zoom, PdfZoom::FitWidth | PdfZoom::FitPage)) {
             self.restore_anchor(anchor);
         }
         true
@@ -809,5 +962,48 @@ mod tests {
         assert_eq!(pdf.effective_contents_mode(), PdfContentsMode::Outline);
         pdf.contents_mode = PdfContentsMode::Thumbnails;
         assert_eq!(pdf.effective_contents_mode(), PdfContentsMode::Thumbnails);
+    }
+
+    #[test]
+    fn single_page_mode_fits_zooms_scrolls_and_prefetches_neighbors() {
+        let mut pdf = PdfViewState::new_single_page();
+        assert!(pdf.single_page);
+        assert_eq!(pdf.zoom, PdfZoom::FitPage);
+        let req = pdf.begin_open(false);
+        assert!(pdf.finish_open(
+            req,
+            Ok(PdfDocumentInfo {
+                page_sizes: vec![PageSizePt::from_pt(612.0, 792.0); 4],
+                outline: Vec::new(),
+            })
+        ));
+        assert!(pdf.set_viewport(100_000, 54_000, 1000));
+        assert_eq!(pdf.effective_zoom_percent(), 68);
+        assert_eq!(pdf.max_scroll_y(), 0.0);
+        assert!(!pdf.scroll_by_pt(PDF_SCROLL_STEP));
+
+        assert!(pdf.go_to_page(2));
+        assert_eq!(pdf.visible_range(), Some((1, 1)));
+        let reqs: Vec<usize> = pdf.missing_page_requests().iter().map(|r| r.page).collect();
+        assert_eq!(reqs, vec![1, 2, 0]);
+
+        assert!(pdf.set_zoom(PdfZoom::Percent(150)));
+        assert!(pdf.max_scroll_y() > 0.0);
+        assert!(pdf.scroll_by_pt(PDF_SCROLL_STEP));
+        assert_eq!(pdf.current_page, 1);
+        assert!(pdf.scroll_y() > 0.0);
+
+        assert!(pdf.scroll_top());
+        assert_eq!(pdf.scroll_y(), 0.0);
+        assert_eq!(pdf.current_page, 1);
+        assert!(pdf.scroll_top());
+        assert_eq!(pdf.current_page, 0);
+
+        assert!(pdf.cycle_fit());
+        assert_eq!(pdf.zoom, PdfZoom::FitPage);
+        assert_eq!(pdf.scroll_y(), 0.0);
+        assert!(pdf.cycle_fit());
+        assert_eq!(pdf.zoom, PdfZoom::FitWidth);
+        assert!(pdf.max_scroll_y() > 0.0);
     }
 }

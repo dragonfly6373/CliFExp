@@ -1,0 +1,16 @@
+:open sample.pdf<Enter>
+v
+] ] [ [ ] [
++ + j j j j j k k k k k
++ j j j j <C-d> <C-u> k k k k
+R R R R
+0 0
+] + j j j k k k [ - 0
+] ] [ [ ] [
++ + j j j j k k k k 0
+v
+] [
+v
+] [
+:q<Enter>
+:q<Enter>

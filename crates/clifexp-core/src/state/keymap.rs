@@ -848,6 +848,31 @@ pub const DOCUMENT_TAB_BINDINGS: &[KeyBinding] = &[
         action: Action::PrevPage,
     },
     KeyBinding {
+        code: KeyCode::Char('+'),
+        modifiers: NONE,
+        action: Action::DocZoomIn,
+    },
+    KeyBinding {
+        code: KeyCode::Char('='),
+        modifiers: NONE,
+        action: Action::DocZoomIn,
+    },
+    KeyBinding {
+        code: KeyCode::Char('-'),
+        modifiers: NONE,
+        action: Action::DocZoomOut,
+    },
+    KeyBinding {
+        code: KeyCode::Char('0'),
+        modifiers: NONE,
+        action: Action::DocZoomFit,
+    },
+    KeyBinding {
+        code: KeyCode::Char('R'),
+        modifiers: NONE,
+        action: Action::DocRotate,
+    },
+    KeyBinding {
         code: KeyCode::Char('q'),
         modifiers: NONE,
         action: Action::CloseTab,

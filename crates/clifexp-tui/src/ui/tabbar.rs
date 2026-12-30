@@ -7,7 +7,7 @@ use ratatui::text::{Line, Span};
 use ratatui::widgets::Paragraph;
 
 use crate::ui::Theme;
-use clifexp_core::state::{AppState, TabKind};
+use clifexp_core::state::{AppState, TabKind, ViewMode};
 
 const EXPLORER_CWD_MAX: usize = 32;
 
@@ -37,7 +37,12 @@ pub fn render(state: &AppState, frame: &mut Frame<'_>, area: Rect, theme: &Theme
                     format!("{num}: Explorer {cwd}")
                 }
                 TabKind::Document(doc) => {
-                    if doc.view.loading {
+                    let loading = if doc.view.mode == ViewMode::Page {
+                        doc.view.pdf.as_ref().is_some_and(|pdf| pdf.loading)
+                    } else {
+                        doc.view.loading
+                    };
+                    if loading {
                         format!("{num}: {} *", tab.title)
                     } else {
                         format!("{num}: {}", tab.title)

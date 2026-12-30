@@ -593,12 +593,13 @@ fn rotate(state: &mut AppState) -> Vec<Effect> {
     if active_key_context(state) == KeyContext::ImageModal {
         return dispatch_action(state, Action::ImageRotate);
     }
-    if state.windows_supported
-        && let Some(id) = state.windows.last_focused()
-    {
-        return doc_hosts::window_action(state, id, Action::DocRotate);
+    if state.windows_supported {
+        if let Some(id) = state.windows.last_focused() {
+            return doc_hosts::window_action(state, id, Action::DocRotate);
+        }
+        return Vec::new();
     }
-    Vec::new()
+    doc_hosts::active_tab_pdf_action(state, Action::DocRotate)
 }
 
 fn zoom(state: &mut AppState, arg: Option<&str>) -> Vec<Effect> {
@@ -632,6 +633,22 @@ fn zoom(state: &mut AppState, arg: Option<&str>) -> Vec<Effect> {
             Some(text) => match text.trim_end_matches('%').parse::<u16>() {
                 Ok(percent) if (PDF_ZOOM_MIN..=PDF_ZOOM_MAX).contains(&percent) => {
                     doc_hosts::window_pdf_zoom(state, id, PdfZoom::Percent(percent))
+                }
+                _ => fail(state, ZOOM_USAGE),
+            },
+            None => fail(state, ZOOM_USAGE),
+        };
+    }
+    if !state.windows_supported && doc_hosts::active_tab_is_pdf_page(state) {
+        return match raw {
+            Some("in") => doc_hosts::active_tab_pdf_action(state, Action::DocZoomIn),
+            Some("out") => doc_hosts::active_tab_pdf_action(state, Action::DocZoomOut),
+            Some("fit") => doc_hosts::active_tab_pdf_action(state, Action::DocZoomFit),
+            Some("width") => doc_hosts::active_tab_pdf_zoom(state, PdfZoom::FitWidth),
+            Some("page") => doc_hosts::active_tab_pdf_zoom(state, PdfZoom::FitPage),
+            Some(text) => match text.trim_end_matches('%').parse::<u16>() {
+                Ok(percent) if (PDF_ZOOM_MIN..=PDF_ZOOM_MAX).contains(&percent) => {
+                    doc_hosts::active_tab_pdf_zoom(state, PdfZoom::Percent(percent))
                 }
                 _ => fail(state, ZOOM_USAGE),
             },

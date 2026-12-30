@@ -1,18 +1,20 @@
 use std::sync::OnceLock;
 
-use clifexp_core::state::{DocSearch, DocView, toc_columns};
+use clifexp_core::state::{DocSearch, DocView, ViewMode, toc_columns};
 use clifexp_render::doc::{SColor, SLine, SStyle, StyledDoc};
+use clifexp_render::pdf::PageRenderResult;
 use clifexp_render::search::{Hit, pieces};
 use ratatui::Frame;
-use ratatui::layout::Rect;
+use ratatui::layout::{Alignment, Constraint, Flex, Layout, Rect};
 use ratatui::style::{Color, Modifier, Style};
 use ratatui::text::{Line, Span};
-use ratatui::widgets::Paragraph;
+use ratatui::widgets::{Paragraph, Wrap};
 
 use unicode_width::{UnicodeWidthChar, UnicodeWidthStr};
 
 use super::Theme;
 use crate::ascii::quantize;
+use crate::image::{ImageView, Protocol};
 use crate::term_caps::ColorDepth;
 
 pub const LOADING_TEXT: &str = "Rendering…";
@@ -139,7 +141,29 @@ pub fn mark_row(frame: &mut Frame<'_>, area: Rect, line: usize, scroll: usize, s
     frame.buffer_mut().set_style(row, style);
 }
 
-pub fn render_view(frame: &mut Frame<'_>, area: Rect, view: &DocView, theme: &Theme, color: bool) {
+#[must_use]
+pub fn body_area(area: Rect, view: &DocView) -> Rect {
+    let mut area = area;
+    if view.banner.is_some() && area.height > 1 {
+        area.y += 1;
+        area.height -= 1;
+    }
+    if view.toc_visible {
+        let columns = u16::try_from(toc_columns(usize::from(area.width))).unwrap_or(area.width);
+        area.x += columns;
+        area.width = area.width.saturating_sub(columns);
+    }
+    area
+}
+
+pub fn render_view(
+    frame: &mut Frame<'_>,
+    area: Rect,
+    view: &DocView,
+    theme: &Theme,
+    color: bool,
+    images: &mut ImageView,
+) {
     let mut area = area;
     if let Some(banner) = &view.banner
         && area.height > 1
@@ -159,6 +183,10 @@ pub fn render_view(frame: &mut Frame<'_>, area: Rect, view: &DocView, theme: &Th
         area.x += columns;
         area.width -= columns;
     }
+    if view.mode == ViewMode::Page {
+        render_pdf_page(frame, area, view, theme, images);
+        return;
+    }
     match (&view.doc, &view.error) {
         (Some(doc), _) => render(frame, area, doc, view.scroll, &view.search, theme, color),
         (None, Some(error)) => {
@@ -177,6 +205,69 @@ pub fn render_view(frame: &mut Frame<'_>, area: Rect, view: &DocView, theme: &Th
     }
 }
 
+fn render_pdf_page(frame: &mut Frame<'_>, area: Rect, view: &DocView, theme: &Theme, images: &mut ImageView) {
+    if area.width == 0 || area.height == 0 {
+        return;
+    }
+    if images.support.protocol == Protocol::None {
+        let msg = if theme.ascii {
+            "image preview is off (image.protocol = none) - press v for Text view"
+        } else {
+            "image preview is off (image.protocol = none) — press v for Text view"
+        };
+        centered_lines(frame, area, vec![Line::styled(msg, theme.modal_hint)]);
+        return;
+    }
+    let Some(pdf) = view.pdf.as_deref() else {
+        let loading = if theme.ascii { "Rendering..." } else { LOADING_TEXT };
+        centered_lines(frame, area, vec![Line::styled(loading, theme.explorer_dim)]);
+        return;
+    };
+    if let Some(error) = &pdf.error {
+        centered_lines(frame, area, vec![Line::styled(error.as_str(), theme.msg_error)]);
+        return;
+    }
+    if pdf.loading || pdf.page_sizes.is_empty() {
+        let loading = if theme.ascii { "Rendering..." } else { LOADING_TEXT };
+        centered_lines(frame, area, vec![Line::styled(loading, theme.explorer_dim)]);
+        return;
+    }
+    let Some(cached) = pdf.rendered_pages.get(&pdf.current_page) else {
+        let loading = if theme.ascii { "Rendering..." } else { LOADING_TEXT };
+        centered_lines(frame, area, vec![Line::styled(loading, theme.explorer_dim)]);
+        return;
+    };
+    match cached.result.as_ref() {
+        PageRenderResult::Rendered(page) => {
+            images.render_pdf_page(pdf, &cached.result, page, area, frame.buffer_mut());
+        }
+        PageRenderResult::Placeholder(placeholder) => {
+            centered_lines(
+                frame,
+                area,
+                vec![
+                    Line::styled(placeholder.message.as_str(), theme.msg_warn),
+                    Line::styled(placeholder.hint, theme.explorer_dim),
+                    Line::styled("Press v for Text view", theme.modal_hint),
+                ],
+            );
+        }
+    }
+}
+
+fn centered_lines(frame: &mut Frame<'_>, area: Rect, lines: Vec<Line<'_>>) {
+    let height = u16::try_from(lines.len()).unwrap_or(area.height).min(area.height);
+    let [row] = Layout::vertical([Constraint::Length(height)])
+        .flex(Flex::Center)
+        .areas(area);
+    frame.render_widget(
+        Paragraph::new(lines)
+            .alignment(Alignment::Center)
+            .wrap(Wrap { trim: true }),
+        row,
+    );
+}
+
 fn render_toc(frame: &mut Frame<'_>, area: Rect, view: &DocView, theme: &Theme) {
     if area.width < 2 || area.height == 0 {
         return;
@@ -185,8 +276,22 @@ fn render_toc(frame: &mut Frame<'_>, area: Rect, view: &DocView, theme: &Theme) 
     let rule = if theme.ascii { "|" } else { "│" };
     let rows = usize::from(area.height);
     let mut lines = vec![Line::styled(clip(TOC_TITLE, text, theme), theme.explorer_header)];
-    let outline = view.doc.as_ref().map_or(&[][..], |doc| doc.outline.as_slice());
-    if outline.is_empty() {
+    let items: Vec<(u8, &str)> = if view.mode == ViewMode::Page {
+        view.pdf.as_deref().map_or_default(|pdf| {
+            pdf.outline
+                .iter()
+                .map(|item| (item.level, item.title.as_str()))
+                .collect()
+        })
+    } else {
+        view.doc.as_ref().map_or_default(|doc| {
+            doc.outline
+                .iter()
+                .map(|item| (item.level, item.title.as_str()))
+                .collect()
+        })
+    };
+    if items.is_empty() {
         lines.push(Line::styled(clip(TOC_EMPTY, text, theme), theme.explorer_dim));
     }
     let active = view.active_section();
@@ -197,9 +302,9 @@ fn render_toc(frame: &mut Frame<'_>, area: Rect, view: &DocView, theme: &Theme) 
         active.unwrap_or(0)
     };
     let first = focus.saturating_sub(visible - 1);
-    for (index, item) in outline.iter().enumerate().skip(first).take(visible) {
-        let indent = "  ".repeat(usize::from(item.level.saturating_sub(1)).min(4));
-        let label = clip(&format!("{indent}{}", item.title), text, theme);
+    for (index, (level, title)) in items.iter().enumerate().skip(first).take(visible) {
+        let indent = "  ".repeat(usize::from(level.saturating_sub(1)).min(4));
+        let label = clip(&format!("{indent}{title}"), text, theme);
         let style = if view.toc_focus && index == view.toc_cursor {
             theme.explorer_selected
         } else if Some(index) == active {
