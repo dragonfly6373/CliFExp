@@ -7,7 +7,7 @@
 - **Canonical KB Docs:** EvolusKB: none applicable (no Rust/TUI coverage, searched 2026-12-18). Upstream: —
 - **Local Specs & ADRs:** project-info/specs/product-scope.md, project-info/specs/quality-and-nfr.md; —
 - **Depends on:** T060, T061, T062, T063, T064
-- **Status:** Completed
+- **Status:** Completed (PO approved tagging v1.0.0 on 2026-12-29; Linux-only release)
 - **Builder:** auto
 - **Reviewer:** auto
 
@@ -17,9 +17,9 @@ Run the v1.0 Release Gate, then re-assess the v1.5 plan and provisional tasks (I
 
 ## Acceptance Criteria
 - [x] The traceability matrix is saved to specs/product-scope.md (new §6) with no unexplained gaps
-- [ ] The v1.0 gate criteria in plans/v1.0-mvp.md §4 are all checked with evidence (checked 2026-12-25; not all met, see the ledger)
+- [x] The v1.0 gate criteria in plans/v1.0-mvp.md §4 are all checked with evidence (Linux-only scope signed off by PO, 2026-12-29)
 - [x] plans/v1.5-power-cli.md is re-assessed: the provisional banner is removed or tasks are adjusted
-- [ ] The user approves tagging v1.0.0
+- [x] The user approves tagging v1.0.0 (approved 2026-12-29)
 
 ## Implementation Steps
 - [x] Build the matrix
@@ -63,3 +63,8 @@ Run the v1.0 Release Gate, then re-assess the v1.5 plan and provisional tasks (I
 - **Open:** (1) first runs of ci.yml, bench.yml and release.yml (a `workflow_dispatch` Release dry run) after the user
   pushes; (2) the `CARGO_REGISTRY_TOKEN` secret and `release` environment, only for crates.io; (3) the user approves the
   `v1.0.0` tag. Nothing was tagged or pushed.
+
+### 2026-12-29 — Antigravity Agent
+- **Verified:** PO approved closing T065 and tagging `v1.0.0` (Linux-only scope; macOS/Windows targets and skipped checks remain in `T127`).
+- **Changes:** Checked off v1.0 Phase 6 gate in `project-info/plans/v1.0-mvp.md` and `v1.0 MVP` in `project-info/plans/00-master-roadmap.md`; retired `T065` to `project-info/tasks/completed/`; created local git tag `v1.0.0`.
+- **Next:** Activate and implement `T125` (v1.1 Phase 6.5: Sidebar Search Home, Bookmarks, Entry Menu & OS Integration).
