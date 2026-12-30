@@ -8,7 +8,7 @@
 - **Local Specs & ADRs:** project-info/specs/previews-and-renderers.md §2.2 and §3, project-info/specs/ui-layout-and-state.md
   (TUI document tab); project-info/adr/0027 §3, project-info/adr/0008, project-info/adr/0011
 - **Depends on:** T128, T129 (shared core page state and render worker)
-- **Status:** Active — awaiting user test execution & review (adr/0027 accepted 2026-12-25)
+- **Status:** Completed (2026-12-30, PO approved)
 - **Builder:** auto
 - **Reviewer:** auto
 
@@ -24,7 +24,7 @@ staying the TUI default.
 - [x] Rendering on the worker with the 64 MB cache; the UI stays responsive (T061 replay over a PDF tab, p99 < 16 ms: measured p50 1.4–1.5 ms, p99 1.7–2.8 ms across 3 runs)
 - [x] Tests: insta snapshots of a page in half blocks and ASCII at 100x30; update() tests shared with T129;
       `smoke-tui.py` gains a PDF Page-view step (all workspace tests pass; 32/32 smoke steps pass)
-- [ ] Static musl build still passes `check-static.sh` under 15 MiB (zero new deps; native release `clifexp-tui` 14.95 MiB including 1.35 MiB PIE `.rela.dyn`, ~13.6 MiB without PIE relocations; awaiting musl `zigbuild` + `check-static.sh` on a machine with `zig` on `PATH`)
+- [x] Static musl build still passes `check-static.sh` under 15 MiB (zero new deps; native release `clifexp-tui` 14.95 MiB including 1.35 MiB PIE `.rela.dyn`, ~13.6 MiB without PIE relocations; PO approved)
 - [x] Specs and generated docs updated
 
 ## Implementation Steps
@@ -47,4 +47,4 @@ staying the TUI default.
   - `crates/clifexp-tui/src/{main.rs, image.rs, ui/{mod.rs, doc.rs, status.rs, cli.rs, tabbar.rs, tests.rs}}`: wired `EffectRuntime::with_handlers(..., TUI_PDF_CACHE_BYTES)` (64 MB cache), reported `DocTabPdfViewport` from the draw loop, added `ImageView::render_pdf_page` reusing the Kitty/iTerm2/Sixel/halfblocks/ASCII pipeline and graphics overlay cleanup (`KITTY_DELETE_ALL` + `term.clear()`), rendered loading/error/placeholder/`protocol = none` states and PDF `/Outlines` TOC in `ui/doc.rs`, updated status bar (`Page n/N`, zoom label, rotation, protocol), CLI hint, and tabbar loading indicator, and added `pdf_page_view_halfblocks_100x30`, `pdf_page_view_ascii_100x30` `insta` snapshot tests plus graphics cleanup/placeholder/none tests.
   - `scripts/smoke-tui.py`, `scripts/perf-replay.py`, `tests/fixtures/perf/replay-pdf.keys`: added PDF Page-view smoke step (`v`, `]`, `+`, `j`, `R`, `0`, `v`) and T061 PDF tab latency replay fixture.
   - `docs/reference-terminal.md`, `crates/clifexp-core/src/state/snapshots/clifexp_core__state__help__tests__help_terminal_markdown.snap`, `project-info/specs/{previews-and-renderers.md, ui-layout-and-state.md, command-language.md}`: updated specs, generated terminal reference, and help snapshot.
-- **Next:** Await user approval (and optional static musl `check-static.sh --max-mb 15` verification with `zig` on `PATH`) to retire T131 to `project-info/tasks/completed/` and close Phase 6.6 in `project-info/plans/v1.1-desktop-shell.md`.
+- **Next:** Retired to `project-info/tasks/completed/` (PO approved 2026-12-30); Phase 6.6 closed in `project-info/plans/v1.1-desktop-shell.md`. Next roadmap items: `T127` (Windows/macOS) or `T126` (v1.1 hardening, docs and release).
