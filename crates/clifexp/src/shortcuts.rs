@@ -103,7 +103,14 @@ mod tests {
         assert_eq!(all.iter().map(|s| s.rows.len()).sum::<usize>(), rows.len());
         let found = sections(&rows, Some("zoom"));
         let titles: Vec<ShortcutSection> = found.iter().map(|s| s.section).collect();
-        assert_eq!(titles, [ShortcutSection::View, ShortcutSection::ImageViewer]);
+        assert_eq!(
+            titles,
+            [
+                ShortcutSection::View,
+                ShortcutSection::ImageViewer,
+                ShortcutSection::Document,
+            ]
+        );
         assert!(sections(&rows, Some("nothing like this")).is_empty());
     }
 

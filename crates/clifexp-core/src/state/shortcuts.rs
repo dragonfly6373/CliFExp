@@ -153,6 +153,10 @@ impl Action {
             Self::ToggleView => "Formatted / Source View",
             Self::NextPage => "Next Page",
             Self::PrevPage => "Previous Page",
+            Self::DocZoomIn => "Zoom In",
+            Self::DocZoomOut => "Zoom Out",
+            Self::DocZoomFit => "Cycle Fit Width / Fit Page",
+            Self::DocRotate => "Rotate Clockwise",
             Self::CloseTab => "Close Tab",
             Self::OpenFind => "Find in Document",
             Self::ReloadDoc => "Reload Document",
@@ -215,6 +219,10 @@ impl Action {
             | Self::ToggleView
             | Self::NextPage
             | Self::PrevPage
+            | Self::DocZoomIn
+            | Self::DocZoomOut
+            | Self::DocZoomFit
+            | Self::DocRotate
             | Self::CloseTab
             | Self::OpenFind
             | Self::ReloadDoc

@@ -2,7 +2,7 @@ use std::collections::HashMap;
 
 use clifexp_core::event::AppEvent;
 use clifexp_core::state::{
-    Action, AppState, DocHost, DocWindow, DocWindowId, MessageLevel, Overlay, ViewModes, view_modes,
+    Action, AppState, DocHost, DocWindow, DocWindowId, MessageLevel, Overlay, ViewMode, ViewModes, view_modes,
 };
 use clifexp_render::doc::{DocKind, StyledDoc};
 use egui::{
@@ -15,6 +15,7 @@ use egui_material_icons::icons::{
 
 use super::doc_viewer;
 use super::header::{flat_icon, icon};
+use super::pdf_page_view::{self, PDF_FOOTER_HINTS, PdfWindowUi};
 use crate::input::KeyTranslator;
 use crate::theme::{self, ICON_SIZE};
 
@@ -37,6 +38,7 @@ pub struct WindowUi {
     reported: Option<(usize, usize)>,
     find_was_open: bool,
     wheel: f32,
+    pdf: PdfWindowUi,
 }
 
 #[derive(Debug, Default)]
@@ -137,7 +139,9 @@ fn window_contents(
             .show(ui, |ui| find_bar(ui, window, window_ui, intents));
     }
     window_ui.find_was_open = window.find_open;
-    if let Some(banner) = &window.view.banner {
+    if let Some(banner) = &window.view.banner
+        && window.view.mode != ViewMode::Page
+    {
         let _ = Panel::top(("doc-window-banner", id.raw()))
             .frame(
                 Frame::new()
@@ -158,32 +162,59 @@ fn window_contents(
                 .fill(palette.header)
                 .inner_margin(Margin::symmetric(12, 6)),
         )
-        .show(ui, |ui| footer(ui, window, prompt));
-    let toc = window.view.toc_visible
+        .show(ui, |ui| footer(ui, window, window_ui, prompt, intents));
+    let is_pdf_page = window.view.mode == ViewMode::Page && window.view.pdf.is_some();
+    let pdf_toc = window.view.toc_visible
         && ui.available_width() >= TOC_MIN_WIDTH
-        && window
-            .view
-            .doc
-            .as_ref()
-            .is_some_and(|doc| !doc.outline.is_empty());
-    if toc && let Some(doc) = &window.view.doc {
+        && window.view.pdf.as_ref().is_some_and(|pdf| pdf.page_count() > 0);
+    if pdf_toc && let Some(pdf) = &window.view.pdf {
         let _ = Panel::right(("doc-window-toc", id.raw()))
             .exact_size(TOC_WIDTH)
             .frame(Frame::new().fill(palette.window).inner_margin(Margin::same(12)))
-            .show(ui, |ui| contents(ui, window, doc, intents));
+            .show(ui, |ui| {
+                pdf_page_view::show_contents_panel(ui, window, pdf, &mut window_ui.pdf, intents);
+            });
+    } else {
+        let toc = window.view.toc_visible
+            && ui.available_width() >= TOC_MIN_WIDTH
+            && window
+                .view
+                .doc
+                .as_ref()
+                .is_some_and(|doc| !doc.outline.is_empty());
+        if toc && let Some(doc) = &window.view.doc {
+            let _ = Panel::right(("doc-window-toc", id.raw()))
+                .exact_size(TOC_WIDTH)
+                .frame(Frame::new().fill(palette.window).inner_margin(Margin::same(12)))
+                .show(ui, |ui| contents(ui, window, doc, intents));
+        }
     }
-    let _ = CentralPanel::default()
-        .frame(Frame::new().fill(palette.view))
-        .show(ui, |ui| body(ui, window, window_ui, intents));
+    if is_pdf_page && let Some(pdf) = &window.view.pdf {
+        let bg = pdf_page_view::canvas_background(ui.visuals());
+        let _ = CentralPanel::default()
+            .frame(Frame::new().fill(bg))
+            .show(ui, |ui| {
+                pdf_page_view::show_canvas(ui, window, pdf, &mut window_ui.pdf, intents);
+            });
+    } else {
+        let _ = CentralPanel::default()
+            .frame(Frame::new().fill(palette.view))
+            .show(ui, |ui| body(ui, window, window_ui, intents));
+    }
 }
 
 fn header(ui: &mut Ui, window: &DocWindow, intents: &mut Vec<AppEvent>) {
     let id = window.id;
-    let both = view_modes(&window.source.path) == ViewModes::Both;
+    let modes = view_modes(&window.source.path);
+    if modes == ViewModes::PageAndText {
+        pdf_header(ui, window, intents);
+        return;
+    }
+    let both = modes == ViewModes::Both;
     ui.horizontal(|ui| {
         let right = 2.0 * 36.0 + if both { SWITCH_WIDTH } else { 0.0 };
         ui.allocate_ui_with_layout(
-            vec2(ui.available_width() - right, 38.0),
+            vec2((ui.available_width() - right).max(60.0), 38.0),
             Layout::top_down(Align::Center),
             |ui| {
                 let _ = ui.add(Label::new(RichText::new(&window.title).strong()).truncate());
@@ -212,6 +243,60 @@ fn header(ui: &mut Ui, window: &DocWindow, intents: &mut Vec<AppEvent>) {
                         mode,
                     });
                 }
+            }
+        });
+    });
+}
+
+fn pdf_header(ui: &mut Ui, window: &DocWindow, intents: &mut Vec<AppEvent>) {
+    let id = window.id;
+    ui.horizontal(|ui| {
+        if let Some(mode) = doc_viewer::pdf_view_switch(ui, window.view.mode) {
+            intents.push(AppEvent::SetDocView {
+                host: Some(DocHost::Window(id)),
+                mode,
+            });
+        }
+        if window.view.mode == ViewMode::Page
+            && let Some(pdf) = &window.view.pdf
+        {
+            ui.add_space(6.0);
+            pdf_page_view::header_zoom_controls(ui, window, pdf, intents);
+        }
+        let right = 2.0 * 36.0;
+        let center_w = (ui.available_width() - right).max(60.0);
+        ui.allocate_ui_with_layout(vec2(center_w, 38.0), Layout::top_down(Align::Center), |ui| {
+            let _ = ui.add(Label::new(RichText::new(&window.title).strong()).truncate());
+            let subtitle = match (
+                window.source.path.parent(),
+                window.view.page_position().map(|(_, total)| total),
+            ) {
+                (Some(parent), Some(total)) => {
+                    let pages = if total == 1 {
+                        "1 page".to_owned()
+                    } else {
+                        format!("{total} pages")
+                    };
+                    format!("{} · {pages}", parent.to_string_lossy())
+                }
+                (Some(parent), None) => parent.to_string_lossy().into_owned(),
+                (None, Some(total)) => format!("{total} pages"),
+                (None, None) => String::new(),
+            };
+            if !subtitle.is_empty() {
+                let _ = ui.add(Label::new(RichText::new(subtitle).weak().small()).truncate());
+            }
+        });
+        ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+            let menu = ui
+                .add(Button::new(icon(ICON_MORE_VERT).size(ICON_SIZE)).frame_when_inactive(false))
+                .on_hover_text("Document menu");
+            let _ = Popup::menu(&menu).show(|ui| document_menu(ui, window, intents));
+            if flat_icon(ui, ICON_SEARCH, true, "Find (/)").clicked() {
+                intents.push(AppEvent::DocWindowAction {
+                    id,
+                    action: Action::OpenFind,
+                });
             }
         });
     });
@@ -303,14 +388,26 @@ fn find_bar(ui: &mut Ui, window: &DocWindow, window_ui: &mut WindowUi, intents: 
             }));
             edit.request_focus();
         }
+        let match_page = if window.view.mode == ViewMode::Page {
+            window.view.search.current_match().and_then(|found| {
+                let doc = window.view.doc.as_ref().filter(|d| !d.pages.is_empty())?;
+                Some(doc.pages.partition_point(|&start| start <= found.line).max(1))
+            })
+        } else {
+            None
+        };
         let count = match window.view.search.status() {
             Some(status) if window.view.search.matches.is_empty() => {
                 RichText::new(status).color(ui.visuals().error_fg_color)
             }
-            Some(status) => RichText::new(status).weak(),
+            Some(status) => match match_page {
+                Some(page) => RichText::new(format!("{status} · Page {page}")).weak(),
+                None => RichText::new(status).weak(),
+            },
             None => RichText::new(""),
         };
-        let _ = ui.add_sized(vec2(90.0, 20.0), Label::new(count.small()));
+        let count_w = if match_page.is_some() { 145.0 } else { 90.0 };
+        let _ = ui.add_sized(vec2(count_w, 20.0), Label::new(count.small()));
         let stepping = !window.view.search.matches.is_empty();
         if flat_icon(ui, ICON_KEYBOARD_ARROW_UP, stepping, "Previous match (N)").clicked() {
             intents.push(action(Action::SearchPrev));
@@ -326,7 +423,14 @@ fn find_bar(ui: &mut Ui, window: &DocWindow, window_ui: &mut WindowUi, intents: 
     });
 }
 
-fn footer(ui: &mut Ui, window: &DocWindow, prompt: Option<&str>) {
+fn footer(
+    ui: &mut Ui,
+    window: &DocWindow,
+    window_ui: &mut WindowUi,
+    prompt: Option<&str>,
+    intents: &mut Vec<AppEvent>,
+) {
+    let is_pdf_page = window.view.mode == ViewMode::Page && window.view.pdf.is_some();
     ui.horizontal(|ui| {
         if let Some(prompt) = prompt {
             let _ = ui.label(
@@ -335,9 +439,18 @@ fn footer(ui: &mut Ui, window: &DocWindow, prompt: Option<&str>) {
                     .small(),
             );
         } else {
-            let _ = ui.label(RichText::new(FOOTER_HINTS).weak().small());
+            let hints = if is_pdf_page {
+                PDF_FOOTER_HINTS
+            } else {
+                FOOTER_HINTS
+            };
+            let _ = ui.label(RichText::new(hints).weak().small());
         }
         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+            if is_pdf_page && let Some(pdf) = &window.view.pdf {
+                pdf_page_view::footer_controls(ui, window, pdf, &mut window_ui.pdf, intents);
+                return;
+            }
             let _ = ui.label(
                 RichText::new(position_label(window.view.position(window.rows)))
                     .weak()

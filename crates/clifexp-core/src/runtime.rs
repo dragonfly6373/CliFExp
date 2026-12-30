@@ -15,6 +15,7 @@ use crate::event::{
 use crate::export::ExportTextHandler;
 use crate::image::DecodeImageHandler;
 use crate::launch::OpenUrlHandler;
+use crate::pdf_raster::{DESKTOP_PDF_CACHE_BYTES, PdfRasterHandler};
 use crate::preview::LoadPreviewHandler;
 use crate::settings_store::SaveSettingsHandler;
 use crate::state::{DocHost, ImageHost};
@@ -34,6 +35,9 @@ pub struct EffectRuntime {
     command_cancels: Vec<CancelToken>,
     search_home_cancel: Option<CancelToken>,
     render_cancels: HashMap<DocHost, CancelToken>,
+    pdf_open_cancels: HashMap<DocHost, CancelToken>,
+    pdf_page_cancels: HashMap<DocHost, CancelToken>,
+    pdf_thumb_cancels: HashMap<DocHost, CancelToken>,
 }
 
 impl EffectRuntime {
@@ -54,6 +58,19 @@ impl EffectRuntime {
         event_tx: &Sender<AppEvent>,
         images: DecodeImageHandler,
     ) -> io::Result<Self> {
+        Self::with_handlers(vfs, event_tx, images, DESKTOP_PDF_CACHE_BYTES)
+    }
+
+    /// Like [`EffectRuntime::with_image_handler`], with an explicit PDF raster cache budget in bytes.
+    ///
+    /// # Errors
+    /// Returns an error when a worker thread cannot be spawned.
+    pub fn with_handlers(
+        vfs: &Arc<VfsRegistry>,
+        event_tx: &Sender<AppEvent>,
+        images: DecodeImageHandler,
+        pdf_cache_bytes: usize,
+    ) -> io::Result<Self> {
         let git_handler = LoadGitStatusHandler::new(Arc::clone(vfs));
         let git_cache = git_handler.cache();
         let mut registry = EffectRegistry::<Effect, AppEvent>::new();
@@ -66,6 +83,7 @@ impl EffectRuntime {
         registry.register(RunCommandHandler::new(Arc::clone(vfs)));
         registry.register(SearchHomeHandler::new(Arc::clone(vfs)));
         registry.register(RenderDocHandler::new(Arc::clone(vfs)));
+        registry.register(PdfRasterHandler::new(Arc::clone(vfs), pdf_cache_bytes));
         registry.register(ExportTextHandler::new(Arc::clone(vfs)));
         registry.register(SaveSettingsHandler);
         registry.register(OpenUrlHandler);
@@ -90,6 +108,9 @@ impl EffectRuntime {
             command_cancels: Vec::new(),
             search_home_cancel: None,
             render_cancels: HashMap::new(),
+            pdf_open_cancels: HashMap::new(),
+            pdf_page_cancels: HashMap::new(),
+            pdf_thumb_cancels: HashMap::new(),
         })
     }
 
@@ -99,10 +120,19 @@ impl EffectRuntime {
             Effect::Quit | Effect::SetWallpaper(_) => {}
             Effect::RenderDoc { host, .. } => {
                 let token = self.pool.submit(effect);
-                if let Some(prev) = self.render_cancels.insert(host, token) {
-                    prev.cancel();
-                }
-                self.render_cancels.retain(|_, token| token.in_use());
+                replace_doc_token(&mut self.render_cancels, host, token);
+            }
+            Effect::OpenPdfRaster { host, .. } => {
+                let token = self.pool.submit(effect);
+                replace_doc_token(&mut self.pdf_open_cancels, host, token);
+            }
+            Effect::RenderPdfPages { host, .. } => {
+                let token = self.pool.submit(effect);
+                replace_doc_token(&mut self.pdf_page_cancels, host, token);
+            }
+            Effect::RenderPdfThumbnails { host, .. } => {
+                let token = self.pool.submit(effect);
+                replace_doc_token(&mut self.pdf_thumb_cancels, host, token);
             }
             Effect::DecodeImage { host, .. } => {
                 let token = self.pool.submit(effect);
@@ -168,6 +198,13 @@ fn replace_token(slot: &mut Option<CancelToken>, token: CancelToken) {
 }
 
 fn replace_host_token(slots: &mut HashMap<ImageHost, CancelToken>, host: ImageHost, token: CancelToken) {
+    if let Some(prev) = slots.insert(host, token) {
+        prev.cancel();
+    }
+    slots.retain(|_, token| token.in_use());
+}
+
+fn replace_doc_token(slots: &mut HashMap<DocHost, CancelToken>, host: DocHost, token: CancelToken) {
     if let Some(prev) = slots.insert(host, token) {
         prev.cancel();
     }

@@ -105,6 +105,10 @@ Press a key below, or type a command after `:` on the command line. `:help <comm
 | `v` | Formatted / Source View | `:view toggle` |
 | `]` | Next Page | `:page +1` |
 | `[` | Previous Page | `:page -1` |
+| `+` `=` | Zoom In | `:zoom in` |
+| `-` | Zoom Out | `:zoom out` |
+| `0` | Cycle Fit Width / Fit Page | `:zoom fit` |
+| `R` | Rotate Clockwise | `:rotate` |
 | `r` | Reload Document | `:reload` |
 | `q` `Ctrl+w` | Close Window | `:close` |
 | `Esc` | Clear Search | `/` |
@@ -239,7 +243,7 @@ Commands that start with `:` act on CliFExp itself; type them on the command lin
 
 ### :view
 
-`:view <formatted|source|toggle>`: show Markdown or HTML formatted or as source.
+`:view <formatted|source|page|text|toggle>`: switch Markdown, HTML or PDF view mode.
 
 ### :page
 
@@ -279,11 +283,11 @@ Commands that start with `:` act on CliFExp itself; type them on the command lin
 
 ### :zoom
 
-`:zoom <in|out|fit|10-800>`: zoom the image in the image modal.
+`:zoom <in|out|fit|width|page|10-800>`: zoom the image viewer or PDF page view.
 
 ### :rotate
 
-`:rotate`: rotate the image a quarter turn clockwise.
+`:rotate`: rotate the image or PDF pages a quarter turn clockwise.
 
 ### :fullscreen
 

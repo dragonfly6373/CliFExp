@@ -19,6 +19,7 @@ use clifexp_platform::meta::{Entry, EntryKind};
 use clifexp_platform::vfs::{VPath, VfsCaps, VfsRegistry};
 use clifexp_render::classify::{self, OpenTarget};
 use clifexp_render::code::HighlightPatch;
+use clifexp_render::pdf::{PageRenderResult, PageRotation};
 use crossbeam_channel::{Receiver, RecvTimeoutError, Sender};
 
 use clifexp_engine::exec::{CommandOutcome, OutputLink, PromptRequest};
@@ -27,10 +28,11 @@ use crate::command::{CommandRequest, ReplyTx};
 use crate::doc::RenderedDoc;
 use crate::image::DecodedImage;
 use crate::input::KeyInput;
+use crate::pdf_raster::{PdfDocumentInfo, PdfPageRequest};
 use crate::preview::PreviewContent;
 use crate::state::{
-    Action, DocHint, DocHost, DocWindowId, FileClipboardOp, ImageHost, ImageWindowId, ReqId, SettingId,
-    TabId, ViewMode,
+    Action, DocHint, DocHost, DocWindowId, FileClipboardOp, ImageHost, ImageWindowId, PdfContentsMode,
+    PdfZoom, ReqId, SettingId, TabId, ViewMode,
 };
 
 pub const TICK_INTERVAL: Duration = Duration::from_millis(250);
@@ -152,6 +154,20 @@ pub enum AppEvent {
         req: ReqId,
         patch: HighlightPatch,
     },
+    PdfOpened {
+        host: DocHost,
+        req: ReqId,
+        result: Result<PdfDocumentInfo, String>,
+    },
+    PdfPageRendered {
+        host: DocHost,
+        req: ReqId,
+        page: usize,
+        scale_milli: u32,
+        rotation: PageRotation,
+        thumbnail: bool,
+        result: Arc<PageRenderResult>,
+    },
     DocWindowFocused(DocWindowId),
     DocWindowClosed(DocWindowId),
     DocWindowKey {
@@ -166,6 +182,7 @@ pub enum AppEvent {
     PreviewResized {
         cols: usize,
     },
+    PreviewPixelWidth(u32),
     SetDocView {
         host: Option<DocHost>,
         mode: ViewMode,
@@ -184,6 +201,33 @@ pub enum AppEvent {
     },
     DocWindowReveal(DocWindowId),
     DocWindowExport(DocWindowId),
+    DocWindowPdfViewport {
+        id: DocWindowId,
+        width_centipt: u32,
+        height_centipt: u32,
+        pixels_per_point_milli: u32,
+    },
+    DocWindowPdfScroll {
+        id: DocWindowId,
+        scroll_y_centipt: u32,
+    },
+    DocWindowPdfZoom {
+        id: DocWindowId,
+        zoom: PdfZoom,
+    },
+    DocWindowPdfGoPage {
+        id: DocWindowId,
+        page: usize,
+    },
+    DocWindowPdfContentsMode {
+        id: DocWindowId,
+        mode: PdfContentsMode,
+    },
+    DocWindowPdfThumbsVisible {
+        id: DocWindowId,
+        start: usize,
+        end: usize,
+    },
     ImageWindowFocused(ImageWindowId),
     ImageWindowClosed(ImageWindowId),
     ImageWindowKey {
@@ -346,6 +390,7 @@ pub enum Effect {
         theme: String,
         width: usize,
         mode: ViewMode,
+        pdf_preview_px: Option<u32>,
     },
     ClassifyOpen {
         req: ReqId,
@@ -393,6 +438,27 @@ pub enum Effect {
         snapshot: Option<Arc<[u8]>>,
         theme: String,
         hint: DocHint,
+    },
+    OpenPdfRaster {
+        host: DocHost,
+        req: ReqId,
+        path: VPath,
+        reload: bool,
+    },
+    RenderPdfPages {
+        host: DocHost,
+        req: ReqId,
+        path: VPath,
+        requests: Vec<PdfPageRequest>,
+        clear_cache: bool,
+    },
+    RenderPdfThumbnails {
+        host: DocHost,
+        req: ReqId,
+        path: VPath,
+        pages: Vec<usize>,
+        width_px: u32,
+        rotation: PageRotation,
     },
     ExportText {
         path: VPath,

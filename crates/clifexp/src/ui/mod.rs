@@ -9,6 +9,7 @@ mod header;
 mod image_modal;
 pub mod image_window;
 mod output_panel;
+pub mod pdf_page_view;
 mod preview;
 mod search;
 mod settings_page;
@@ -130,6 +131,8 @@ pub struct UiState {
     pub doc_windows: doc_window::DocWindowsUi,
     pub image_windows: image_window::ImageWindowsUi,
     pub preview_cols: Option<usize>,
+    pub preview_pixel_width: Option<u32>,
+    pub preview_pdf_texture: pdf_page_view::PreviewPdfTexture,
     pub panel_rows: Option<usize>,
 }
 
@@ -159,6 +162,8 @@ impl Default for UiState {
             doc_windows: doc_window::DocWindowsUi::default(),
             image_windows: image_window::ImageWindowsUi::default(),
             preview_cols: None,
+            preview_pixel_width: None,
+            preview_pdf_texture: pdf_page_view::PreviewPdfTexture::default(),
             panel_rows: None,
         }
     }

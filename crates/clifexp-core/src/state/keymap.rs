@@ -128,6 +128,14 @@ pub enum Action {
     NextPage,
     /// Move to the previous PDF page.
     PrevPage,
+    /// Zoom the PDF page view in by one step.
+    DocZoomIn,
+    /// Zoom the PDF page view out by one step.
+    DocZoomOut,
+    /// Cycle PDF page zoom between Fit Width and Fit Page.
+    DocZoomFit,
+    /// Rotate PDF pages 90 degrees clockwise.
+    DocRotate,
     /// Close the active document tab.
     CloseTab,
     /// Open the find bar of a document window.
@@ -224,6 +232,10 @@ impl Action {
         Self::ToggleView,
         Self::NextPage,
         Self::PrevPage,
+        Self::DocZoomIn,
+        Self::DocZoomOut,
+        Self::DocZoomFit,
+        Self::DocRotate,
         Self::CloseTab,
         Self::OpenFind,
         Self::ReloadDoc,
@@ -285,6 +297,10 @@ impl Action {
             Self::ToggleView => ":view toggle",
             Self::NextPage => ":page +1",
             Self::PrevPage => ":page -1",
+            Self::DocZoomIn => ":zoom in",
+            Self::DocZoomOut => ":zoom out",
+            Self::DocZoomFit => ":zoom fit",
+            Self::DocRotate => ":rotate",
             Self::CloseTab => ":tabclose",
             Self::OpenFind => "/",
             Self::ReloadDoc => ":reload",
@@ -930,6 +946,31 @@ pub const DOCUMENT_WINDOW_BINDINGS: &[KeyBinding] = &[
         code: KeyCode::Char('['),
         modifiers: NONE,
         action: Action::PrevPage,
+    },
+    KeyBinding {
+        code: KeyCode::Char('+'),
+        modifiers: NONE,
+        action: Action::DocZoomIn,
+    },
+    KeyBinding {
+        code: KeyCode::Char('='),
+        modifiers: NONE,
+        action: Action::DocZoomIn,
+    },
+    KeyBinding {
+        code: KeyCode::Char('-'),
+        modifiers: NONE,
+        action: Action::DocZoomOut,
+    },
+    KeyBinding {
+        code: KeyCode::Char('0'),
+        modifiers: NONE,
+        action: Action::DocZoomFit,
+    },
+    KeyBinding {
+        code: KeyCode::Char('R'),
+        modifiers: NONE,
+        action: Action::DocRotate,
     },
     KeyBinding {
         code: KeyCode::Char('r'),

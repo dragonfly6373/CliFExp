@@ -71,13 +71,16 @@ in `crates/clifexp/src/shell.rs`.
 - Floating overlays dim the Explorer viewport while keeping sidebar, header, tab bar, status bar, and CLI bar visible:
   - **Image preview modal** (`2_image_preview.png`): centered image with `<`/`>` arrows, floating zoom/fit/rotate/fullscreen pill toolbar, and bottom thumbnail filmstrip dock.
   - **Documents (adr/0023, PO decisions 2026-12-24; built by T051/T069/T074; design pages 4–7 `4_document_in_preview_pane.png`, `5_source_view_and_file_menu.png`, `6_document_window.png`, `7_document_window_source_view_and_menu.png`):** no floating document overlay and no document tabs on the desktop. Focusing a document previews it in the preview pane (formatted, capped, with a `Formatted | Source` switch and **Open in new window**). A double-click, right-click → Open (new Explorer entry context menu), `Enter`, `:open <file>` and `:tab <file>` open the document in its own window, with a header bar (Formatted | Source, title, find, `⋮` menu), a find bar, the `CONTENTS` panel and a hints footer (keys in adr/0023 §Decision 4). Markdown and HTML switch view mode with `v` or `:view`. The TUI keeps document tabs (PO, 2026-12-24).
-  - **Document windows as built (T074, `crates/clifexp/src/ui/doc_window.rs`):** one immediate viewport per document, 960×720
+  - **Document windows as built (T074, `crates/clifexp/src/ui/doc_window.rs`; PDF Page view T129, `crates/clifexp/src/ui/pdf_page_view.rs`):** one immediate viewport per document, 960×720
     logical px by default (minimum 360×240), titled `<file> — clifexp`. Opening a document that already has a window focuses it;
     at most 8 windows, counted together with image windows (the 9th gives `too many windows`). Regions: a header (title, parent folder, find button, `⋮`
-    menu with Reload `r`, Export as Text… (PDF documents, T056), Copy Path, Show in Explorer, Close `q`), the find bar under it
-    (`/`; `Enter`/`Shift+Enter` next/previous, `Esc` closes), the `CONTENTS` panel on the right (`t`, only when the window is at
-    least 720 px wide), the body (monospace rows with 16 px margins and a thin scrollbar; the wheel scrolls) and a footer with key
-    hints and `Line l / total · pct%`. A window keeps the bytes it rendered, so a resize re-wraps the same text and only `r`
+    menu with Reload `r`, Export as Text… (PDF documents, T056), Copy Path, Show in Explorer, Close `q`; for PDFs a left-aligned
+    `Page | Text` switch plus `-` / zoom menu / `+` / rotate controls in Page mode), the find bar under it
+    (`/`; `Enter`/`Shift+Enter` next/previous, `Esc` closes; in PDF Page view shows `match i/n · Page p` and jumps to the match's page),
+    the `CONTENTS` panel on the right (`t`, only when the window is at least 720 px wide; for PDFs shows `/Outlines` with an `Outline | Pages`
+    switch when present or lazy page thumbnails otherwise), the body (continuous rasterized pages on a neutral canvas for PDF Page view, or
+    monospace rows with 16 px margins and a thin scrollbar for text/Markdown/HTML/PDF Text view) and a footer with key
+    hints and `Line l / total · pct%` (or editable `Page [ n ] / N · <zoom>` for PDF Page view). Non-PDF windows keep the bytes they rendered, so a resize re-wraps the same text and only `r`
     re-reads the file. Closing the main window closes every document window without an extra prompt.
   - **Image windows (adr/0023 §Amendment 2026-12-25, T123, `crates/clifexp/src/ui/image_window.rs`; screenshots `8_image_window.png`, `9_image_window_light.png`):** an image can also open in
     its own OS window, 1024×768 logical px by default (minimum 360×280), titled `<file> (<i>/<n>) — clifexp`. It hosts the modal's
@@ -314,17 +317,19 @@ draws the same rows as segmented buttons (a combo box for Zoom) with the selecte
 | `l`, `→`, `Enter`, `Space` / `h`, `←` | Next / previous value (applied and saved at once; Zoom stops at 50% and 300%) |
 | `q` | Close the tab |
 
-### Document window (desktop, T074)
+### Document window (desktop, T074; PDF Page view T129)
 | Key | Action |
 |---|---|
-| `j/k`, `↓/↑` | Scroll a line |
+| `j/k`, `↓/↑` | Scroll a line (or step in PDF Page view) |
 | `Ctrl+D/U`, `PgDn/PgUp`, `Space` | Half page / page |
-| `gg` / `Home`, `G` / `End` | Top / bottom |
+| `gg` / `Home`, `G` / `End` | Top / bottom (first / last page in PDF Page view) |
 | `/` | Open the find bar (`:` and `/` do not reach the main CLI from a window) |
-| `n` / `N` | Next / previous match (matching arrives with T052) |
-| `t` | Toggle the `CONTENTS` panel |
-| `]` / `[` | Next / previous page (PDF, T056) |
-| `v` | Formatted / Source (document windows and TUI document tabs; Markdown/HTML only) |
+| `n` / `N` | Next / previous match (jumps to match's page in PDF Page view) |
+| `t` | Toggle the `CONTENTS` panel (PDF: outline or page thumbnails) |
+| `]` / `[` | Next / previous page (PDF, T056/T129) |
+| `+`/`=` / `-` / `0` / `Ctrl`+wheel | Zoom in / out / cycle Fit Width & Fit Page (PDF Page view, T129) |
+| `R` | Rotate 90° clockwise (PDF Page view, T129) |
+| `v` | Formatted / Source (Markdown/HTML) or Page / Text (PDF, T129) |
 | `r` | Reload from disk |
 | `q`, `Ctrl+W`, OS close button | Close the window |
 | `Esc` | Clear the search |

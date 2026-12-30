@@ -1,10 +1,16 @@
+use std::sync::Arc;
+
 use clifexp_core::event::AppEvent;
 use clifexp_core::preview::PreviewContent;
 use clifexp_core::state::{Action, AppState, MessageLevel, ViewModes, view_modes};
 use clifexp_platform::meta::EntryKind;
 use clifexp_render::classify::classify_by_extension;
 use clifexp_render::doc::StyledDoc;
-use egui::{Align, Grid, Layout, RichText, ScrollArea, Spinner, Ui};
+use clifexp_render::pdf::RenderedPage;
+use egui::{
+    Align, Color32, CornerRadius, Grid, Layout, Rect, RichText, ScrollArea, Sense, Spinner, Stroke,
+    StrokeKind, Ui, pos2, vec2,
+};
 use egui_material_icons::icons::ICON_OPEN_IN_NEW;
 
 use super::header::{flat_icon, icon};
@@ -95,17 +101,30 @@ pub fn show(ui: &mut Ui, state: &AppState, ui_state: &mut UiState, intents: &mut
     }
     ui.separator();
 
-    let cols = doc_viewer::columns(
-        ui.available_width() - ui.spacing().scroll.bar_width - ui.spacing().scroll.bar_outer_margin,
-        doc_viewer::char_width(ui),
-    );
+    let avail_w =
+        (ui.available_width() - ui.spacing().scroll.bar_width - ui.spacing().scroll.bar_outer_margin)
+            .max(1.0);
+    let cols = doc_viewer::columns(avail_w, doc_viewer::char_width(ui));
     if ui_state.preview_cols != Some(cols) {
         ui_state.preview_cols = Some(cols);
         intents.push(AppEvent::PreviewResized { cols });
     }
+    #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+    let width_px = ((avail_w * ui.ctx().pixels_per_point())
+        .round()
+        .clamp(160.0, 2048.0) as u32)
+        .div_ceil(32)
+        * 32;
+    if ui_state.preview_pixel_width != Some(width_px) {
+        ui_state.preview_pixel_width = Some(width_px);
+        intents.push(AppEvent::PreviewPixelWidth(width_px));
+    }
     let current = preview.path.as_ref().is_some_and(|p| p.path == target);
     match preview.content.as_ref().filter(|_| current) {
         Some(PreviewContent::Document { doc, truncated }) => document_peek(ui, doc, *truncated, intents),
+        Some(PreviewContent::PdfPage { page, total_pages }) => {
+            pdf_page_peek(ui, page, *total_pages, ui_state, intents);
+        }
         Some(content) => body(ui, content, ui_state, kind.icon),
         None => {
             ui.add_space(16.0);
@@ -115,6 +134,61 @@ pub fn show(ui: &mut Ui, state: &AppState, ui_state: &mut UiState, intents: &mut
             });
         }
     }
+}
+
+fn pdf_page_peek(
+    ui: &mut Ui,
+    page: &Arc<RenderedPage>,
+    total_pages: usize,
+    ui_state: &mut UiState,
+    intents: &mut Vec<AppEvent>,
+) {
+    let tex_id = ui_state.preview_pdf_texture.get_or_upload(ui.ctx(), page).id();
+    let palette = theme::palette(ui.visuals());
+    ScrollArea::vertical()
+        .id_salt("preview-pdf-page")
+        .auto_shrink([false, false])
+        .show(ui, |ui| {
+            ui.add_space(6.0);
+            #[allow(clippy::cast_precision_loss)]
+            let aspect = page.height.max(1) as f32 / page.width.max(1) as f32;
+            let width = (ui.available_width() - 8.0).max(64.0);
+            let height = (width * aspect).max(64.0);
+            let (rect, _) = ui.allocate_exact_size(vec2(width, height), Sense::hover());
+            ui.painter().rect_filled(rect, CornerRadius::ZERO, Color32::WHITE);
+            let uv = Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0));
+            ui.painter().image(tex_id, rect, uv, Color32::WHITE);
+            ui.painter().rect_stroke(
+                rect,
+                CornerRadius::ZERO,
+                Stroke::new(1.0, palette.border),
+                StrokeKind::Outside,
+            );
+            ui.add_space(8.0);
+            let page_info = if total_pages <= 1 {
+                "Page 1 of 1".to_owned()
+            } else {
+                format!("Page 1 of {total_pages}")
+            };
+            ui.horizontal(|ui| {
+                let _ = ui.label(RichText::new(page_info).weak().small());
+                if total_pages > 1 {
+                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                        if ui
+                            .add(
+                                egui::Button::new(RichText::new("Open to read the rest").weak())
+                                    .frame_when_inactive(false),
+                            )
+                            .on_hover_text("Open in new window (Enter)")
+                            .clicked()
+                        {
+                            intents.push(AppEvent::Action(Action::OpenSelected));
+                        }
+                    });
+                }
+            });
+            ui.add_space(8.0);
+        });
 }
 
 fn document_peek(ui: &mut Ui, doc: &StyledDoc, truncated: bool, intents: &mut Vec<AppEvent>) {
@@ -244,7 +318,7 @@ fn body(ui: &mut Ui, content: &PreviewContent, ui_state: &mut UiState, file_icon
                     }
                 });
         }
-        PreviewContent::Document { .. } => {}
+        PreviewContent::Document { .. } | PreviewContent::PdfPage { .. } => {}
         PreviewContent::Error(message) => {
             ui.add_space(12.0);
             ui.label(RichText::new(message).color(theme::message_color(MessageLevel::Error)));

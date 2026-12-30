@@ -18,6 +18,7 @@ mod image_windows;
 mod keymap;
 mod output_links;
 mod output_panel;
+mod pdf_view;
 mod req;
 mod settings;
 mod shortcuts;
@@ -45,6 +46,10 @@ pub use keymap::{
     EXPLORER_BINDINGS, EXPLORER_CHORDS, GLOBAL_BINDINGS, GLOBAL_CHORDS, IMAGE_MODAL_BINDINGS, KeyBinding,
     KeyContext, OUTPUT_PANEL_BINDINGS, OUTPUT_PANEL_CHORDS, PENDING_KEY_TIMEOUT, PendingKey,
     SETTINGS_BINDINGS, bindings_for, chords_for, is_chord_prefix, lookup_chord, lookup_key,
+};
+pub use pdf_view::{
+    CachedPdfPage, DEFAULT_PDF_VIEWPORT_CENTIPT, PDF_CANVAS_PAD, PDF_PAGE_GAP, PDF_SCROLL_STEP, PDF_ZOOM_MAX,
+    PDF_ZOOM_MIN, PDF_ZOOM_STEPS, PageLayout, PdfContentsMode, PdfViewState, PdfZoom,
 };
 pub use req::{ReqId, ReqSlot};
 pub use settings::{SettingId, choices as setting_choices, current as setting_current, settings_for};

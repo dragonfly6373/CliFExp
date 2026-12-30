@@ -91,6 +91,13 @@ pub struct RenderedPage {
     pub rgba: Vec<u8>,
 }
 
+impl RenderedPage {
+    #[must_use]
+    pub const fn byte_len(&self) -> usize {
+        self.rgba.len()
+    }
+}
+
 impl fmt::Debug for RenderedPage {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("RenderedPage")
@@ -176,6 +183,14 @@ impl PageRenderResult {
         match self {
             Self::Rendered(_) => None,
             Self::Placeholder(placeholder) => Some(placeholder),
+        }
+    }
+
+    #[must_use]
+    pub const fn byte_len(&self) -> usize {
+        match self {
+            Self::Rendered(page) => page.byte_len(),
+            Self::Placeholder(_) => 0,
         }
     }
 }

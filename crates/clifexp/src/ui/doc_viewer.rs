@@ -245,6 +245,31 @@ pub fn view_switch(ui: &mut Ui, current: ViewMode) -> Option<ViewMode> {
             let label = match mode {
                 ViewMode::Formatted => "Formatted",
                 ViewMode::Source => "Source",
+                ViewMode::Page => "Page",
+                ViewMode::Text => "Text",
+            };
+            let hint = format!("Show the {} view (v)", mode.name());
+            if ui
+                .add(Button::selectable(mode == current, label).small())
+                .on_hover_text(hint)
+                .clicked()
+                && mode != current
+            {
+                picked = Some(mode);
+            }
+        }
+    });
+    picked
+}
+
+pub fn pdf_view_switch(ui: &mut Ui, current: ViewMode) -> Option<ViewMode> {
+    let mut picked = None;
+    ui.scope(|ui| {
+        ui.spacing_mut().item_spacing.x = 0.0;
+        for mode in [ViewMode::Page, ViewMode::Text] {
+            let label = match mode {
+                ViewMode::Page => "Page",
+                _ => "Text",
             };
             let hint = format!("Show the {} view (v)", mode.name());
             if ui

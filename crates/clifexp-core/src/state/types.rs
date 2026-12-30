@@ -994,6 +994,8 @@ pub struct PreviewState {
     pub doc: DocView,
     /// Text width of the pane in cells reported by the desktop; 0 means the TUI rule ([`preview_pane_columns`]).
     pub cols: usize,
+    /// Pixel width of the pane reported by the desktop for PDF first-page raster previews.
+    pub pixel_width: u32,
 }
 
 /// Columns of the TUI preview pane in a viewport `width` cells wide (40%).
@@ -1186,6 +1188,7 @@ impl ExplorerState {
                 pinned: None,
                 doc: DocView::new(ViewMode::Formatted),
                 cols: 0,
+                pixel_width: 0,
             },
             row_cache: RefCell::new(None),
             matcher: RefCell::new(None),

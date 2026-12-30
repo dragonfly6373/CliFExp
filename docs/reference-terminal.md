@@ -217,7 +217,7 @@ Commands that start with `:` act on CliFExp itself; type them on the command lin
 
 ### :view
 
-`:view <formatted|source|toggle>`: show Markdown or HTML formatted or as source.
+`:view <formatted|source|page|text|toggle>`: switch Markdown, HTML or PDF view mode.
 
 ### :page
 
@@ -257,11 +257,11 @@ Commands that start with `:` act on CliFExp itself; type them on the command lin
 
 ### :zoom
 
-`:zoom <in|out|fit|10-800>`: zoom the image in the image modal.
+`:zoom <in|out|fit|width|page|10-800>`: zoom the image viewer or PDF page view.
 
 ### :rotate
 
-`:rotate`: rotate the image a quarter turn clockwise.
+`:rotate`: rotate the image or PDF pages a quarter turn clockwise.
 
 ### :fullscreen
 

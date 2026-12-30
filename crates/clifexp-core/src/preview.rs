@@ -10,7 +10,9 @@ pub use clifexp_render::classify::{ImageFormat, parse_image_header};
 use clifexp_render::classify::{OpenTarget, classify_by_extension};
 use clifexp_render::code::{CodeStyle, highlight_head};
 use clifexp_render::doc::{SLine, StyledDoc};
-use clifexp_render::pdf::{PageText, PdfBackend, PdfExtract};
+use clifexp_render::pdf::{
+    HayroRaster, PageRenderResult, PageRotation, PageText, PdfBackend, PdfExtract, PdfRaster, RenderedPage,
+};
 use clifexp_render::{html, markdown, pdf};
 use crossbeam_channel::Sender;
 
@@ -54,6 +56,10 @@ pub enum PreviewContent {
         doc: Arc<StyledDoc>,
         truncated: bool,
     },
+    PdfPage {
+        page: Arc<RenderedPage>,
+        total_pages: usize,
+    },
     Image {
         format: ImageFormat,
         width: u32,
@@ -86,6 +92,7 @@ impl EffectHandler<Effect, AppEvent> for LoadPreviewHandler {
             theme,
             width,
             mode,
+            pdf_preview_px,
         } = effect
         else {
             return false;
@@ -94,6 +101,18 @@ impl EffectHandler<Effect, AppEvent> for LoadPreviewHandler {
             return true;
         }
         let style = CodeStyle::named(theme);
+        if let Some(width_px) = pdf_preview_px
+            && let Some(content) = peek_pdf_page(&self.vfs, path, *width_px, PREVIEW_PDF_BUDGET, cancel)
+        {
+            if !cancel.is_cancelled() {
+                let _ = tx.send(AppEvent::PreviewLoaded {
+                    req: *req,
+                    path: path.clone(),
+                    result: Ok(content),
+                });
+            }
+            return true;
+        }
         if let Some(content) = peek_pdf(&self.vfs, path, *width, PREVIEW_PDF_BUDGET, cancel) {
             let _ = tx.send(AppEvent::PreviewLoaded {
                 req: *req,
@@ -124,6 +143,54 @@ impl EffectHandler<Effect, AppEvent> for LoadPreviewHandler {
 pub const PREVIEW_MAX_PDF_BYTES: u64 = 32 * 1024 * 1024;
 pub const PREVIEW_PDF_PAGES: usize = 3;
 pub const PREVIEW_PDF_BUDGET: Duration = Duration::from_secs(2);
+
+#[must_use]
+pub fn peek_pdf_page(
+    registry: &VfsRegistry,
+    path: &VPath,
+    width_px: u32,
+    budget: Duration,
+    cancel: &CancelToken,
+) -> Option<PreviewContent> {
+    if !crate::doc::is_pdf(&path.path) {
+        return None;
+    }
+    let vfs = registry.resolve(path).ok()?;
+    let size = vfs.metadata(&path.path).ok()?.size;
+    if size > PREVIEW_MAX_PDF_BYTES {
+        return None;
+    }
+    let bytes = crate::doc::read_pdf_bytes(vfs.as_ref(), &path.path).ok()?;
+    if cancel.is_cancelled() {
+        return None;
+    }
+    let raster = HayroRaster::with_timeout(budget);
+    Some(pdf_page_peek(&raster, bytes, width_px))
+}
+
+#[must_use]
+pub fn pdf_page_peek(backend: &dyn PdfRaster, bytes: Vec<u8>, width_px: u32) -> PreviewContent {
+    let mut doc = match backend.open(Arc::new(bytes)) {
+        Ok(doc) => doc,
+        Err(message) => return PreviewContent::Error(message),
+    };
+    let total_pages = doc.page_count();
+    let Some(first_size) = doc.page_sizes().first().copied() else {
+        return PreviewContent::Error(crate::doc::PDF_NO_PAGES.to_owned());
+    };
+    #[allow(clippy::cast_precision_loss)]
+    let target_w = width_px.clamp(120, 2048) as f32;
+    let scale = (target_w / first_size.width_pt.max(1.0)).clamp(0.1, 4.0);
+    match doc.render(0, scale, PageRotation::Deg0) {
+        PageRenderResult::Rendered(page) => PreviewContent::PdfPage {
+            page: Arc::new(page),
+            total_pages,
+        },
+        PageRenderResult::Placeholder(placeholder) => {
+            PreviewContent::Error(format!("{} — {}", placeholder.message, placeholder.hint))
+        }
+    }
+}
 
 #[must_use]
 pub fn peek_pdf(
@@ -793,6 +860,7 @@ mod tests {
             theme: "terminal".to_owned(),
             width: 40,
             mode: ViewMode::Formatted,
+            pdf_preview_px: None,
         });
 
         let ev = rx.recv_timeout(Duration::from_secs(1)).unwrap();

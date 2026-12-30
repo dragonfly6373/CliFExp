@@ -5,6 +5,7 @@ pub mod export;
 pub mod image;
 pub mod input;
 pub mod launch;
+pub mod pdf_raster;
 pub mod preview;
 pub mod runtime;
 pub mod settings_store;

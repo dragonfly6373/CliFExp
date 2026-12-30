@@ -4,10 +4,12 @@ use std::sync::Arc;
 use clifexp_platform::vfs::VPath;
 use clifexp_render::code::HighlightPatch;
 use clifexp_render::doc::DocKind;
+use clifexp_render::pdf::{PageRenderResult, PageRotation};
 
 use crate::doc::RenderedDoc;
 use crate::event::Effect;
 use crate::input::{KeyCode, KeyInput, KeyModifiers};
+use crate::pdf_raster::{PDF_THUMBNAIL_WIDTH_PX, PdfDocumentInfo};
 use crate::preview::PreviewContent;
 use crate::state::doc_view::{DocSearch, DocView, ViewMode, ViewModes, reveal, view_modes};
 use crate::state::doc_windows::{DocHost, DocWindowId, NO_DOC_WINDOW};
@@ -16,6 +18,7 @@ use crate::state::keymap::{
     Action, KeyContext, PENDING_KEY_TIMEOUT, PendingKey, is_chord_prefix, lookup_chord, lookup_key,
 };
 use crate::state::output_panel;
+use crate::state::pdf_view::{PDF_SCROLL_STEP, PdfContentsMode, PdfViewState, PdfZoom};
 use crate::state::req::ReqId;
 use crate::state::types::{AppState, OutputTabState, TabId, TabKind};
 
@@ -67,6 +70,18 @@ pub(super) enum PageMove {
 }
 
 fn move_view_page(view: &mut DocView, page: PageMove, rows: usize) -> Option<bool> {
+    if view.mode == ViewMode::Page
+        && let Some(pdf) = view.pdf.as_mut()
+        && pdf.page_count() > 0
+    {
+        let moved = match page {
+            PageMove::Step(delta) => pdf.step_page(delta),
+            PageMove::Go(number) => pdf.go_to_page(number),
+        };
+        let target = pdf.current_page + 1;
+        let _ = view.go_to_page(target, rows);
+        return Some(moved);
+    }
     match page {
         PageMove::Step(delta) => view.step_page(delta, rows),
         PageMove::Go(number) => view.go_to_page(number, rows),
@@ -90,14 +105,21 @@ pub(super) fn move_page(state: &mut AppState, page: PageMove) -> Vec<Effect> {
         }
     };
     let rows = host_rows(state, host);
-    let outcome = host_parts(state, host).and_then(|(view, _)| move_view_page(view, page, rows));
+    let mut effects = Vec::new();
+    let outcome = host_parts(state, host).and_then(|(view, path)| {
+        let moved = move_view_page(view, page, rows)?;
+        if let Some(path) = path {
+            effects = request_pdf_pages(view, host, path, false);
+        }
+        Some(moved)
+    });
     match outcome {
         None => state.set_info(NO_PAGES),
-        Some(false) => return Vec::new(),
+        Some(false) => return effects,
         Some(true) => {}
     }
     state.dirty = true;
-    Vec::new()
+    effects
 }
 
 pub(super) const EXPORT_USAGE: &str = "Usage: :export txt [path]";
@@ -340,15 +362,29 @@ pub(super) fn render_host(state: &mut AppState, host: DocHost, width: usize, rel
     let Some((view, Some(path))) = host_parts(state, host) else {
         return Vec::new();
     };
+    let is_pdf = view_modes(&path.path) == ViewModes::PageAndText;
+    let mut effects = Vec::new();
+    if is_pdf && matches!(host, DocHost::Window(_)) {
+        let pdf = view.pdf.get_or_insert_with(|| Box::new(PdfViewState::new()));
+        if reload || (pdf.page_sizes.is_empty() && pdf.error.is_none()) {
+            let open_req = pdf.begin_open(reload);
+            effects.push(Effect::OpenPdfRaster {
+                host,
+                req: open_req,
+                path: path.clone(),
+                reload,
+            });
+        }
+    }
     if reload {
         view.source = None;
         view.banner = None;
     }
     let req = view.begin_render(width);
     let hint = view.render_hint();
-    let mode = view.mode;
+    let mode = if is_pdf { ViewMode::Text } else { view.mode };
     let snapshot = view.source.clone();
-    vec![Effect::RenderDoc {
+    effects.push(Effect::RenderDoc {
         host,
         req,
         path,
@@ -357,7 +393,8 @@ pub(super) fn render_host(state: &mut AppState, host: DocHost, width: usize, rel
         snapshot,
         theme: state.config.file.ui.theme.clone(),
         hint,
-    }]
+    });
+    effects
 }
 
 pub(super) fn open_doc_tab(state: &mut AppState, source: VPath, canonical: &Path) -> (TabId, Vec<Effect>) {
@@ -365,10 +402,17 @@ pub(super) fn open_doc_tab(state: &mut AppState, source: VPath, canonical: &Path
 }
 
 fn opening_mode(state: &AppState, path: &Path, line: Option<usize>) -> ViewMode {
-    if line.is_some() && view_modes(path) == ViewModes::Both {
-        ViewMode::Source
-    } else {
-        state.explorer.preview.doc.mode
+    match view_modes(path) {
+        ViewModes::PageAndText => {
+            if state.windows_supported {
+                ViewMode::Page
+            } else {
+                ViewMode::Text
+            }
+        }
+        ViewModes::Both if line.is_some() => ViewMode::Source,
+        ViewModes::Both => state.explorer.preview.doc.mode,
+        ViewModes::SourceOnly => ViewMode::Source,
     }
 }
 
@@ -469,9 +513,10 @@ pub(super) fn doc_rendered(
         Err(message) => (Err(message), None, false, None, false),
     };
     let error = result.as_ref().err().cloned();
-    let Some((view, _)) = host_parts(state, host) else {
+    let Some((view, path)) = host_parts(state, host) else {
         return Vec::new();
     };
+    let mut effects = Vec::new();
     if view.finish_render(req, result) {
         if let Some(source) = source {
             view.source = Some(source);
@@ -486,8 +531,18 @@ pub(super) fn doc_rendered(
         if !partial {
             let _ = view.apply_target(rows);
         }
+        let pdf_page_healthy =
+            view.mode == ViewMode::Page && view.pdf.as_ref().is_some_and(|pdf| pdf.error.is_none());
+        if view.mode == ViewMode::Page
+            && view.search.is_active()
+            && let Some(path) = path
+        {
+            effects = sync_search_match_page(view, host, path);
+        }
         if let Some(message) = error {
-            state.status.set_error(message);
+            if !pdf_page_healthy {
+                state.status.set_error(message);
+            }
         } else if truncated {
             state.set_warn(TEXT_TRUNCATED_BANNER);
         } else if let Some(Some(message)) = notice.filter(|_| !partial) {
@@ -495,7 +550,147 @@ pub(super) fn doc_rendered(
         }
         state.dirty = true;
     }
+    effects
+}
+
+pub(super) fn pdf_opened(
+    state: &mut AppState,
+    host: DocHost,
+    req: ReqId,
+    result: Result<PdfDocumentInfo, String>,
+) -> Vec<Effect> {
+    let error = result.as_ref().err().cloned();
+    let Some((view, Some(path))) = host_parts(state, host) else {
+        return Vec::new();
+    };
+    let Some(pdf) = view.pdf.as_mut() else {
+        return Vec::new();
+    };
+    if !pdf.finish_open(req, result) {
+        return Vec::new();
+    }
+    let mut effects = request_pdf_pages(view, host, path.clone(), false);
+    let thumbs = (view.toc_visible
+        && view
+            .pdf
+            .as_ref()
+            .is_some_and(|pdf| pdf.effective_contents_mode() == PdfContentsMode::Thumbnails))
+    .then(|| {
+        view.pdf
+            .as_ref()
+            .and_then(|pdf| pdf.thumb_range)
+            .unwrap_or((0, 10))
+    });
+    if let Some((start, end)) = thumbs {
+        effects.extend(request_pdf_thumbnails(view, host, path, start, end));
+    }
+    if let Some(message) = error {
+        state.status.set_error(message);
+    }
+    state.dirty = true;
+    effects
+}
+
+pub(super) struct PdfPageDelivery {
+    pub page: usize,
+    pub scale_milli: u32,
+    pub rotation: PageRotation,
+    pub thumbnail: bool,
+    pub result: Arc<PageRenderResult>,
+}
+
+pub(super) fn pdf_page_rendered(
+    state: &mut AppState,
+    host: DocHost,
+    req: ReqId,
+    delivery: PdfPageDelivery,
+) -> Vec<Effect> {
+    let Some((view, _)) = host_parts(state, host) else {
+        return Vec::new();
+    };
+    let Some(pdf) = view.pdf.as_mut() else {
+        return Vec::new();
+    };
+    if pdf.accept_page(
+        req,
+        delivery.page,
+        delivery.scale_milli,
+        delivery.rotation,
+        delivery.thumbnail,
+        delivery.result,
+    ) {
+        state.dirty = true;
+    }
     Vec::new()
+}
+
+fn request_pdf_pages(view: &mut DocView, host: DocHost, path: VPath, clear_cache: bool) -> Vec<Effect> {
+    if view.mode != ViewMode::Page {
+        return Vec::new();
+    }
+    let Some(pdf) = view.pdf.as_mut() else {
+        return Vec::new();
+    };
+    if pdf.page_sizes.is_empty() {
+        return Vec::new();
+    }
+    let requests = pdf.missing_page_requests();
+    if requests.is_empty() {
+        return Vec::new();
+    }
+    let req = pdf.page_req.next();
+    vec![Effect::RenderPdfPages {
+        host,
+        req,
+        path,
+        requests,
+        clear_cache,
+    }]
+}
+
+fn request_pdf_thumbnails(
+    view: &mut DocView,
+    host: DocHost,
+    path: VPath,
+    start: usize,
+    end: usize,
+) -> Vec<Effect> {
+    let Some(pdf) = view.pdf.as_mut() else {
+        return Vec::new();
+    };
+    if pdf.page_sizes.is_empty() {
+        return Vec::new();
+    }
+    let pages = pdf.missing_thumbnails(start, end);
+    if pages.is_empty() {
+        return Vec::new();
+    }
+    let req = pdf.thumb_req.next();
+    vec![Effect::RenderPdfThumbnails {
+        host,
+        req,
+        path,
+        pages,
+        width_px: PDF_THUMBNAIL_WIDTH_PX,
+        rotation: pdf.rotation,
+    }]
+}
+
+fn sync_search_match_page(view: &mut DocView, host: DocHost, path: VPath) -> Vec<Effect> {
+    if view.mode != ViewMode::Page {
+        return Vec::new();
+    }
+    let Some(found) = view.search.current_match() else {
+        return Vec::new();
+    };
+    let Some(doc) = view.doc.as_ref().filter(|doc| !doc.pages.is_empty()) else {
+        return Vec::new();
+    };
+    let page = doc.pages.partition_point(|&start| start <= found.line).max(1);
+    if let Some(pdf) = view.pdf.as_mut() {
+        let _ = pdf.go_to_page(page);
+    }
+    request_pdf_pages(view, host, path, false)
 }
 
 pub(super) fn doc_highlighted(
@@ -537,9 +732,8 @@ impl ViewRequest {
 
 pub(super) fn only_view_message(modes: ViewModes) -> Option<String> {
     match modes {
-        ViewModes::Both => None,
+        ViewModes::Both | ViewModes::PageAndText => None,
         ViewModes::SourceOnly => Some(format!("only {} view is available", ViewMode::Source.name())),
-        ViewModes::FormattedOnly => Some(format!("only {} view is available", ViewMode::Formatted.name())),
     }
 }
 
@@ -547,17 +741,75 @@ pub(super) fn set_view(state: &mut AppState, host: Option<DocHost>, request: Vie
     let Some(host) = host else {
         return set_pane_view(state, request);
     };
+    let rows = host_rows(state, host);
     let Some((view, Some(path))) = host_parts(state, host) else {
         return Vec::new();
     };
-    if let Some(message) = only_view_message(view_modes(&path.path)) {
+    let modes = view_modes(&path.path);
+    if let Some(message) = only_view_message(modes) {
         state.set_info(message);
         state.dirty = true;
         return Vec::new();
     }
-    let wanted = request.apply(view.mode);
+    match (modes, request) {
+        (ViewModes::Both, ViewRequest::Set(ViewMode::Page | ViewMode::Text)) => {
+            state.set_info("only formatted and source views are available");
+            state.dirty = true;
+            return Vec::new();
+        }
+        (ViewModes::PageAndText, ViewRequest::Set(ViewMode::Formatted | ViewMode::Source)) => {
+            state.set_info("only page and text views are available");
+            state.dirty = true;
+            return Vec::new();
+        }
+        _ => {}
+    }
+    let wanted = match (modes, request) {
+        (ViewModes::PageAndText, ViewRequest::Toggle) => match view.mode {
+            ViewMode::Page => ViewMode::Text,
+            _ => ViewMode::Page,
+        },
+        (ViewModes::Both, ViewRequest::Toggle) => match view.mode {
+            ViewMode::Source => ViewMode::Formatted,
+            _ => ViewMode::Source,
+        },
+        (_, ViewRequest::Set(mode)) => mode,
+        (ViewModes::SourceOnly, ViewRequest::Toggle) => ViewMode::Source,
+    };
     if wanted == view.mode {
         return Vec::new();
+    }
+    if modes == ViewModes::PageAndText {
+        let prev_page = view.page_position().map(|(page, _)| page);
+        view.mode = wanted;
+        if wanted == ViewMode::Text {
+            if let Some(page) = prev_page {
+                let _ = view.go_to_page(page, rows);
+            }
+            let need_render = (view.doc.is_none() && !view.loading).then(|| view.width.max(40));
+            state.dirty = true;
+            if let Some(width) = need_render {
+                return render_host(state, host, width, false);
+            }
+            return Vec::new();
+        }
+        let pdf = view.pdf.get_or_insert_with(|| Box::new(PdfViewState::new()));
+        let effects = if pdf.page_sizes.is_empty() && pdf.error.is_none() {
+            let open_req = pdf.begin_open(false);
+            vec![Effect::OpenPdfRaster {
+                host,
+                req: open_req,
+                path,
+                reload: false,
+            }]
+        } else {
+            if let Some(page) = prev_page {
+                let _ = pdf.go_to_page(page);
+            }
+            request_pdf_pages(view, host, path, false)
+        };
+        state.dirty = true;
+        return effects;
     }
     view.mode = wanted;
     let width = view.width;
@@ -571,8 +823,23 @@ fn set_pane_view(state: &mut AppState, request: ViewRequest) -> Vec<Effect> {
         (Some(_), Some(PreviewContent::Directory { .. })) | (None, _) => None,
         (Some(path), _) => Some(path.path.clone()),
     };
-    if let Some(message) = file.as_deref().map(view_modes).and_then(only_view_message) {
-        state.set_info(message);
+    if let Some(path) = file.as_deref() {
+        match view_modes(path) {
+            ViewModes::SourceOnly => {
+                state.set_info(format!("only {} view is available", ViewMode::Source.name()));
+                state.dirty = true;
+                return Vec::new();
+            }
+            ViewModes::PageAndText => {
+                state.set_info("PDF view mode switches in the document window");
+                state.dirty = true;
+                return Vec::new();
+            }
+            ViewModes::Both => {}
+        }
+    }
+    if matches!(request, ViewRequest::Set(ViewMode::Page | ViewMode::Text)) {
+        state.set_info("only formatted and source views are available");
         state.dirty = true;
         return Vec::new();
     }
@@ -722,12 +989,134 @@ pub(super) fn window_scroll(state: &mut AppState, id: DocWindowId, lines: isize)
     }
 }
 
-pub(super) fn window_find(state: &mut AppState, id: DocWindowId, query: &str) {
-    if let Some(window) = state.windows.get_mut(id)
-        && window.view.set_search(query, window.rows)
-    {
+pub(super) fn window_find(state: &mut AppState, id: DocWindowId, query: &str) -> Vec<Effect> {
+    let Some(window) = state.windows.get_mut(id) else {
+        return Vec::new();
+    };
+    if !window.view.set_search(query, window.rows) {
+        return Vec::new();
+    }
+    let path = window.source.clone();
+    let effects = sync_search_match_page(&mut window.view, DocHost::Window(id), path);
+    state.dirty = true;
+    effects
+}
+
+pub(super) fn window_pdf_viewport(
+    state: &mut AppState,
+    id: DocWindowId,
+    width_centipt: u32,
+    height_centipt: u32,
+    pixels_per_point_milli: u32,
+) -> Vec<Effect> {
+    let Some(window) = state.windows.get_mut(id) else {
+        return Vec::new();
+    };
+    let Some(pdf) = window.view.pdf.as_mut() else {
+        return Vec::new();
+    };
+    if !pdf.set_viewport(width_centipt, height_centipt, pixels_per_point_milli) {
+        return Vec::new();
+    }
+    let path = window.source.clone();
+    let effects = request_pdf_pages(&mut window.view, DocHost::Window(id), path, false);
+    state.dirty = true;
+    effects
+}
+
+pub(super) fn window_pdf_scroll(state: &mut AppState, id: DocWindowId, scroll_y_centipt: u32) -> Vec<Effect> {
+    let Some(window) = state.windows.get_mut(id) else {
+        return Vec::new();
+    };
+    let Some(pdf) = window.view.pdf.as_mut() else {
+        return Vec::new();
+    };
+    if !pdf.sync_scroll_from_ui(scroll_y_centipt) {
+        return Vec::new();
+    }
+    let path = window.source.clone();
+    let effects = request_pdf_pages(&mut window.view, DocHost::Window(id), path, false);
+    state.dirty = true;
+    effects
+}
+
+pub(super) fn window_pdf_zoom(state: &mut AppState, id: DocWindowId, zoom: PdfZoom) -> Vec<Effect> {
+    let Some(window) = state.windows.get_mut(id) else {
+        return Vec::new();
+    };
+    if window.view.mode != ViewMode::Page {
+        return Vec::new();
+    }
+    let Some(pdf) = window.view.pdf.as_mut() else {
+        return Vec::new();
+    };
+    if !pdf.set_zoom(zoom) {
+        return Vec::new();
+    }
+    let path = window.source.clone();
+    let effects = request_pdf_pages(&mut window.view, DocHost::Window(id), path, false);
+    state.dirty = true;
+    effects
+}
+
+pub(super) fn window_pdf_go_page(state: &mut AppState, id: DocWindowId, page: usize) -> Vec<Effect> {
+    let Some(window) = state.windows.get_mut(id) else {
+        return Vec::new();
+    };
+    let rows = window.rows;
+    let moved = move_view_page(&mut window.view, PageMove::Go(page), rows);
+    let path = window.source.clone();
+    let effects = request_pdf_pages(&mut window.view, DocHost::Window(id), path, false);
+    if moved == Some(true) || !effects.is_empty() {
         state.dirty = true;
     }
+    effects
+}
+
+pub(super) fn window_pdf_contents_mode(
+    state: &mut AppState,
+    id: DocWindowId,
+    mode: PdfContentsMode,
+) -> Vec<Effect> {
+    let Some(window) = state.windows.get_mut(id) else {
+        return Vec::new();
+    };
+    let Some(pdf) = window.view.pdf.as_mut() else {
+        return Vec::new();
+    };
+    if pdf.contents_mode == mode {
+        return Vec::new();
+    }
+    pdf.contents_mode = mode;
+    let path = window.source.clone();
+    let effects = if pdf.effective_contents_mode() == PdfContentsMode::Thumbnails {
+        let (start, end) = pdf.thumb_range.unwrap_or((0, 10));
+        request_pdf_thumbnails(&mut window.view, DocHost::Window(id), path, start, end)
+    } else {
+        Vec::new()
+    };
+    state.dirty = true;
+    effects
+}
+
+pub(super) fn window_pdf_thumbs_visible(
+    state: &mut AppState,
+    id: DocWindowId,
+    start: usize,
+    end: usize,
+) -> Vec<Effect> {
+    let Some(window) = state.windows.get_mut(id) else {
+        return Vec::new();
+    };
+    let Some(pdf) = window.view.pdf.as_mut() else {
+        return Vec::new();
+    };
+    if pdf.thumb_range == Some((start, end)) && pdf.missing_thumbnails(start, end).is_empty() {
+        return Vec::new();
+    }
+    pdf.thumb_range = Some((start, end));
+    let path = window.source.clone();
+    request_pdf_thumbnails(&mut window.view, DocHost::Window(id), path, start, end)
 }
 
 pub(super) fn window_reveal(state: &mut AppState, id: DocWindowId) -> Vec<Effect> {
@@ -797,13 +1186,69 @@ pub(super) fn window_action(state: &mut AppState, id: DocWindowId, action: Actio
             let Some(window) = state.windows.get_mut(id) else {
                 return Vec::new();
             };
-            match window.view.step_page(delta, window.rows) {
+            let rows = window.rows;
+            let outcome = move_view_page(&mut window.view, PageMove::Step(delta), rows);
+            let path = window.source.clone();
+            let effects = request_pdf_pages(&mut window.view, DocHost::Window(id), path, false);
+            match outcome {
                 None => state.set_info(NO_PAGES),
-                Some(false) => return Vec::new(),
+                Some(false) => return effects,
                 Some(true) => {}
             }
             state.dirty = true;
-            return Vec::new();
+            return effects;
+        }
+        Action::DocZoomIn | Action::DocZoomOut | Action::DocZoomFit => {
+            let Some(window) = state.windows.get_mut(id) else {
+                return Vec::new();
+            };
+            if window.view.mode != ViewMode::Page {
+                return Vec::new();
+            }
+            let Some(pdf) = window.view.pdf.as_mut() else {
+                return Vec::new();
+            };
+            let changed = match action {
+                Action::DocZoomIn => pdf.zoom_in(),
+                Action::DocZoomOut => pdf.zoom_out(),
+                Action::DocZoomFit => pdf.cycle_fit(),
+                _ => false,
+            };
+            if !changed {
+                return Vec::new();
+            }
+            let path = window.source.clone();
+            let effects = request_pdf_pages(&mut window.view, DocHost::Window(id), path, false);
+            state.dirty = true;
+            return effects;
+        }
+        Action::DocRotate => {
+            let Some(window) = state.windows.get_mut(id) else {
+                return Vec::new();
+            };
+            if window.view.mode != ViewMode::Page {
+                return Vec::new();
+            }
+            let Some(pdf) = window.view.pdf.as_mut() else {
+                return Vec::new();
+            };
+            pdf.rotate_cw();
+            let thumbs = (window.view.toc_visible
+                && pdf.effective_contents_mode() == PdfContentsMode::Thumbnails)
+                .then(|| pdf.thumb_range.unwrap_or((0, 10)));
+            let path = window.source.clone();
+            let mut effects = request_pdf_pages(&mut window.view, DocHost::Window(id), path.clone(), false);
+            if let Some((start, end)) = thumbs {
+                effects.extend(request_pdf_thumbnails(
+                    &mut window.view,
+                    DocHost::Window(id),
+                    path,
+                    start,
+                    end,
+                ));
+            }
+            state.dirty = true;
+            return effects;
         }
         Action::SearchNext | Action::SearchPrev => {
             let forward = action == Action::SearchNext;
@@ -812,8 +1257,10 @@ pub(super) fn window_action(state: &mut AppState, id: DocWindowId, action: Actio
             };
             let outcome = window.view.step_search(forward, window.rows);
             let query = window.view.search.query.clone();
+            let path = window.source.clone();
+            let effects = sync_search_match_page(&mut window.view, DocHost::Window(id), path);
             report_step(state, &query, outcome, forward);
-            return Vec::new();
+            return effects;
         }
         _ => {}
     }
@@ -821,6 +1268,87 @@ pub(super) fn window_action(state: &mut AppState, id: DocWindowId, action: Actio
         return Vec::new();
     };
     let rows = window.rows;
+    let path = window.source.clone();
+    if window.view.mode == ViewMode::Page && window.view.pdf.is_some() {
+        let (changed, request_pages, request_thumbs) = match action {
+            Action::ScrollDown
+            | Action::ScrollUp
+            | Action::HalfPageDown
+            | Action::HalfPageUp
+            | Action::PageDown
+            | Action::PageUp
+            | Action::ScrollTop
+            | Action::ScrollBottom => {
+                let Some(pdf) = window.view.pdf.as_mut() else {
+                    return Vec::new();
+                };
+                let (_, vp_h) = pdf.viewport_pt();
+                let half = (vp_h * 0.5).max(PDF_SCROLL_STEP);
+                let full = (vp_h * 0.9).max(PDF_SCROLL_STEP);
+                let moved = match action {
+                    Action::ScrollDown => pdf.scroll_by_pt(PDF_SCROLL_STEP),
+                    Action::ScrollUp => pdf.scroll_by_pt(-PDF_SCROLL_STEP),
+                    Action::HalfPageDown => pdf.scroll_by_pt(half),
+                    Action::HalfPageUp => pdf.scroll_by_pt(-half),
+                    Action::PageDown => pdf.scroll_by_pt(full),
+                    Action::PageUp => pdf.scroll_by_pt(-full),
+                    Action::ScrollTop => pdf.scroll_top(),
+                    Action::ScrollBottom => pdf.scroll_bottom(),
+                    _ => false,
+                };
+                (moved, true, false)
+            }
+            Action::ToggleToc => {
+                window.view.toc_visible = !window.view.toc_visible;
+                let thumbs = window.view.toc_visible
+                    && window
+                        .view
+                        .pdf
+                        .as_ref()
+                        .is_some_and(|p| p.effective_contents_mode() == PdfContentsMode::Thumbnails);
+                (true, false, thumbs)
+            }
+            Action::OpenFind => {
+                window.find_open = true;
+                (true, false, false)
+            }
+            Action::ClearSearch => {
+                let changed = window.find_open || window.view.search.is_active();
+                window.find_open = false;
+                let _ = window.view.search.clear();
+                (changed, false, false)
+            }
+            _ => (false, false, false),
+        };
+        let mut effects = Vec::new();
+        if request_pages {
+            effects.extend(request_pdf_pages(
+                &mut window.view,
+                DocHost::Window(id),
+                path.clone(),
+                false,
+            ));
+        }
+        if request_thumbs {
+            let (start, end) = window
+                .view
+                .pdf
+                .as_ref()
+                .and_then(|p| p.thumb_range)
+                .unwrap_or((0, 10));
+            effects.extend(request_pdf_thumbnails(
+                &mut window.view,
+                DocHost::Window(id),
+                path,
+                start,
+                end,
+            ));
+        }
+        if changed || !effects.is_empty() {
+            state.dirty = true;
+        }
+        return effects;
+    }
     let view = &mut window.view;
     let changed = match action {
         Action::ScrollDown => view.scroll_by(1, rows),

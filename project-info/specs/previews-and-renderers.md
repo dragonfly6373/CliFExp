@@ -27,10 +27,11 @@ Size guards: text > 20 MB → only the first 20 MB is loaded, and a banner says 
 > The TUI keeps document tabs. Markdown and HTML have two view modes, Formatted (§3 renderers, the default) and Source (the
 > code renderer), switched with `v` / `:view` and defaulting to `preview.doc_view`.
 
-### 1.1 View modes and the preview-pane peek (as built, T069)
-- **Which formats switch:** `view_modes(path)` gives Markdown and HTML both modes, PDF Formatted only, and everything else
-  (code, text, data) Source only. The switch is drawn only for both-mode files; `v` or `:view` on any other file reports
-  `only source view is available` / `only formatted view is available`, and a bad argument gives `Usage: :view <formatted|source|toggle>`.
+### 1.1 View modes and the preview-pane peek (as built, T069; PDF Page view added in T129)
+- **Which formats switch:** `view_modes(path)` gives Markdown and HTML `Formatted | Source` (`ViewModes::Both`), PDF `Page | Text`
+  (`ViewModes::PageAndText`, Page default on desktop, Text default in TUI), and everything else (code, text, data) Source only.
+  The switch is drawn only for multi-mode files; `v` or `:view` on a source-only file reports `only source view is available`,
+  and a bad argument gives `Usage: :view <formatted|source|page|text|toggle>`.
 - **Where the mode lives:** the pane, each document window and each TUI document tab keep their own `ViewMode`. The pane starts in
   `preview.doc_view`; a window or tab opened from the pane starts in the pane's mode. `AppEvent::SetDocView { host, mode }`
   (`host = None` for the pane) carries the desktop switch clicks.
@@ -47,7 +48,8 @@ Size guards: text > 20 MB → only the first 20 MB is loaded, and a banner says 
 - **Frontends:** the desktop pane draws the peek in a two-way scroll area (wheel scrolls it, keys stay with the list) with a weak
   `Open to read the rest` button when truncated, and the header holds the `Source | Formatted` switch beside **Open in new window**;
   the window header holds the same switch. The TUI pane shows as many lines as fit and `Open to read the rest (Enter)` when more remain.
-- **PDF:** the pane peek extracts the first pages (T056). A view switch runs an active search again on the new lines (T052).
+- **PDF:** on the desktop the preview pane renders page 1 as a raster image at pane width (`PreviewContent::PdfPage`, T129)
+  with *Open to read the rest* when more pages remain; the TUI pane keeps the first-pages text peek (T056). A view switch runs an active search again on the new lines (T052).
 
 ## 2. Image Modal (FR-3.1 – 3.4)
 
@@ -220,6 +222,26 @@ PDF page rasterizer as built (T128, `clifexp_render::pdf_raster`, adr/0027):
 - **Golden test:** `crates/clifexp-render/tests/pdf_raster_golden.rs` snapshots page 1 at 1× (`text-heavy.pdf`, `cjk.pdf`,
   `rotated.pdf`) via `insta` (dimensions, non-white pixel count, FNV-1a 64-bit hashes of RGBA and PNG bytes, and a 48-column
   grayscale thumbnail).
+- **Desktop Page view as built (T129, `clifexp_core::{pdf_raster, state::pdf_view}`, `crates/clifexp/src/ui/pdf_page_view.rs`):**
+  - **View modes:** PDF document windows open in `ViewMode::Page` by default on the desktop (`Page | Text` switch in the header,
+    `v` / `:view page|text|toggle`), preserving page position when switching between Page and Text views.
+  - **Lazy rendering & cache:** `PdfRasterHandler` keeps an LRU cache (`PdfPageCache`) strictly bounded in bytes (256 MB desktop,
+    64 MB TUI) keyed by `(path, mtime, page, scale_milli, rotation)` plus an 8-document open handle LRU. Only visible pages ±1
+    (prioritized visible-first) are requested on the worker (`Effect::RenderPdfPages`), never blocking the UI thread; unloaded
+    pages show a static loading card and failed pages show the grey placeholder (`page N could not be drawn` + `Text view may
+    still work` + a button to switch to Text view). Encrypted PDFs keep the v1.0 error (`the PDF is encrypted with a password`).
+  - **Layout, zoom, rotate & navigation:** continuous vertical scroll with 16 pt gaps on a neutral canvas. Zoom modes: Fit Width
+    (default), Fit Page, and 25–400% steps (`+`/`=`, `-`, `0` cycles Fit Width / Fit Page, `Ctrl`+wheel, header dropdown,
+    `:zoom in|out|fit|width|page|<n>%`), keeping the same page point centered across zoom and capping raster dimensions at
+    8192 px per side. `R` / `:rotate` rotates pages 90° clockwise (`r` stays Reload). Footer shows an editable `Page [ n ] / N`
+    box and zoom summary; `]`/`[`, `:page N`, `Home`/`End`, and scroll keys navigate pages.
+  - **Outline & thumbnails (`CONTENTS`, `t`):** `clifexp_render::pdf::extract_outline` reads `/Outlines` via `lopdf` (direct
+    `/Dest`, `/GoTo` actions, UTF-16BE/UTF-8/Latin-1 titles, named destinations, cycle guards). When present, `CONTENTS` defaults
+    to `Outline` with an `Outline | Pages` switcher; without an outline it shows lazy-rendered page thumbnails (`RenderPdfThumbnails`).
+    Click or `Enter` jumps to the page.
+  - **Search (`/`):** runs on the extracted text layer (`StyledDoc`) in parallel and jumps Page view to each match's page, showing
+    `match i/n · Page p` in the find bar. Text view behaves as in v1.0.
+  - **Preview pane:** desktop `LoadPreview` renders page 1 at pane pixel width (`PreviewContent::PdfPage`) with `Open to read the rest`.
 - **Corpus results (T128, 2026-12-30, release build, `cargo run --release --locked -p clifexp-render --example pdf_corpus_measure`):**
   - **ADR 0027 §1 Gate: PASS.** Unencrypted failures: `0 / 9` at 1× and `0 / 9` at 2× (limit `≤ 2`); `encrypted.pdf` kept its v1.0
     error at both scales; 1× median first page `1.95 ms` render-only / `2.03 ms` open+render (limit `< 500 ms`); 2× median first

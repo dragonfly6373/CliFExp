@@ -264,6 +264,27 @@ fn update_event(state: &mut AppState, event: AppEvent) -> Vec<Effect> {
         }
         AppEvent::DocRendered { host, req, result } => doc_hosts::doc_rendered(state, host, req, result),
         AppEvent::DocHighlighted { host, req, patch } => doc_hosts::doc_highlighted(state, host, req, &patch),
+        AppEvent::PdfOpened { host, req, result } => doc_hosts::pdf_opened(state, host, req, result),
+        AppEvent::PdfPageRendered {
+            host,
+            req,
+            page,
+            scale_milli,
+            rotation,
+            thumbnail,
+            result,
+        } => doc_hosts::pdf_page_rendered(
+            state,
+            host,
+            req,
+            doc_hosts::PdfPageDelivery {
+                page,
+                scale_milli,
+                rotation,
+                thumbnail,
+                result,
+            },
+        ),
         AppEvent::DocWindowFocused(id) => {
             doc_hosts::window_focused(state, id);
             Vec::new()
@@ -287,6 +308,19 @@ fn update_event(state: &mut AppState, event: AppEvent) -> Vec<Effect> {
             }
             Vec::new()
         }
+        AppEvent::PreviewPixelWidth(width_px) => {
+            let bucket = width_px.clamp(160, 2048).div_ceil(32) * 32;
+            if state.explorer.preview.pixel_width != bucket {
+                state.explorer.preview.pixel_width = bucket;
+                if matches!(
+                    state.explorer.preview.content,
+                    Some(PreviewContent::PdfPage { .. })
+                ) {
+                    schedule_preview(state, true);
+                }
+            }
+            Vec::new()
+        }
         AppEvent::SetDocView { host, mode } => {
             doc_hosts::set_view(state, host, doc_hosts::ViewRequest::Set(mode))
         }
@@ -294,13 +328,27 @@ fn update_event(state: &mut AppState, event: AppEvent) -> Vec<Effect> {
             doc_hosts::window_scroll(state, id, lines);
             Vec::new()
         }
-        AppEvent::DocWindowFind { id, query } => {
-            doc_hosts::window_find(state, id, &query);
-            Vec::new()
-        }
+        AppEvent::DocWindowFind { id, query } => doc_hosts::window_find(state, id, &query),
         AppEvent::DocWindowAction { id, action } => doc_hosts::window_action(state, id, action),
         AppEvent::DocWindowReveal(id) => doc_hosts::window_reveal(state, id),
         AppEvent::DocWindowExport(id) => doc_hosts::export_text(state, Some(DocHost::Window(id)), None),
+        AppEvent::DocWindowPdfViewport {
+            id,
+            width_centipt,
+            height_centipt,
+            pixels_per_point_milli,
+        } => doc_hosts::window_pdf_viewport(state, id, width_centipt, height_centipt, pixels_per_point_milli),
+        AppEvent::DocWindowPdfScroll { id, scroll_y_centipt } => {
+            doc_hosts::window_pdf_scroll(state, id, scroll_y_centipt)
+        }
+        AppEvent::DocWindowPdfZoom { id, zoom } => doc_hosts::window_pdf_zoom(state, id, zoom),
+        AppEvent::DocWindowPdfGoPage { id, page } => doc_hosts::window_pdf_go_page(state, id, page),
+        AppEvent::DocWindowPdfContentsMode { id, mode } => {
+            doc_hosts::window_pdf_contents_mode(state, id, mode)
+        }
+        AppEvent::DocWindowPdfThumbsVisible { id, start, end } => {
+            doc_hosts::window_pdf_thumbs_visible(state, id, start, end)
+        }
         AppEvent::OutputLineClicked { line, open } => output_links::click(state, line, open),
         AppEvent::OutputPanelClicked { line, open } => output_panel::click(state, line, open),
         AppEvent::OutputPanelResized(rows) => output_panel::set_height(state, rows),
@@ -500,6 +548,9 @@ fn handle_tick(state: &mut AppState) -> Vec<Effect> {
                 theme: state.config.file.ui.theme.clone(),
                 width: state.preview_text_cols(),
                 mode: state.explorer.preview.doc.mode,
+                pdf_preview_px: state
+                    .windows_supported
+                    .then(|| state.explorer.preview.pixel_width.max(320)),
             });
         }
     }
@@ -1353,9 +1404,13 @@ pub(super) fn dispatch_action(state: &mut AppState, action: Action) -> Vec<Effec
             vec![state.explorer.request_load(path, selected)]
         }
         Action::ToggleToc if state.windows_supported => doc_hosts::focused_window_action(state, action),
-        Action::OpenFind | Action::ReloadDoc | Action::CloseWindow => {
-            doc_hosts::focused_window_action(state, action)
-        }
+        Action::OpenFind
+        | Action::ReloadDoc
+        | Action::CloseWindow
+        | Action::DocZoomIn
+        | Action::DocZoomOut
+        | Action::DocZoomFit
+        | Action::DocRotate => doc_hosts::focused_window_action(state, action),
         Action::ClearSearch | Action::SearchNext | Action::SearchPrev if state.windows_supported => {
             doc_hosts::focused_window_action(state, action)
         }
@@ -4277,7 +4332,7 @@ mod tests {
     }
 
     #[test]
-    fn v_switches_a_document_window_and_pdf_reports_formatted_only() {
+    fn v_switches_document_window_modes_for_markdown_and_pdf() {
         let mut state = desktop_state();
         state.explorer.entries.push(dummy_entry("report.pdf"));
         let (id, _, _) = window_effect(&open_window_at(&mut state, 0));
@@ -4305,12 +4360,22 @@ mod tests {
         );
         assert_eq!(rendered_mode(&effects), Some(ViewMode::Formatted));
 
-        let (pdf, _, _) = window_effect(&open_window_at(&mut state, 10));
-        assert!(press(&mut state, pdf).is_empty());
-        assert_eq!(
-            status_text(&state).as_deref(),
-            Some("only formatted view is available")
-        );
+        let pdf_effects = open_window_at(&mut state, 10);
+        let pdf = pdf_effects
+            .iter()
+            .find_map(|eff| match eff {
+                Effect::OpenPdfRaster {
+                    host: DocHost::Window(w),
+                    ..
+                } => Some(*w),
+                _ => None,
+            })
+            .expect("pdf raster open effect");
+        assert_eq!(state.windows.get(pdf).map(|w| w.view.mode), Some(ViewMode::Page));
+        let _ = press(&mut state, pdf);
+        assert_eq!(state.windows.get(pdf).map(|w| w.view.mode), Some(ViewMode::Text));
+        let _ = press(&mut state, pdf);
+        assert_eq!(state.windows.get(pdf).map(|w| w.view.mode), Some(ViewMode::Page));
     }
 
     #[test]
@@ -6351,6 +6416,240 @@ mod tests {
     }
 
     #[test]
+    fn desktop_pdf_page_view_handles_zoom_rotate_navigation_search_and_contents() {
+        use crate::pdf_raster::{PageSizePt, PdfDocumentInfo};
+        use crate::state::{PdfContentsMode, PdfZoom};
+        use clifexp_render::pdf::{PageRotation, PageText, PdfOutlineItem};
+
+        let mut state = desktop_state();
+        state.explorer.entries.push(dummy_entry("spec.pdf"));
+        let open_effects = open_window_at(&mut state, 10);
+        let (id, open_req) = open_effects
+            .iter()
+            .find_map(|eff| match eff {
+                Effect::OpenPdfRaster {
+                    host: DocHost::Window(id),
+                    req,
+                    ..
+                } => Some((*id, *req)),
+                _ => None,
+            })
+            .expect("OpenPdfRaster emitted");
+        let text_req = open_effects
+            .iter()
+            .find_map(|eff| match eff {
+                Effect::RenderDoc {
+                    host: DocHost::Window(w),
+                    req,
+                    ..
+                } if *w == id => Some(*req),
+                _ => None,
+            })
+            .expect("RenderDoc emitted for text layer");
+        assert_eq!(state.windows.get(id).map(|w| w.view.mode), Some(ViewMode::Page));
+
+        let page_effects = update(
+            &mut state,
+            AppEvent::PdfOpened {
+                host: DocHost::Window(id),
+                req: open_req,
+                result: Ok(PdfDocumentInfo {
+                    page_sizes: vec![PageSizePt::from_pt(612.0, 792.0); 5],
+                    outline: vec![
+                        PdfOutlineItem {
+                            level: 1,
+                            title: "Overview".to_owned(),
+                            page: 0,
+                        },
+                        PdfOutlineItem {
+                            level: 1,
+                            title: "Details".to_owned(),
+                            page: 3,
+                        },
+                    ],
+                }),
+            },
+        );
+        assert!(
+            page_effects.iter().any(
+                |eff| matches!(eff, Effect::RenderPdfPages { host: DocHost::Window(w), .. } if *w == id)
+            )
+        );
+
+        let texts: Vec<PageText> = (1..=5)
+            .map(|n| PageText::Text(format!("Page {n} body with keyword-{n}.")))
+            .collect();
+        let _ = update(
+            &mut state,
+            AppEvent::DocRendered {
+                host: DocHost::Window(id),
+                req: text_req,
+                result: Ok(rendered(clifexp_render::pdf::layout(&texts, 80))),
+            },
+        );
+
+        let _ = update(
+            &mut state,
+            AppEvent::DocWindowKey {
+                id,
+                key: KeyInput::new(KeyCode::Char(']'), KeyModifiers::NONE),
+            },
+        );
+        assert_eq!(
+            state.windows.get(id).and_then(|w| w.view.page_position()),
+            Some((2, 5))
+        );
+
+        let _ = command(&mut state, ":page 4");
+        assert_eq!(
+            state.windows.get(id).and_then(|w| w.view.page_position()),
+            Some((4, 5))
+        );
+
+        let _ = update(
+            &mut state,
+            AppEvent::DocWindowKey {
+                id,
+                key: KeyInput::new(KeyCode::Home, KeyModifiers::NONE),
+            },
+        );
+        assert_eq!(
+            state.windows.get(id).and_then(|w| w.view.page_position()),
+            Some((1, 5))
+        );
+
+        let _ = update(
+            &mut state,
+            AppEvent::DocWindowKey {
+                id,
+                key: KeyInput::new(KeyCode::End, KeyModifiers::NONE),
+            },
+        );
+        assert_eq!(
+            state.windows.get(id).and_then(|w| w.view.page_position()),
+            Some((5, 5))
+        );
+
+        let zoom_effects = command(&mut state, ":zoom 150%");
+        assert!(matches!(zoom_effects.as_slice(), [Effect::RenderPdfPages { .. }]));
+        assert_eq!(
+            state
+                .windows
+                .get(id)
+                .and_then(|w| w.view.pdf.as_ref())
+                .map(|p| p.zoom),
+            Some(PdfZoom::Percent(150))
+        );
+
+        let _ = update(
+            &mut state,
+            AppEvent::DocWindowKey {
+                id,
+                key: KeyInput::new(KeyCode::Char('0'), KeyModifiers::NONE),
+            },
+        );
+        assert_eq!(
+            state
+                .windows
+                .get(id)
+                .and_then(|w| w.view.pdf.as_ref())
+                .map(|p| p.zoom),
+            Some(PdfZoom::FitWidth)
+        );
+        let _ = update(
+            &mut state,
+            AppEvent::DocWindowKey {
+                id,
+                key: KeyInput::new(KeyCode::Char('0'), KeyModifiers::NONE),
+            },
+        );
+        assert_eq!(
+            state
+                .windows
+                .get(id)
+                .and_then(|w| w.view.pdf.as_ref())
+                .map(|p| p.zoom),
+            Some(PdfZoom::FitPage)
+        );
+
+        let rot_effects = update(
+            &mut state,
+            AppEvent::DocWindowKey {
+                id,
+                key: KeyInput::new(KeyCode::Char('R'), KeyModifiers::SHIFT),
+            },
+        );
+        assert!(
+            rot_effects
+                .iter()
+                .any(|eff| matches!(eff, Effect::RenderPdfPages { .. }))
+        );
+        assert_eq!(
+            state
+                .windows
+                .get(id)
+                .and_then(|w| w.view.pdf.as_ref())
+                .map(|p| p.rotation),
+            Some(PageRotation::Deg90)
+        );
+
+        let reload_effects = update(
+            &mut state,
+            AppEvent::DocWindowKey {
+                id,
+                key: KeyInput::new(KeyCode::Char('r'), KeyModifiers::NONE),
+            },
+        );
+        assert!(
+            reload_effects
+                .iter()
+                .any(|eff| matches!(eff, Effect::OpenPdfRaster { reload: true, .. }))
+        );
+
+        let _ = update(
+            &mut state,
+            AppEvent::DocWindowFind {
+                id,
+                query: "keyword-3".to_owned(),
+            },
+        );
+        assert_eq!(
+            state.windows.get(id).and_then(|w| w.view.page_position()),
+            Some((3, 5))
+        );
+
+        let _ = update(
+            &mut state,
+            AppEvent::DocWindowKey {
+                id,
+                key: KeyInput::new(KeyCode::Char('t'), KeyModifiers::NONE),
+            },
+        );
+        assert!(state.windows.get(id).is_some_and(|w| w.view.toc_visible));
+        assert_eq!(
+            state
+                .windows
+                .get(id)
+                .and_then(|w| w.view.pdf.as_deref())
+                .map(crate::state::PdfViewState::effective_contents_mode),
+            Some(PdfContentsMode::Outline)
+        );
+
+        let thumb_effects = update(
+            &mut state,
+            AppEvent::DocWindowPdfContentsMode {
+                id,
+                mode: PdfContentsMode::Thumbnails,
+            },
+        );
+        assert!(
+            thumb_effects
+                .iter()
+                .any(|eff| matches!(eff, Effect::RenderPdfThumbnails { .. }))
+        );
+    }
+
+    #[test]
     fn state_module_has_no_fs_or_process_usage() {
         let sources = [
             ("cli.rs", include_str!("cli.rs")),
@@ -6358,6 +6657,7 @@ mod tests {
             ("filter.rs", include_str!("filter.rs")),
             ("keymap.rs", include_str!("keymap.rs")),
             ("mod.rs", include_str!("mod.rs")),
+            ("pdf_view.rs", include_str!("pdf_view.rs")),
             ("req.rs", include_str!("req.rs")),
             ("types.rs", include_str!("types.rs")),
             ("ui_commands.rs", include_str!("ui_commands.rs")),

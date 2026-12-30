@@ -94,7 +94,7 @@ Name: **`clifexp`** (primary desktop binary, crate prefix, repo slug) and **`cli
 - No remote filesystems before v2.5. In v2.5, only SFTP and S3-compatible storage: no FTP/FTPS, SMB or WebDAV. No undo of remote mutations.
 - No file editing (no built-in editor, hex editor or WYSIWYG), and no plugin system.
 - No WSL dependency on Windows.
-- PDF rendering is text extraction only: no raster page rendering, no OCR.
+- No OCR for PDFs (v1.1 adds pure-Rust raster page rendering via `hayro` alongside text extraction; see adr/0027).
 
 ## 5. Open Questions
 
