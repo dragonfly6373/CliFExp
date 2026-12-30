@@ -6,7 +6,7 @@ cd "$ROOT_DIR"
 
 usage() {
     cat <<'EOF'
-Usage: ./dev.sh <command> [target] [options] [-- <args>...]
+Usage: ./run.sh <command> [target] [options] [-- <args>...]
 
 Commands:
   dev, start   Build and run clifexp (default) or clifexp-tui
@@ -29,15 +29,15 @@ Options:
   --out <dir>                  Output directory for package (default: dist)
 
 Examples:
-  ./dev.sh dev
-  ./dev.sh dev tui -- /tmp
-  ./dev.sh start gui --release -- ~
-  ./dev.sh compile all
-  ./dev.sh build gui --release
-  ./dev.sh test
-  ./dev.sh test gui -- os::wallpaper
-  ./dev.sh package all
-  ./dev.sh package tui --target x86_64-unknown-linux-musl
+  ./run.sh dev
+  ./run.sh dev tui -- /tmp
+  ./run.sh start gui --release -- ~
+  ./run.sh compile all
+  ./run.sh build gui --release
+  ./run.sh test
+  ./run.sh test gui -- os::wallpaper
+  ./run.sh package all
+  ./run.sh package tui --target x86_64-unknown-linux-musl
 EOF
 }
 
