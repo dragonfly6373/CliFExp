@@ -53,7 +53,8 @@ Name: **`clifexp`** (primary desktop binary, crate prefix, repo slug) and **`cli
 | FR-4.3 | CSV/TSV/JSON/Parquet table viewer with `:sort <col>` and `/query` row filtering | v1.5 | previews-and-renderers.md §5 |
 | FR-4.4 | `:vsplit` (alias `:split`) two tabs side-by-side | v2.0 | ui-layout-and-state.md §4.4 |
 | FR-5.1 | Git branch in status bar (v1.0); `:git diff`, `:git log` tabs (v1.5) | v1.0 / v1.5 | git-integration.md |
-| FR-5.2 | Bookmarks `:bookmark`, `:jump`, persisted, with optional per-OS targets | v1.5 | configuration.md §3 |
+| FR-5.2 | Bookmarks: `bookmarks.toml` store & desktop sidebar (v1.1, T125); `:bookmark`, `:jump` CLI commands (v1.5, T092), persisted with optional per-OS targets | v1.1 / v1.5 | configuration.md §3, ui-layout-and-state.md §1 |
+| FR-5.2a | Desktop shell additions: sidebar Search Home (`Ctrl+Shift+F`), OS file clipboard Cut/Copy/Paste, Move to Trash (`Delete`), Open With…, Set as Background (images) | v1.1 | adr/0026, ui-layout-and-state.md §1/§3/§6 |
 | FR-5.3 | `:yank path`, `:yank content` (text and images) to system clipboard | v1.5 | configuration.md §4 |
 | FR-6.1 | Remote backends: SFTP (priority 1, `russh`/`russh-sftp`), S3-compatible (priority 2) | v2.5 | filesystem-platform.md §10, adr/0016 |
 | FR-6.2 | `:connect <ssh-alias|uri>`; SSH agent/keys/`~/.ssh/config`; masked password/passphrase prompt in the CLI bar | v2.5 | filesystem-platform.md §10, command-language.md §5 |

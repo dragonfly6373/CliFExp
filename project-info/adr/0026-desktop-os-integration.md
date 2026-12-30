@@ -55,10 +55,13 @@ Constraints:
 
 ### 3. Set as Background
 - **Linux:** the portal `org.freedesktop.portal.Wallpaper.SetWallpaperFile` (`set-on: background`, `show-preview: true`).
-  The desktop shows its own confirmation, so CliFExp does not ask again.
+  The desktop shows its own confirmation, so CliFExp does not ask again. When the Wallpaper portal interface is absent
+  (such as XFCE without `xdg-desktop-portal-xapp`), CliFExp falls back to `org.xfce.Xfconf` over D-Bus (`xfce4-desktop`
+  channel, `/backdrop/.../last-image`) with zero child processes and asks first (`Set sample.png as the desktop background? (y/n)`).
 - **Windows:** `SystemParametersInfoW(SPI_SETDESKWALLPAPER, …, SPIF_UPDATEINIFILE | SPIF_SENDCHANGE)`.
 - **macOS:** `NSWorkspace.setDesktopImageURL:forScreen:options:` on every screen.
-- Windows and macOS have no system preview, so CliFExp asks first: `Set sample.png as the desktop background? (y/n)`.
+- Windows, macOS, and the Linux Xfconf fallback have no system preview, so CliFExp asks first:
+  `Set sample.png as the desktop background? (y/n)`.
 - Offered for images in formats the OS accepts: png, jpg and bmp everywhere, webp where the OS supports it. A failure goes
   to the status bar.
 

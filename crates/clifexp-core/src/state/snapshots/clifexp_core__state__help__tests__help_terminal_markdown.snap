@@ -277,6 +277,26 @@ Commands that start with `:` act on CliFExp itself; type them on the command lin
 
 `:search-prev`: jump to the previous match.
 
+### :cut
+
+`:cut`: cut the focused item to the clipboard.
+
+### :copy
+
+`:copy`: copy the focused item to the clipboard.
+
+### :paste
+
+`:paste`: paste clipboard items into the current folder.
+
+### :trash
+
+`:trash`: move the focused item to the OS trash.
+
+### :search-home
+
+`:search-home <query>`: search the home folder by name.
+
 ## Shell Commands
 
 Shell commands run in the Explorer folder and write to the Output tab; `<command> --help` prints the full help there.

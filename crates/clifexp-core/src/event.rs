@@ -10,6 +10,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 
+use clifexp_platform::bookmarks::ResolvedBookmark;
 use clifexp_platform::config::{SettingEdit, SortBy};
 use clifexp_platform::git::{GitQueryOptions, GitRepoStatus, GitStatusCache};
 use clifexp_platform::hidden::is_hidden_name;
@@ -20,7 +21,7 @@ use clifexp_render::classify::{self, OpenTarget};
 use clifexp_render::code::HighlightPatch;
 use crossbeam_channel::{Receiver, RecvTimeoutError, Sender};
 
-use clifexp_engine::exec::{CommandOutcome, PromptRequest};
+use clifexp_engine::exec::{CommandOutcome, OutputLink, PromptRequest};
 
 use crate::command::{CommandRequest, ReplyTx};
 use crate::doc::RenderedDoc;
@@ -28,7 +29,8 @@ use crate::image::DecodedImage;
 use crate::input::KeyInput;
 use crate::preview::PreviewContent;
 use crate::state::{
-    Action, DocHint, DocHost, DocWindowId, ImageHost, ImageWindowId, ReqId, SettingId, TabId, ViewMode,
+    Action, DocHint, DocHost, DocWindowId, FileClipboardOp, ImageHost, ImageWindowId, ReqId, SettingId,
+    TabId, ViewMode,
 };
 
 pub const TICK_INTERVAL: Duration = Duration::from_millis(250);
@@ -265,6 +267,28 @@ pub enum AppEvent {
         request: PromptRequest,
         reply: ReplyTx,
     },
+    PasteFiles {
+        op: FileClipboardOp,
+        paths: Vec<PathBuf>,
+    },
+    SearchHome {
+        query: String,
+    },
+    SearchHomeProgress {
+        req: ReqId,
+        query: String,
+        lines: Vec<String>,
+        links: Vec<OutputLink>,
+        done: bool,
+        capped: bool,
+        cancelled: bool,
+    },
+    FileClipboardCleared,
+    RevealPath(PathBuf),
+    BookmarksLoaded(Vec<ResolvedBookmark>),
+    StatusInfo(String),
+    StatusError(String),
+    ConfirmWallpaper(PathBuf),
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -380,6 +404,14 @@ pub enum Effect {
         edits: Vec<SettingEdit>,
     },
     OpenUrl(String),
+    SearchHome {
+        req: ReqId,
+        root: VPath,
+        query: String,
+        show_hidden: bool,
+        max_results: usize,
+    },
+    SetWallpaper(PathBuf),
     RunCommand(CommandRequest),
     CancelCommands,
     Quit,
@@ -1004,6 +1036,141 @@ where
         }
     }
     Ok(())
+}
+
+pub struct SearchHomeHandler {
+    vfs: Arc<VfsRegistry>,
+}
+
+impl SearchHomeHandler {
+    #[must_use]
+    pub const fn new(vfs: Arc<VfsRegistry>) -> Self {
+        Self { vfs }
+    }
+}
+
+impl EffectHandler<Effect, AppEvent> for SearchHomeHandler {
+    fn handle(&self, effect: &Effect, cancel: &CancelToken, tx: &Sender<AppEvent>) -> bool {
+        let Effect::SearchHome {
+            req,
+            root,
+            query,
+            show_hidden,
+            max_results,
+        } = effect
+        else {
+            return false;
+        };
+        let needle = query.to_lowercase();
+        let mut stack = vec![root.clone()];
+        let mut lines = Vec::new();
+        let mut links = Vec::new();
+        let mut capped = false;
+        let mut last_flush = Instant::now();
+        let mut last_sent = 0usize;
+
+        while let Some(dir) = stack.pop() {
+            if cancel.is_cancelled() {
+                break;
+            }
+            let Ok(vfs) = self.vfs.resolve(&dir) else {
+                continue;
+            };
+            let Ok(entries) = vfs.read_dir(&dir.path) else {
+                continue;
+            };
+            let mut subdirs = Vec::new();
+            for entry in entries {
+                if cancel.is_cancelled() {
+                    break;
+                }
+                let Ok(entry) = entry else {
+                    continue;
+                };
+                let is_hidden = entry
+                    .metadata
+                    .as_ref()
+                    .map_or_else(|| is_hidden_name(&entry.name), |meta| meta.is_hidden);
+                if !show_hidden && (is_hidden || is_search_home_skipped(&entry.name)) {
+                    continue;
+                }
+                let child = VPath {
+                    backend: dir.backend.clone(),
+                    path: entry.path.clone(),
+                };
+                if entry.name.to_lowercase().contains(&needle) {
+                    if lines.len() >= *max_results {
+                        capped = true;
+                        break;
+                    }
+                    let line_idx = lines.len();
+                    let display = display_under_home(&entry.path, &root.path);
+                    lines.push(display);
+                    links.push(OutputLink {
+                        line: line_idx,
+                        path: entry.path.clone(),
+                        line_number: None,
+                    });
+                    if lines.len() - last_sent >= 25 || last_flush.elapsed() >= Duration::from_millis(60) {
+                        let _ = tx.send(AppEvent::SearchHomeProgress {
+                            req: *req,
+                            query: query.clone(),
+                            lines: lines.clone(),
+                            links: links.clone(),
+                            done: false,
+                            capped: false,
+                            cancelled: false,
+                        });
+                        last_sent = lines.len();
+                        last_flush = Instant::now();
+                    }
+                }
+                let is_dir = match entry.metadata.as_ref().map(|meta| meta.kind) {
+                    Some(EntryKind::Dir) => true,
+                    None => vfs
+                        .symlink_metadata(&entry.path)
+                        .is_ok_and(|meta| meta.kind == EntryKind::Dir),
+                    Some(_) => false,
+                };
+                if is_dir {
+                    subdirs.push(child);
+                }
+            }
+            if capped {
+                break;
+            }
+            for sub in subdirs.into_iter().rev() {
+                stack.push(sub);
+            }
+        }
+        let cancelled = cancel.is_cancelled();
+        let _ = tx.send(AppEvent::SearchHomeProgress {
+            req: *req,
+            query: query.clone(),
+            lines,
+            links,
+            done: true,
+            capped,
+            cancelled,
+        });
+        true
+    }
+}
+
+fn is_search_home_skipped(name: &str) -> bool {
+    is_hidden_name(name) || name == ".git" || name == "node_modules"
+}
+
+fn display_under_home(path: &std::path::Path, home: &std::path::Path) -> String {
+    if let Ok(rel) = path.strip_prefix(home) {
+        if rel.as_os_str().is_empty() {
+            "~".to_owned()
+        } else {
+            format!("~/{}", rel.to_string_lossy())
+        }
+    } else {
+        path.to_string_lossy().into_owned()
+    }
 }
 
 #[cfg(test)]

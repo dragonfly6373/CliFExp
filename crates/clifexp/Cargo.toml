@@ -16,6 +16,7 @@ clifexp-engine.workspace = true
 clifexp-platform.workspace = true
 clifexp-render.workspace = true
 
+arboard.workspace = true
 clap.workspace = true
 crossbeam-channel.workspace = true
 directories.workspace = true
@@ -26,6 +27,7 @@ time.workspace = true
 
 [target.'cfg(all(unix, not(target_os = "macos")))'.dependencies]
 x11rb.workspace = true
+zbus.workspace = true
 
 [lib]
 bench = false

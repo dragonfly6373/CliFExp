@@ -31,6 +31,7 @@ pub(super) const SETTINGS_USAGE: &str = "Usage: :settings [next|prev]";
 pub(super) const SETTINGS_NOT_OPEN: &str = "the Settings tab is not active";
 pub(super) const WINDOW_USAGE: &str = "Usage: :window <file>";
 pub(super) const OUTPUT_USAGE: &str = "Usage: :output [close|tab|copy [all]|select|browse|rerun|grow|shrink]";
+pub(super) const SEARCH_HOME_USAGE: &str = "Usage: :search-home <query>";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Kind {
@@ -67,6 +68,11 @@ enum Kind {
     Zoom,
     Rotate,
     Fullscreen,
+    Cut,
+    Copy,
+    Paste,
+    Trash,
+    SearchHome,
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -284,6 +290,41 @@ pub(super) const UI_COMMANDS: &[UiCommand] = &[
         ":search-prev",
         "jump to the previous match",
     ),
+    ui(
+        Kind::Cut,
+        "cut",
+        &[],
+        ":cut",
+        "cut the focused item to the clipboard",
+    ),
+    ui(
+        Kind::Copy,
+        "copy",
+        &[],
+        ":copy",
+        "copy the focused item to the clipboard",
+    ),
+    ui(
+        Kind::Paste,
+        "paste",
+        &[],
+        ":paste",
+        "paste clipboard items into the current folder",
+    ),
+    ui(
+        Kind::Trash,
+        "trash",
+        &[],
+        ":trash",
+        "move the focused item to the OS trash",
+    ),
+    ui(
+        Kind::SearchHome,
+        "search-home",
+        &[],
+        ":search-home <query>",
+        "search the home folder by name",
+    ),
 ];
 
 const FUTURE_COMMANDS: &[(&str, &str)] = &[
@@ -467,6 +508,14 @@ fn run(state: &mut AppState, verb: &str, arg: Option<String>) -> Vec<Effect> {
         Kind::Zoom => zoom(state, arg.as_deref()),
         Kind::Rotate => by_context(state, None, Some(Action::ImageRotate), None),
         Kind::Fullscreen => by_context(state, None, Some(Action::ImageFullscreen), None),
+        Kind::Cut => dispatch_action(state, Action::ClipboardCut),
+        Kind::Copy => dispatch_action(state, Action::ClipboardCopy),
+        Kind::Paste => dispatch_action(state, Action::ClipboardPaste),
+        Kind::Trash => dispatch_action(state, Action::TrashSelected),
+        Kind::SearchHome => match arg {
+            Some(query) if !query.trim().is_empty() => update(state, AppEvent::SearchHome { query }),
+            _ => fail(state, SEARCH_HOME_USAGE),
+        },
     }
 }
 

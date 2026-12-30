@@ -978,6 +978,7 @@ checksum = "e0921b3876b3a1df8a1c9f912e7f94342458022c2e84288015893d83c4d62a79"
 name = "clifexp"
 version = "1.0.0"
 dependencies = [
+ "arboard",
  "clap",
  "clifexp-core",
  "clifexp-engine",
@@ -990,6 +991,7 @@ dependencies = [
  "egui_material_icons",
  "time",
  "x11rb",
+ "zbus",
 ]
 
 [[package]]

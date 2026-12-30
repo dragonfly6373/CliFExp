@@ -163,6 +163,7 @@ Shared conventions:
 Other UI commands (v1.0): `:toc`, `:page <n>`, `:export txt [path]`, `:sort <name|size|mtime|ext> [rev]`,
 `:hidden [on|off]`, `:reload`, `:help [cmd]`, `:settings [next|prev]` (T059), `:log` (session journal), `:messages` (message history),
 `:zoom <in|out|fit|10-800>`, `:rotate`, `:fullscreen` (image modal, T047), `:window [file]` (desktop image and document windows, T123).
+v1.1 (T125): `:cut`, `:copy`, `:paste` (OS file clipboard on desktop, internal staged list otherwise; runs engine `cp -r`/`mv`), `:trash` (runs engine `rm` on focused item), `:search-home <query>` (streams up to 1,000 home-folder matches into the output panel with reveal-on-open links).
 v1.5: `:mark <glob>`, `:unmark [glob]`, `:undo`, `:redo`, `:bookmark`, `:jump`, `:bookmarks`, `:yank path|content`,
 `:git diff [path]`, `:git log [path]`, `:extract [dest]`, `:sort <col>` (table viewer).
 v2.0: `:vsplit [n]` (alias `:split`), `:only`, `:jobs`, `:kill <id>`, `:diffimg`.

@@ -86,6 +86,8 @@ unicode-segmentation = "1.14.0"
 unicode-width = "0.2.3"
 # Reads XSETTINGS (Gdk/WindowScalingFactor) for the desktop scale on X11. Already in the graph through winit.
 x11rb = { version = "0.13.2", default-features = false }
+arboard = { version = "3.7.0", default-features = false }
+zbus = { version = "5.19.0", default-features = false, features = ["blocking-api"] }
 # Reduced-size JPEG decoding for the image modal (T046). Already in the graph through `image`.
 zune-jpeg = "0.5.17"
 

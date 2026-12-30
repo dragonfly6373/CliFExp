@@ -1,12 +1,15 @@
 use std::io::{self, Write as _};
 use std::path::PathBuf;
 use std::sync::Arc;
+use std::thread;
 use std::time::Instant;
 
 use clifexp_core::event::AppEvent;
 use clifexp_core::runtime::EffectRuntime;
-use clifexp_core::state::{self, Action, AppState, Effect};
+use clifexp_core::state::{self, Action, AppState, Effect, FileClipboardOp};
+use clifexp_platform::bookmarks::{BookmarkError, BookmarkStore, OsKind};
 use clifexp_platform::config::{LoadOutcome, SettingEdit, SettingValue, write_settings};
+use clifexp_platform::dirs::default_bookmarks_path;
 use clifexp_platform::vfs::VfsRegistry;
 use crossbeam_channel::Receiver;
 use egui::{Context, ThemePreference, ViewportCommand};
@@ -14,17 +17,23 @@ use time::UtcOffset;
 
 use crate::bridge::RepaintBridge;
 use crate::input::{self, KeyTranslator};
+use crate::os::OsServices;
 use crate::places::{self, KnownDirs};
 use crate::shell::{self, FreshEdit};
 use crate::timers;
-use crate::ui::{self, DrawCtx, UiState};
+use crate::ui::{self, BookmarkPrompt, DesktopRequest, DrawCtx, UiState};
 use crate::view;
+
+type PortalProbe = (Result<(), &'static str>, Result<(), &'static str>);
 
 pub struct CliFExpApp {
     state: AppState,
     rx: Receiver<AppEvent>,
     runtime: Option<EffectRuntime>,
     bridge: Option<RepaintBridge<AppEvent>>,
+    os: OsServices,
+    bookmarks_store: BookmarkStore,
+    probe_rx: Option<Receiver<PortalProbe>>,
     keys: KeyTranslator,
     key_events: Vec<AppEvent>,
     ui_state: UiState,
@@ -63,6 +72,31 @@ impl CliFExpApp {
         let bridge = RepaintBridge::spawn(app_tx, move || waker.request_repaint())?;
         let mut runtime = EffectRuntime::new(&Arc::new(VfsRegistry::with_local()), bridge.sender())?;
 
+        let bookmarks_path = default_bookmarks_path();
+        let bookmarks_store = bookmarks_path
+            .as_deref()
+            .and_then(|path| BookmarkStore::load(path).ok())
+            .unwrap_or_default();
+        state.bookmarks =
+            bookmarks_store.resolved_entries(OsKind::current(), state.config.home_dir.as_deref());
+        state.bookmarks_path = bookmarks_path;
+
+        let clear_tx = bridge.sender().clone();
+        let os = OsServices::system_with_clipboard_clear(Some(Arc::new(move || {
+            let _ = clear_tx.send(AppEvent::FileClipboardCleared);
+        })));
+        let (probe_tx, probe_rx) = crossbeam_channel::bounded(1);
+        let probe_open = Arc::clone(&os.open_with);
+        let probe_wall = Arc::clone(&os.wallpaper);
+        let probe_ctx = ctx.clone();
+        let _ = thread::Builder::new()
+            .name("os-portal-probe".to_owned())
+            .spawn(move || {
+                let result = (probe_open.availability(), probe_wall.availability());
+                let _ = probe_tx.send(result);
+                probe_ctx.request_repaint();
+            });
+
         let initial_cwd = state.explorer.cwd.clone();
         state.explorer.pending_git_refresh = true;
         runtime.dispatch(state.explorer.request_load(initial_cwd, None));
@@ -77,6 +111,9 @@ impl CliFExpApp {
             rx,
             runtime: Some(runtime),
             bridge: Some(bridge),
+            os,
+            bookmarks_store,
+            probe_rx: Some(probe_rx),
             keys: KeyTranslator::default(),
             key_events: Vec::new(),
             ui_state,
@@ -116,19 +153,196 @@ impl CliFExpApp {
     }
 
     fn dispatch(&mut self, effects: Vec<Effect>) {
-        if let Some(runtime) = self.runtime.as_mut() {
-            for effect in effects {
+        for effect in effects {
+            if let Effect::SetWallpaper(path) = effect {
+                self.spawn_set_wallpaper(path);
+            } else if let Some(runtime) = self.runtime.as_mut() {
                 runtime.dispatch(effect);
             }
         }
     }
 
     fn drain(&mut self) {
+        if let Some(rx) = &self.probe_rx
+            && let Ok((open_with, wallpaper)) = rx.try_recv()
+        {
+            self.ui_state.open_with_available = open_with;
+            self.ui_state.wallpaper_available = wallpaper;
+            self.probe_rx = None;
+        }
         for event in std::mem::take(&mut self.key_events) {
             self.apply_key(event);
         }
         while let Ok(event) = self.rx.try_recv() {
             self.apply(event);
+        }
+        self.sync_clipboard_requests();
+    }
+
+    fn sync_clipboard_requests(&mut self) {
+        if let Some(update) = self.state.pending_file_clipboard.take() {
+            let backend = Arc::clone(&self.os.clipboard);
+            let tx = self.bridge.as_ref().map(|b| b.sender().clone());
+            let _ = thread::Builder::new()
+                .name("os-clipboard-write".to_owned())
+                .spawn(move || {
+                    if let Err(err) = backend.write(update.as_ref())
+                        && let Some(tx) = tx
+                    {
+                        let _ = tx.send(AppEvent::StatusError(format!("clipboard: {err}")));
+                    }
+                });
+        }
+        if self.state.pending_paste_request {
+            self.state.pending_paste_request = false;
+            let backend = Arc::clone(&self.os.clipboard);
+            let fallback = self.state.file_clipboard.clone();
+            let Some(tx) = self.bridge.as_ref().map(|b| b.sender().clone()) else {
+                return;
+            };
+            let _ = thread::Builder::new()
+                .name("os-clipboard-read".to_owned())
+                .spawn(move || match backend.read() {
+                    Ok(Some(clip)) => {
+                        let _ = tx.send(AppEvent::PasteFiles {
+                            op: clip.op,
+                            paths: clip.paths,
+                        });
+                    }
+                    Ok(None) => {
+                        let _ = tx.send(AppEvent::PasteFiles {
+                            op: FileClipboardOp::Copy,
+                            paths: Vec::new(),
+                        });
+                    }
+                    Err(err) => {
+                        if let Some(clip) = fallback {
+                            let _ = tx.send(AppEvent::PasteFiles {
+                                op: clip.op,
+                                paths: clip.paths,
+                            });
+                        } else {
+                            let _ = tx.send(AppEvent::StatusError(format!("clipboard: {err}")));
+                        }
+                    }
+                });
+        }
+    }
+
+    fn handle_desktop_requests(&mut self, requests: Vec<DesktopRequest>) {
+        for req in requests {
+            match req {
+                DesktopRequest::OpenWith(path) => self.spawn_open_with(path),
+                DesktopRequest::SetWallpaper(path) => {
+                    if self.os.wallpaper.needs_confirm() {
+                        self.apply(AppEvent::ConfirmWallpaper(path));
+                    } else {
+                        self.spawn_set_wallpaper(path);
+                    }
+                }
+                DesktopRequest::AddBookmark { path, name } => self.add_bookmark(path, name),
+                DesktopRequest::RenameBookmark { old_name, new_name } => {
+                    self.rename_bookmark(&old_name, &new_name);
+                }
+                DesktopRequest::RemoveBookmark(name) => self.remove_bookmark(&name),
+            }
+        }
+    }
+
+    fn spawn_open_with(&self, path: PathBuf) {
+        let backend = Arc::clone(&self.os.open_with);
+        let Some(tx) = self.bridge.as_ref().map(|b| b.sender().clone()) else {
+            return;
+        };
+        let _ = thread::Builder::new()
+            .name("os-open-with".to_owned())
+            .spawn(move || {
+                if let Err(err) = backend.open_with(&path) {
+                    let _ = tx.send(AppEvent::StatusError(err));
+                }
+            });
+    }
+
+    fn spawn_set_wallpaper(&self, path: PathBuf) {
+        let backend = Arc::clone(&self.os.wallpaper);
+        let Some(tx) = self.bridge.as_ref().map(|b| b.sender().clone()) else {
+            return;
+        };
+        let _ = thread::Builder::new()
+            .name("os-set-wallpaper".to_owned())
+            .spawn(move || {
+                let name = path.file_name().map_or_else(
+                    || path.display().to_string(),
+                    |n| n.to_string_lossy().into_owned(),
+                );
+                match backend.set_wallpaper(&path) {
+                    Ok(()) => {
+                        let _ = tx.send(AppEvent::StatusInfo(format!("Background set to {name}")));
+                    }
+                    Err(err) => {
+                        let _ = tx.send(AppEvent::StatusError(err));
+                    }
+                }
+            });
+    }
+
+    fn load_latest_bookmarks(&self) -> BookmarkStore {
+        self.state
+            .bookmarks_path
+            .as_deref()
+            .and_then(|path| BookmarkStore::load(path).ok())
+            .unwrap_or_else(|| self.bookmarks_store.clone())
+    }
+
+    fn commit_bookmarks(&mut self, store: BookmarkStore, info: String) {
+        let Some(path) = self.state.bookmarks_path.clone() else {
+            self.apply(AppEvent::StatusError(
+                "bookmarks.toml path unavailable".to_owned(),
+            ));
+            return;
+        };
+        if let Err(err) = store.save(&path) {
+            self.apply(AppEvent::StatusError(err.to_string()));
+            return;
+        }
+        let resolved = store.resolved_entries(OsKind::current(), self.state.config.home_dir.as_deref());
+        self.bookmarks_store = store;
+        self.apply(AppEvent::BookmarksLoaded(resolved));
+        self.apply(AppEvent::StatusInfo(info));
+    }
+
+    fn add_bookmark(&mut self, path: PathBuf, name: Option<String>) {
+        let mut store = self.load_latest_bookmarks();
+        let candidate = name.unwrap_or_else(|| BookmarkStore::suggest_name(&path));
+        match store.add(&candidate, &path) {
+            Ok(()) => self.commit_bookmarks(store, format!("Bookmarked as '{candidate}'")),
+            Err(BookmarkError::AlreadyExists(_)) => {
+                self.ui_state.bookmark_dialog = Some(BookmarkPrompt::add_clash(path, &candidate));
+            }
+            Err(err) => self.apply(AppEvent::StatusError(err.to_string())),
+        }
+    }
+
+    fn rename_bookmark(&mut self, old_name: &str, new_name: &str) {
+        let mut store = self.load_latest_bookmarks();
+        match store.rename(old_name, new_name) {
+            Ok(()) => self.commit_bookmarks(store, format!("Renamed bookmark to '{new_name}'")),
+            Err(BookmarkError::AlreadyExists(_)) => {
+                let mut prompt = BookmarkPrompt::rename(old_name.to_owned());
+                prompt.name = new_name.to_owned();
+                prompt.error = Some(format!(
+                    "bookmark '{new_name}' already exists — choose another name"
+                ));
+                self.ui_state.bookmark_dialog = Some(prompt);
+            }
+            Err(err) => self.apply(AppEvent::StatusError(err.to_string())),
+        }
+    }
+
+    fn remove_bookmark(&mut self, name: &str) {
+        let mut store = self.load_latest_bookmarks();
+        if store.remove(name) {
+            self.commit_bookmarks(store, format!("Removed bookmark '{name}'"));
         }
     }
 
@@ -234,6 +448,7 @@ impl eframe::App for CliFExpApp {
 
     fn ui(&mut self, ui: &mut egui::Ui, _frame: &mut eframe::Frame) {
         let mut intents = Vec::new();
+        let mut desktop_requests = Vec::new();
         let mut cells = None;
         self.ui_state.sync_location(&self.state);
         let width = ui.ctx().content_rect().width();
@@ -241,6 +456,7 @@ impl eframe::App for CliFExpApp {
             state: &self.state,
             ui_state: &mut self.ui_state,
             intents: &mut intents,
+            desktop_requests: &mut desktop_requests,
         };
         for shortcut in std::mem::take(&mut self.keys.shell) {
             ui::shell_shortcut(shortcut, &mut draw, width);
@@ -263,6 +479,7 @@ impl eframe::App for CliFExpApp {
         {
             intents.insert(0, AppEvent::Resize(size.0, size.1));
         }
+        let had_requests = !desktop_requests.is_empty();
         if !intents.is_empty() {
             for event in intents {
                 self.apply(event);
@@ -270,6 +487,11 @@ impl eframe::App for CliFExpApp {
             self.sync_window(ui.ctx());
             ui.ctx().request_repaint();
         }
+        if had_requests {
+            self.handle_desktop_requests(desktop_requests);
+            ui.ctx().request_repaint();
+        }
+        self.sync_clipboard_requests();
         if let Some(text) = self.state.clipboard.take() {
             ui.ctx().copy_text(text);
         }

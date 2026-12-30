@@ -10,7 +10,7 @@ use crate::command::RunCommandHandler;
 use crate::doc::RenderDocHandler;
 use crate::event::{
     self, AppEvent, CancelToken, ClassifyOpenHandler, CountChildrenHandler, Effect, EffectRegistry,
-    ListCompletionsHandler, LoadDirHandler, LoadGitStatusHandler, WorkerPool,
+    ListCompletionsHandler, LoadDirHandler, LoadGitStatusHandler, SearchHomeHandler, WorkerPool,
 };
 use crate::export::ExportTextHandler;
 use crate::image::DecodeImageHandler;
@@ -32,6 +32,7 @@ pub struct EffectRuntime {
     prefetch_cancel: Option<CancelToken>,
     thumbnail_cancels: HashMap<ImageHost, CancelToken>,
     command_cancels: Vec<CancelToken>,
+    search_home_cancel: Option<CancelToken>,
     render_cancels: HashMap<DocHost, CancelToken>,
 }
 
@@ -63,6 +64,7 @@ impl EffectRuntime {
         registry.register(ListCompletionsHandler::new(Arc::clone(vfs)));
         registry.register(CountChildrenHandler::new(Arc::clone(vfs)));
         registry.register(RunCommandHandler::new(Arc::clone(vfs)));
+        registry.register(SearchHomeHandler::new(Arc::clone(vfs)));
         registry.register(RenderDocHandler::new(Arc::clone(vfs)));
         registry.register(ExportTextHandler::new(Arc::clone(vfs)));
         registry.register(SaveSettingsHandler);
@@ -86,6 +88,7 @@ impl EffectRuntime {
             prefetch_cancel: None,
             thumbnail_cancels: HashMap::new(),
             command_cancels: Vec::new(),
+            search_home_cancel: None,
             render_cancels: HashMap::new(),
         })
     }
@@ -93,7 +96,7 @@ impl EffectRuntime {
     /// Submits `effect`, cancelling the previous request of the same kind for previews, git status and open.
     pub fn dispatch(&mut self, effect: Effect) {
         match effect {
-            Effect::Quit => {}
+            Effect::Quit | Effect::SetWallpaper(_) => {}
             Effect::RenderDoc { host, .. } => {
                 let token = self.pool.submit(effect);
                 if let Some(prev) = self.render_cancels.insert(host, token) {
@@ -132,8 +135,14 @@ impl EffectRuntime {
                 self.command_cancels.retain(CancelToken::in_use);
                 self.command_cancels.push(self.pool.submit(effect));
             }
+            Effect::SearchHome { .. } => {
+                replace_token(&mut self.search_home_cancel, self.pool.submit(effect));
+            }
             Effect::CancelCommands => {
                 for token in self.command_cancels.drain(..) {
+                    token.cancel();
+                }
+                if let Some(token) = self.search_home_cancel.take() {
                     token.cancel();
                 }
             }

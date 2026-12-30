@@ -1,22 +1,28 @@
+use std::path::Path;
+
 use clifexp_core::event::AppEvent;
-use clifexp_core::state::{Action, AppState, SettingId, setting_choices, setting_current};
+use clifexp_core::state::{Action, SettingId, setting_choices, setting_current};
+use clifexp_platform::bookmarks::ResolvedBookmark;
 use egui::{
-    Align, Button, CornerRadius, Id, Label, Layout, Popup, RichText, ScrollArea, Ui, UiBuilder, vec2,
+    Align, Button, CornerRadius, Id, Key, Label, Layout, Popup, RichText, ScrollArea, TextEdit, Ui,
+    UiBuilder, vec2,
 };
 use egui_material_icons::MaterialIcon;
 use egui_material_icons::icons::{
-    ICON_ADD, ICON_CODE, ICON_DESCRIPTION, ICON_DESKTOP_WINDOWS, ICON_DOWNLOAD, ICON_HARD_DRIVE, ICON_HOME,
-    ICON_IMAGE, ICON_MENU, ICON_MOVIE, ICON_MUSIC_NOTE, ICON_REMOVE, ICON_SEARCH,
+    ICON_ADD, ICON_BOOKMARK, ICON_CLOSE, ICON_CODE, ICON_DESCRIPTION, ICON_DESKTOP_WINDOWS, ICON_DOWNLOAD,
+    ICON_HARD_DRIVE, ICON_HOME, ICON_IMAGE, ICON_MENU, ICON_MOVIE, ICON_MUSIC_NOTE, ICON_REMOVE, ICON_SEARCH,
 };
 
-use super::DrawCtx;
 use super::header::{self, flat_icon, icon};
+use super::{BookmarkPrompt, DesktopRequest, DrawCtx};
+use crate::explorer::HIDDEN_ALPHA;
 use crate::places::{self, Place, PlaceIcon, Places};
 use crate::shell::{self, AppMenuAction};
 use crate::theme::{self, HEADER_HEIGHT, ICON_SIZE, RADIUS_ROW, ROW_HEIGHT};
 
 pub fn show(ui: &mut Ui, ctx: &mut DrawCtx<'_>, decorations: bool) {
     let width = ui.available_width();
+    let window_width = ui.ctx().content_rect().width();
     let strip = egui::Rect::from_min_size(ui.max_rect().min, vec2(width, HEADER_HEIGHT));
     let _ = ui.scope_builder(
         UiBuilder::new()
@@ -26,18 +32,79 @@ pub fn show(ui: &mut Ui, ctx: &mut DrawCtx<'_>, decorations: bool) {
             if decorations {
                 header::drag_area(ui, Id::unique("sidebar-drag"));
             }
-            if flat_icon(ui, ICON_SEARCH, true, "Search current folder (/)").clicked() {
-                ctx.intents.push(AppEvent::Action(Action::FocusCliFilter));
-            }
+            app_menu(ui, ctx);
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                app_menu(ui, ctx);
+                if flat_icon(ui, ICON_SEARCH, true, "Search Home (Ctrl+Shift+F)").clicked() {
+                    if ctx.ui_state.search_home_open {
+                        ctx.ui_state.close_search_home();
+                    } else {
+                        ctx.ui_state.open_search_home(window_width);
+                    }
+                }
                 ui.centered_and_justified(|ui| {
                     ui.add(Label::new(RichText::new("CliFExp").strong()).selectable(false));
                 });
             });
         },
     );
-    places_list(ui, ctx.state, &ctx.ui_state.places, ctx.intents);
+    if ctx.ui_state.search_home_open {
+        search_home_input(ui, ctx);
+    }
+    places_and_bookmarks(
+        ui,
+        &ctx.state.explorer.cwd.path,
+        &ctx.state.bookmarks,
+        &ctx.ui_state.places,
+        &mut ctx.ui_state.bookmark_dialog,
+        ctx.intents,
+        ctx.desktop_requests,
+    );
+}
+
+fn search_home_input(ui: &mut Ui, ctx: &mut DrawCtx<'_>) {
+    ui.add_space(4.0);
+    let mut close = false;
+    ui.horizontal(|ui| {
+        ui.spacing_mut().item_spacing.x = 4.0;
+        let edit_width = (ui.available_width() - 28.0).max(60.0);
+        let edit = ui.add(
+            TextEdit::singleline(&mut ctx.ui_state.search_home_query)
+                .hint_text("Search ~ (Enter)")
+                .desired_width(edit_width),
+        );
+        let requested_focus = std::mem::take(&mut ctx.ui_state.search_home_request_focus);
+        if requested_focus {
+            edit.request_focus();
+        }
+        let esc = ui.input(|i| i.key_pressed(Key::Escape));
+        let enter = ui.input(|i| i.key_pressed(Key::Enter));
+        if (edit.has_focus() || edit.lost_focus()) && esc {
+            close = true;
+        } else if edit.lost_focus() && enter {
+            let query = ctx.ui_state.search_home_query.trim().to_owned();
+            if !query.is_empty() {
+                ctx.intents.push(AppEvent::SearchHome { query });
+            }
+            ctx.ui_state.search_home_has_focus = false;
+        } else {
+            ctx.ui_state.search_home_has_focus = edit.has_focus() || requested_focus;
+        }
+        if ui
+            .add(
+                Button::new(icon(ICON_CLOSE).size(16.0))
+                    .frame_when_inactive(false)
+                    .min_size(vec2(22.0, 22.0)),
+            )
+            .on_hover_text("Close Search Home (Esc)")
+            .clicked()
+        {
+            close = true;
+        }
+    });
+    if close {
+        ctx.ui_state.close_search_home();
+    }
+    ui.add_space(2.0);
 }
 
 fn app_menu(ui: &mut Ui, ctx: &mut DrawCtx<'_>) {
@@ -131,8 +198,16 @@ fn zoom_label(factor: f32) -> String {
     format!("{}%", (factor * 100.0).round() as i32)
 }
 
-fn places_list(ui: &mut Ui, state: &AppState, places: &Places, intents: &mut Vec<AppEvent>) {
-    let cwd = &state.explorer.cwd.path;
+#[allow(clippy::too_many_arguments)]
+fn places_and_bookmarks(
+    ui: &mut Ui,
+    cwd: &Path,
+    bookmarks: &[ResolvedBookmark],
+    places: &Places,
+    bookmark_dialog: &mut Option<BookmarkPrompt>,
+    intents: &mut Vec<AppEvent>,
+    desktop_requests: &mut Vec<DesktopRequest>,
+) {
     let all: Vec<&Place> = places.places.iter().chain(&places.devices).collect();
     let active = places::active_index(all.iter().copied(), cwd);
     let palette = theme::palette(ui.visuals());
@@ -140,37 +215,159 @@ fn places_list(ui: &mut Ui, state: &AppState, places: &Places, intents: &mut Vec
         ui.add_space(2.0);
         ui.with_layout(Layout::top_down_justified(Align::LEFT), |ui| {
             ui.spacing_mut().item_spacing.y = 2.0;
-            for (idx, place) in all.iter().enumerate() {
-                if idx == places.places.len() && idx > 0 {
+            for (idx, place) in places.places.iter().enumerate() {
+                place_row(ui, place, active == Some(idx), cwd, palette, intents);
+            }
+            if !bookmarks.is_empty() {
+                ui.add_space(4.0);
+                ui.separator();
+                ui.add_space(4.0);
+                for bm in bookmarks {
+                    bookmark_row(
+                        ui,
+                        bm,
+                        active.is_none() && bm.exists && bm.path.as_deref() == Some(cwd),
+                        cwd,
+                        palette,
+                        bookmark_dialog,
+                        intents,
+                        desktop_requests,
+                    );
+                }
+            }
+            if !places.devices.is_empty() {
+                if !places.places.is_empty() || !bookmarks.is_empty() {
                     ui.add_space(4.0);
                     ui.separator();
                     ui.add_space(4.0);
                 }
-                let selected = active == Some(idx);
-                let text = (
-                    icon(glyph(place.icon)).size(ICON_SIZE),
-                    "  ",
-                    place.label.as_str(),
-                );
-                let fill = if selected {
-                    palette.selected
-                } else {
-                    palette.sidebar
-                };
-                let response = ui
-                    .add(
-                        Button::new(text)
-                            .fill(fill)
-                            .frame_when_inactive(selected)
-                            .corner_radius(CornerRadius::same(RADIUS_ROW))
-                            .min_size(vec2(0.0, ROW_HEIGHT + 4.0)),
-                    )
-                    .on_hover_text(place.path.to_string_lossy());
-                if response.clicked() && place.path != *cwd {
-                    intents.push(AppEvent::Navigate(place.path.clone()));
+                let offset = places.places.len();
+                for (idx, place) in places.devices.iter().enumerate() {
+                    place_row(ui, place, active == Some(offset + idx), cwd, palette, intents);
                 }
             }
         });
+    });
+}
+
+fn place_row(
+    ui: &mut Ui,
+    place: &Place,
+    selected: bool,
+    cwd: &Path,
+    palette: &theme::Palette,
+    intents: &mut Vec<AppEvent>,
+) {
+    let text = (
+        icon(glyph(place.icon)).size(ICON_SIZE),
+        "  ",
+        place.label.as_str(),
+    );
+    let fill = if selected {
+        palette.selected
+    } else {
+        palette.sidebar
+    };
+    let response = ui
+        .add(
+            Button::new(text)
+                .fill(fill)
+                .frame_when_inactive(selected)
+                .corner_radius(CornerRadius::same(RADIUS_ROW))
+                .min_size(vec2(0.0, ROW_HEIGHT + 4.0)),
+        )
+        .on_hover_text(place.path.to_string_lossy());
+    if response.clicked() && place.path != cwd {
+        intents.push(AppEvent::Navigate(place.path.clone()));
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+fn bookmark_row(
+    ui: &mut Ui,
+    bm: &ResolvedBookmark,
+    selected: bool,
+    cwd: &Path,
+    palette: &theme::Palette,
+    bookmark_dialog: &mut Option<BookmarkPrompt>,
+    intents: &mut Vec<AppEvent>,
+    desktop_requests: &mut Vec<DesktopRequest>,
+) {
+    let fill = if selected {
+        palette.selected
+    } else {
+        palette.sidebar
+    };
+    let hover = match (&bm.path, bm.exists) {
+        (Some(path), true) => path.to_string_lossy().into_owned(),
+        (Some(path), false) => format!("{} (missing)", path.display()),
+        (None, _) => "No path configured for this OS".to_owned(),
+    };
+    let response = if bm.exists {
+        let text = (icon(ICON_BOOKMARK).size(ICON_SIZE), "  ", bm.name.as_str());
+        ui.add(
+            Button::new(text)
+                .fill(fill)
+                .frame_when_inactive(selected)
+                .corner_radius(CornerRadius::same(RADIUS_ROW))
+                .min_size(vec2(0.0, ROW_HEIGHT + 4.0)),
+        )
+        .on_hover_text(hover)
+    } else {
+        let dim = palette.weak.gamma_multiply(HIDDEN_ALPHA);
+        let label = format!("{}  ?", bm.name);
+        let text = (
+            icon(ICON_BOOKMARK).size(ICON_SIZE).color(dim),
+            "  ",
+            RichText::new(label).color(dim),
+        );
+        ui.add(
+            Button::new(text)
+                .fill(palette.sidebar)
+                .frame_when_inactive(false)
+                .corner_radius(CornerRadius::same(RADIUS_ROW))
+                .min_size(vec2(0.0, ROW_HEIGHT + 4.0)),
+        )
+        .on_hover_text(hover)
+    };
+    if response.clicked() {
+        if bm.exists
+            && let Some(path) = &bm.path
+        {
+            if path != cwd {
+                intents.push(AppEvent::Navigate(path.clone()));
+            }
+        } else {
+            intents.push(AppEvent::StatusError(format!(
+                "bookmark '{}' target not found",
+                bm.name
+            )));
+        }
+    }
+    let _ = response.context_menu(|ui| {
+        ui.set_min_width(180.0);
+        if ui
+            .add(
+                Button::new("Rename…")
+                    .frame_when_inactive(false)
+                    .min_size(vec2(ui.available_width(), 28.0)),
+            )
+            .clicked()
+        {
+            *bookmark_dialog = Some(BookmarkPrompt::rename(bm.name.clone()));
+            ui.close();
+        }
+        if ui
+            .add(
+                Button::new("Remove")
+                    .frame_when_inactive(false)
+                    .min_size(vec2(ui.available_width(), 28.0)),
+            )
+            .clicked()
+        {
+            desktop_requests.push(DesktopRequest::RemoveBookmark(bm.name.clone()));
+            ui.close();
+        }
     });
 }
 

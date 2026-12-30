@@ -5,6 +5,7 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use clifexp_engine::exec::OutputLink;
+use clifexp_platform::bookmarks::ResolvedBookmark;
 use clifexp_platform::config::{Config as FileConfig, IconTheme, LoadOutcome, SortBy};
 use clifexp_platform::git::{GitBadge, GitRepoStatus};
 use clifexp_platform::listing::{ListOptions, is_dir_like};
@@ -37,6 +38,35 @@ pub const INFO_MESSAGE_TTL: Duration = Duration::from_secs(4);
 
 /// Debounce delay before loading a preview on cursor movement (80 ms).
 pub const PREVIEW_DEBOUNCE: Duration = Duration::from_millis(80);
+
+/// Maximum number of matches returned by Search Home (`Ctrl+Shift+F`).
+pub const SEARCH_HOME_MAX_RESULTS: usize = 1_000;
+
+/// Operation carried by the desktop file clipboard.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum FileClipboardOp {
+    /// Copy files into the target folder.
+    Copy,
+    /// Move files into the target folder and clear the clipboard after paste.
+    Cut,
+}
+
+/// File paths staged for cut or copy.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct FileClipboard {
+    /// Whether paste copies or moves the staged paths.
+    pub op: FileClipboardOp,
+    /// Paths currently staged for paste.
+    pub paths: Vec<PathBuf>,
+}
+
+impl FileClipboard {
+    /// Returns `true` when `path` is currently staged as a cut entry.
+    #[must_use]
+    pub fn is_cut(&self, path: &Path) -> bool {
+        self.op == FileClipboardOp::Cut && self.paths.iter().any(|p| p == path)
+    }
+}
 
 /// Input target that currently receives key events.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -246,6 +276,11 @@ pub enum ConfirmAction {
         /// Text to write.
         text: Arc<str>,
     },
+    /// Confirm setting an image as the desktop background on platforms without a system preview.
+    Wallpaper {
+        /// Image path to set as the desktop background.
+        path: PathBuf,
+    },
 }
 
 /// Command line submitted to the engine and still running on a worker.
@@ -329,6 +364,8 @@ pub struct OutputTabState {
     pub cursor: usize,
     /// Web addresses found in `lines`, opened in the browser (T050).
     pub urls: Vec<OutputUrl>,
+    /// Whether opening a result link reveals it in the Explorer instead of opening the file.
+    pub reveal_on_open: bool,
 }
 
 /// Web address on one output line.
@@ -1535,6 +1572,18 @@ pub struct AppState {
     pub output_panel: OutputPanelState,
     /// Text the frontend puts on the system clipboard at its next frame.
     pub clipboard: Option<String>,
+    /// Staged file paths for cut or copy.
+    pub file_clipboard: Option<FileClipboard>,
+    /// File clipboard update waiting for the desktop frontend to write (`Some(Some(_))`) or clear (`Some(None)`).
+    pub pending_file_clipboard: Option<Option<FileClipboard>>,
+    /// Signals the desktop frontend to read the OS file clipboard and dispatch `AppEvent::PasteFiles`.
+    pub pending_paste_request: bool,
+    /// Sidebar bookmarks loaded from `bookmarks.toml`.
+    pub bookmarks: Vec<ResolvedBookmark>,
+    /// Resolved path of `bookmarks.toml`.
+    pub bookmarks_path: Option<PathBuf>,
+    /// Request tracker for Search Home jobs.
+    pub search_home_req: ReqSlot,
 }
 
 impl AppState {
@@ -1572,6 +1621,12 @@ impl AppState {
             fatal_error: None,
             output_panel: OutputPanelState::default(),
             clipboard: None,
+            file_clipboard: None,
+            pending_file_clipboard: None,
+            pending_paste_request: false,
+            bookmarks: Vec::new(),
+            bookmarks_path: None,
+            search_home_req: ReqSlot::new(),
         }
     }
 

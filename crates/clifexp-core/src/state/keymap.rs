@@ -166,6 +166,14 @@ pub enum Action {
     PanelShrink,
     /// Open the web address on the output panel's cursor line in the browser.
     OpenInBrowser,
+    /// Stage the focused Explorer entry for moving.
+    ClipboardCut,
+    /// Stage the focused Explorer entry for copying.
+    ClipboardCopy,
+    /// Paste staged or OS clipboard files into the current folder.
+    ClipboardPaste,
+    /// Move the focused Explorer entry to the OS trash via engine `rm`.
+    TrashSelected,
 }
 
 impl Action {
@@ -235,6 +243,10 @@ impl Action {
         Self::PanelGrow,
         Self::PanelShrink,
         Self::OpenInBrowser,
+        Self::ClipboardCut,
+        Self::ClipboardCopy,
+        Self::ClipboardPaste,
+        Self::TrashSelected,
     ];
 
     /// CLI command equivalent for this action (FR-1.4).
@@ -292,6 +304,10 @@ impl Action {
             Self::PanelGrow => ":output grow",
             Self::PanelShrink => ":output shrink",
             Self::OpenInBrowser => ":output browse",
+            Self::ClipboardCut => ":cut",
+            Self::ClipboardCopy => ":copy",
+            Self::ClipboardPaste => ":paste",
+            Self::TrashSelected => ":trash",
         }
     }
 }

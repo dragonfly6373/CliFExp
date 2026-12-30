@@ -90,13 +90,14 @@ ignores the key: it draws with the terminal's own colours.
 | File | Release | Format |
 |---|---|---|
 | `history` | v1.5 | Newline-separated, newest last, at most 1000 |
-| `bookmarks.toml` | v1.5 | `[bookmarks]` `name = "/abs/path"` |
+| `bookmarks.toml` | v1.1 (store & desktop sidebar, T125) / v1.5 (`:bookmark`/`:jump`, T092) | `[bookmarks]` `name = "/abs/path"` or per-OS table |
 
 Writes are atomic (write to `*.tmp`, then rename) so a concurrent instance can never corrupt them. Last writer wins.
 
-## 3. Bookmarks (v1.5, FR-5.2)
+## 3. Bookmarks (v1.1 desktop store T125; v1.5 CLI commands FR-5.2, T092)
 
-- `:bookmark <name>` saves the cwd (or `:bookmark <name> <path>`). A name matches `[A-Za-z0-9_-]+`. Overwriting asks for confirmation.
+- **v1.1 (`clifexp_platform::bookmarks::BookmarkStore`, T125):** loaded from `<data_dir>/bookmarks.toml` and displayed in the desktop sidebar between Places and Devices. Clicking navigates; missing targets or entries without a key for the current OS show dimmed with `?`. Right-click offers Rename and Remove; **Add to Bookmarks** in the Folder menu and folder entry menu saves under the folder's sanitized name (prompting on clash). Writes are atomic (`*.tmp` + rename).
+- **v1.5 (`T092`, CLI commands):** `:bookmark <name>` saves the cwd (or `:bookmark <name> <path>`). A name matches `[A-Za-z0-9_-]+`. Overwriting asks for confirmation.
 - `:jump <name>` cds there. A missing path gives the error `bookmark 'x' points to a missing dir`. Palette completion covers bookmark names.
 - `:bookmarks` lists them in the Output tab. `:bookmark -d <name>` deletes one.
 - Paths are stored in native form. A bookmark created on another OS (shared dotfiles) that doesn't resolve is shown with `?` in the list.

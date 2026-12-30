@@ -5,6 +5,7 @@ use directories::BaseDirs;
 
 pub const APP_DIR_NAME: &str = "clifexp";
 pub const CONFIG_FILE_NAME: &str = "config.toml";
+pub const BOOKMARKS_FILE_NAME: &str = "bookmarks.toml";
 pub const CONFIG_ENV_VAR: &str = "CLIFEXP_CONFIG";
 
 #[must_use]
@@ -25,6 +26,11 @@ pub fn cache_dir() -> Option<PathBuf> {
 #[must_use]
 pub fn default_config_path() -> Option<PathBuf> {
     config_dir().map(|d| d.join(CONFIG_FILE_NAME))
+}
+
+#[must_use]
+pub fn default_bookmarks_path() -> Option<PathBuf> {
+    data_dir().map(|d| d.join(BOOKMARKS_FILE_NAME))
 }
 
 #[must_use]

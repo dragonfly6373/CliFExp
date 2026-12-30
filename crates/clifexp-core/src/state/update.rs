@@ -31,8 +31,9 @@ use crate::state::output_links;
 use crate::state::output_panel;
 use crate::state::settings;
 use crate::state::types::{
-    AppState, CliMode, ConfirmAction, ConfirmState, ExplorerState, Focus, ImageModalState, MessageLevel,
-    Overlay, PREVIEW_DEBOUNCE, PreviewPin, TabId, TabKind,
+    AppState, CliMode, ConfirmAction, ConfirmState, ExplorerState, FileClipboard, FileClipboardOp, Focus,
+    ImageModalState, MessageLevel, Overlay, PREVIEW_DEBOUNCE, PreviewPin, RunningCommand,
+    SEARCH_HOME_MAX_RESULTS, TabId, TabKind,
 };
 use crate::state::ui_commands;
 
@@ -65,6 +66,9 @@ fn update_event(state: &mut AppState, event: AppEvent) -> Vec<Effect> {
                 } else {
                     return completion::refresh(state, false);
                 }
+            } else if explorer_file_list_focused(state) {
+                state.pending_paste_request = true;
+                state.dirty = true;
             }
             Vec::new()
         }
@@ -412,6 +416,52 @@ fn update_event(state: &mut AppState, event: AppEvent) -> Vec<Effect> {
             state.dirty = true;
             Vec::new()
         }
+        AppEvent::PasteFiles { op, paths } => paste_files(state, op, &paths),
+        AppEvent::SearchHome { query } => start_search_home(state, &query),
+        AppEvent::SearchHomeProgress {
+            req,
+            query,
+            lines,
+            links,
+            done,
+            capped,
+            cancelled,
+        } => search_home_progress(state, req, &query, lines, links, done, capped, cancelled),
+        AppEvent::FileClipboardCleared => {
+            if state.file_clipboard.take().is_some() {
+                state.dirty = true;
+            }
+            Vec::new()
+        }
+        AppEvent::RevealPath(path) => reveal_path(state, &path),
+        AppEvent::BookmarksLoaded(bookmarks) => {
+            state.bookmarks = bookmarks;
+            state.dirty = true;
+            Vec::new()
+        }
+        AppEvent::StatusInfo(message) => {
+            state.set_info(message);
+            state.dirty = true;
+            Vec::new()
+        }
+        AppEvent::StatusError(message) => {
+            state.messages.push((MessageLevel::Error, message.clone()));
+            state.status.set_error(message);
+            state.dirty = true;
+            Vec::new()
+        }
+        AppEvent::ConfirmWallpaper(path) => {
+            let name = path.file_name().map_or_else(
+                || path.display().to_string(),
+                |n| n.to_string_lossy().into_owned(),
+            );
+            state.overlay = Overlay::Confirm(ConfirmState {
+                prompt: format!("Set {name} as the desktop background? (y/n)"),
+                action: ConfirmAction::Wallpaper { path },
+            });
+            state.dirty = true;
+            Vec::new()
+        }
     }
 }
 
@@ -509,6 +559,185 @@ fn show_properties(state: &mut AppState, path: PathBuf) -> Vec<Effect> {
     });
     state.explorer.preview.deadline = Some(state.clock.now());
     Vec::new()
+}
+
+fn explorer_file_list_focused(state: &AppState) -> bool {
+    state.windows_supported
+        && state.focus == Focus::Viewport
+        && state.tabs.is_explorer_active()
+        && matches!(state.overlay, Overlay::None)
+        && !output_panel::has_focus(state)
+}
+
+fn stage_clipboard(state: &mut AppState, op: FileClipboardOp) -> Vec<Effect> {
+    let Some(entry) = state.explorer.selected_entry() else {
+        state.set_info("nothing selected");
+        state.dirty = true;
+        return Vec::new();
+    };
+    let clip = FileClipboard {
+        op,
+        paths: vec![entry.path.clone()],
+    };
+    let count = clip.paths.len();
+    let noun = if count == 1 { "item" } else { "items" };
+    let verb = match op {
+        FileClipboardOp::Copy => "copied",
+        FileClipboardOp::Cut => "cut",
+    };
+    state.file_clipboard = Some(clip.clone());
+    state.pending_file_clipboard = Some(Some(clip));
+    state.set_info(format!("{count} {noun} {verb}"));
+    state.dirty = true;
+    Vec::new()
+}
+
+fn request_paste(state: &mut AppState) -> Vec<Effect> {
+    if state.windows_supported {
+        state.pending_paste_request = true;
+        state.dirty = true;
+        return Vec::new();
+    }
+    let Some(clip) = state.file_clipboard.clone() else {
+        state.set_info("clipboard is empty");
+        state.dirty = true;
+        return Vec::new();
+    };
+    paste_files(state, clip.op, &clip.paths)
+}
+
+fn paste_files(state: &mut AppState, op: FileClipboardOp, paths: &[PathBuf]) -> Vec<Effect> {
+    if paths.is_empty() {
+        state.set_info("clipboard has no files");
+        state.dirty = true;
+        return Vec::new();
+    }
+    let cmd = match op {
+        FileClipboardOp::Copy => "cp -r --",
+        FileClipboardOp::Cut => "mv --",
+    };
+    let sources: Vec<String> = paths.iter().map(|p| quote(&p.to_string_lossy())).collect();
+    let dest = quote(&state.explorer.cwd.path.to_string_lossy());
+    let line = format!("{cmd} {} {dest}", sources.join(" "));
+    if op == FileClipboardOp::Cut {
+        state.file_clipboard = None;
+        state.pending_file_clipboard = Some(None);
+    }
+    command_flow::start_command(state, line)
+}
+
+fn trash_selected(state: &mut AppState) -> Vec<Effect> {
+    let Some(entry) = state.explorer.selected_entry() else {
+        state.set_info("nothing selected");
+        state.dirty = true;
+        return Vec::new();
+    };
+    let path = quote(&entry.path.to_string_lossy());
+    let line = if matches!(entry.kind, EntryKind::Dir) {
+        format!("rm -r -- {path}")
+    } else {
+        format!("rm -- {path}")
+    };
+    command_flow::start_command(state, line)
+}
+
+fn start_search_home(state: &mut AppState, query: &str) -> Vec<Effect> {
+    let query = query.trim();
+    if query.is_empty() {
+        state.set_info("enter a name to search in ~");
+        state.dirty = true;
+        return Vec::new();
+    }
+    let Some(home) = state.config.home_dir.clone() else {
+        state.status.set_error("home directory is not available");
+        state.dirty = true;
+        return Vec::new();
+    };
+    let req = state.search_home_req.next();
+    let command = format!(":search-home {query}");
+    state
+        .commands
+        .running
+        .retain(|run| !run.line.starts_with(":search-home "));
+    state.commands.running.push(RunningCommand {
+        req,
+        line: command.clone(),
+    });
+    state.status.active_jobs = state.commands.running.len();
+    output_panel::show_search_results(
+        state,
+        command,
+        vec![format!("Searching ~ for \"{query}\"…")],
+        Vec::new(),
+        true,
+    );
+    state.dirty = true;
+    vec![Effect::SearchHome {
+        req,
+        root: VPath::local(home),
+        query: query.to_owned(),
+        show_hidden: state.explorer.show_hidden,
+        max_results: SEARCH_HOME_MAX_RESULTS,
+    }]
+}
+
+#[allow(clippy::too_many_arguments)]
+fn search_home_progress(
+    state: &mut AppState,
+    req: crate::state::req::ReqId,
+    query: &str,
+    mut lines: Vec<String>,
+    links: Vec<clifexp_engine::exec::OutputLink>,
+    done: bool,
+    capped: bool,
+    cancelled: bool,
+) -> Vec<Effect> {
+    if !state.search_home_req.is_current(req) {
+        return Vec::new();
+    }
+    let command = format!(":search-home {query}");
+    if done {
+        state.commands.running.retain(|run| run.req != req);
+        state.status.active_jobs = state.commands.running.len();
+        if cancelled {
+            if lines.is_empty() {
+                lines.push("Search cancelled".to_owned());
+            } else {
+                lines.push("… search cancelled".to_owned());
+            }
+        } else if lines.is_empty() {
+            lines.push(format!("No matches for \"{query}\" in ~"));
+        } else if capped {
+            lines.push(format!("… more results (capped at {SEARCH_HOME_MAX_RESULTS})"));
+        }
+    }
+    output_panel::update_search_results(state, command, lines, links, !done);
+    state.dirty = true;
+    Vec::new()
+}
+
+pub(super) fn reveal_path(state: &mut AppState, path: &Path) -> Vec<Effect> {
+    let parent = path.parent().unwrap_or(path);
+    let name = path.file_name().map(|n| n.to_string_lossy().into_owned());
+    let _ = state.tabs.select_number(1);
+    if matches!(state.overlay, Overlay::Image(_)) {
+        state.overlay = Overlay::None;
+    }
+    let target = VPath {
+        backend: state.explorer.cwd.backend.clone(),
+        path: parent.to_path_buf(),
+    };
+    state.explorer.clear_filter();
+    state.dirty = true;
+    if state.explorer.cwd == target
+        && let Some(ref item) = name
+        && let Some(row) = state.explorer.visible_position_by_name(item)
+    {
+        let _ = select_row(state, row);
+        schedule_preview(state, false);
+        return Vec::new();
+    }
+    vec![state.explorer.request_load(target, name)]
 }
 
 pub(super) fn schedule_preview(state: &mut AppState, force: bool) {
@@ -631,6 +860,8 @@ fn handle_confirm_key(state: &mut AppState, key: KeyInput) -> Vec<Effect> {
             state.set_info("export cancelled");
             Vec::new()
         }
+        ConfirmAction::Wallpaper { path } if choice == Choice::Yes => vec![Effect::SetWallpaper(path)],
+        ConfirmAction::Wallpaper { .. } => Vec::new(),
         action @ ConfirmAction::Command { .. } => command_flow::answer_confirm(action, choice),
     }
 }
@@ -831,6 +1062,24 @@ fn handle_viewport_key(state: &mut AppState, key: KeyInput) -> Vec<Effect> {
         return Vec::new();
     }
 
+    if explorer_file_list_focused(state) {
+        if key.code == KeyCode::Delete && key.modifiers == KeyModifiers::NONE {
+            return dispatch_action(state, Action::TrashSelected);
+        }
+        if key.code == KeyCode::Char('x')
+            && key.modifiers.contains(KeyModifiers::CONTROL)
+            && !key.modifiers.contains(KeyModifiers::ALT)
+        {
+            return dispatch_action(state, Action::ClipboardCut);
+        }
+        if key.code == KeyCode::Char('v')
+            && key.modifiers.contains(KeyModifiers::CONTROL)
+            && !key.modifiers.contains(KeyModifiers::ALT)
+        {
+            return dispatch_action(state, Action::ClipboardPaste);
+        }
+    }
+
     let Some(action) = lookup_key(ctx, key) else {
         return Vec::new();
     };
@@ -907,11 +1156,18 @@ pub(super) fn dispatch_action(state: &mut AppState, action: Action) -> Vec<Effec
             if let Some(effects) = command_flow::cancel_commands(state) {
                 return effects;
             }
+            if explorer_file_list_focused(state) {
+                return stage_clipboard(state, FileClipboardOp::Copy);
+            }
             if state.status.message.take().is_some() {
                 state.dirty = true;
             }
             Vec::new()
         }
+        Action::ClipboardCut => stage_clipboard(state, FileClipboardOp::Cut),
+        Action::ClipboardCopy => stage_clipboard(state, FileClipboardOp::Copy),
+        Action::ClipboardPaste => request_paste(state),
+        Action::TrashSelected => trash_selected(state),
         Action::OpenHelp => {
             if matches!(state.overlay, Overlay::Image(_)) {
                 state.overlay = Overlay::None;
@@ -1173,6 +1429,8 @@ pub(super) fn dispatch_action(state: &mut AppState, action: Action) -> Vec<Effec
                 let rows = ExplorerState::visible_rows(state.view_size());
                 state.explorer.ensure_cursor_visible(rows);
                 schedule_preview(state, false);
+                state.dirty = true;
+            } else if state.status.message.take().is_some() {
                 state.dirty = true;
             }
             Vec::new()
@@ -5851,6 +6109,245 @@ mod tests {
             },
         );
         assert!(state.explorer.git.is_none());
+    }
+
+    #[test]
+    fn t125_ctrl_c_copies_idle_explorer_entry_cancels_running_job_and_esc_clears_message() {
+        let mut state = AppState::new(PathBuf::from("/tmp"));
+        state.windows_supported = true;
+        state.explorer.entries = vec![dummy_entry("notes.md")];
+
+        let effects = update(
+            &mut state,
+            AppEvent::Key(KeyInput::new(KeyCode::Char('c'), KeyModifiers::CONTROL)),
+        );
+        assert!(effects.is_empty());
+        assert_eq!(
+            state.file_clipboard,
+            Some(FileClipboard {
+                op: FileClipboardOp::Copy,
+                paths: vec![PathBuf::from("/tmp/notes.md")],
+            })
+        );
+        assert!(
+            state
+                .status
+                .message
+                .as_ref()
+                .is_some_and(|m| m.text == "1 item copied")
+        );
+
+        let _ = update(&mut state, key(KeyCode::Esc));
+        assert!(state.status.message.is_none());
+
+        state.commands.running.push(RunningCommand {
+            req: state.commands.req.next(),
+            line: "find ~ -iname \"*a*\"".to_owned(),
+        });
+        let cancel_effects = update(
+            &mut state,
+            AppEvent::Key(KeyInput::new(KeyCode::Char('c'), KeyModifiers::CONTROL)),
+        );
+        assert_eq!(cancel_effects, vec![Effect::CancelCommands]);
+    }
+
+    #[test]
+    fn t125_cut_paste_clears_clipboard_and_delete_trashes_via_rm() {
+        let mut state = AppState::new(PathBuf::from("/tmp"));
+        state.windows_supported = true;
+        let mut folder = dummy_entry("photos");
+        folder.kind = EntryKind::Dir;
+        state.explorer.entries = vec![dummy_entry("report.pdf"), folder];
+
+        let _ = update(
+            &mut state,
+            AppEvent::Key(KeyInput::new(KeyCode::Char('x'), KeyModifiers::CONTROL)),
+        );
+        let clip = state.file_clipboard.clone().expect("cut staged");
+        assert_eq!(clip.op, FileClipboardOp::Cut);
+        assert!(clip.is_cut(Path::new("/tmp/report.pdf")));
+
+        let _ = update(&mut state, AppEvent::FileClipboardCleared);
+        assert!(state.file_clipboard.is_none());
+        assert!(state.pending_file_clipboard.is_some());
+        state.pending_file_clipboard = None;
+
+        let _ = update(
+            &mut state,
+            AppEvent::Key(KeyInput::new(KeyCode::Char('x'), KeyModifiers::CONTROL)),
+        );
+        let paste_effects = update(
+            &mut state,
+            AppEvent::PasteFiles {
+                op: FileClipboardOp::Cut,
+                paths: vec![PathBuf::from("/tmp/report.pdf")],
+            },
+        );
+        assert!(state.file_clipboard.is_none());
+        assert_eq!(state.pending_file_clipboard, Some(None));
+        assert!(matches!(
+            paste_effects.first(),
+            Some(Effect::RunCommand(req)) if req.line.starts_with("mv -- ")
+        ));
+
+        let copy_effects = update(
+            &mut state,
+            AppEvent::PasteFiles {
+                op: FileClipboardOp::Copy,
+                paths: vec![PathBuf::from("/tmp/report.pdf")],
+            },
+        );
+        assert!(matches!(
+            copy_effects.first(),
+            Some(Effect::RunCommand(req)) if req.line.starts_with("cp -r -- ")
+        ));
+
+        let trash_file_effects = update(&mut state, key(KeyCode::Delete));
+        assert!(matches!(
+            trash_file_effects.first(),
+            Some(Effect::RunCommand(req)) if req.line == "rm -- /tmp/report.pdf"
+        ));
+
+        state.explorer.cursor = 1;
+        let trash_dir_effects = update(&mut state, key(KeyCode::Delete));
+        assert!(matches!(
+            trash_dir_effects.first(),
+            Some(Effect::RunCommand(req)) if req.line == "rm -r -- /tmp/photos"
+        ));
+    }
+
+    #[test]
+    fn t125_search_home_streams_capped_links_preserves_cursor_reruns_and_reveals() {
+        let mut state = AppState::new(PathBuf::from("/work"));
+        state.windows_supported = true;
+        state.config.home_dir = Some(PathBuf::from("/home/alice"));
+
+        let effects = update(
+            &mut state,
+            AppEvent::SearchHome {
+                query: "arch".to_owned(),
+            },
+        );
+        let req = match effects.first() {
+            Some(Effect::SearchHome { req, max_results, .. }) => {
+                assert_eq!(*max_results, SEARCH_HOME_MAX_RESULTS);
+                *req
+            }
+            other => panic!("expected SearchHome effect, got {other:?}"),
+        };
+
+        let first = PathBuf::from("/home/alice/docs/arch1.pdf");
+        let second = PathBuf::from("/home/alice/docs/architecture.pdf");
+        let _ = update(
+            &mut state,
+            AppEvent::SearchHomeProgress {
+                req,
+                query: "arch".to_owned(),
+                lines: vec![
+                    "~/docs/arch1.pdf".to_owned(),
+                    "~/docs/architecture.pdf".to_owned(),
+                ],
+                links: vec![
+                    OutputLink {
+                        line: 0,
+                        path: first.clone(),
+                        line_number: None,
+                    },
+                    OutputLink {
+                        line: 1,
+                        path: second.clone(),
+                        line_number: None,
+                    },
+                ],
+                done: false,
+                capped: false,
+                cancelled: false,
+            },
+        );
+        state.output_panel.result.as_mut().expect("panel").cursor = 1;
+        state.output_panel.focused = false;
+
+        let _ = update(
+            &mut state,
+            AppEvent::SearchHomeProgress {
+                req,
+                query: "arch".to_owned(),
+                lines: vec![
+                    "~/docs/arch1.pdf".to_owned(),
+                    "~/docs/architecture.pdf".to_owned(),
+                ],
+                links: vec![
+                    OutputLink {
+                        line: 0,
+                        path: first,
+                        line_number: None,
+                    },
+                    OutputLink {
+                        line: 1,
+                        path: second,
+                        line_number: None,
+                    },
+                ],
+                done: true,
+                capped: true,
+                cancelled: false,
+            },
+        );
+        let shown = state.output_panel.shown().expect("panel shown");
+        assert!(shown.reveal_on_open);
+        assert_eq!(shown.cursor, 1);
+        assert!(!state.output_panel.focused);
+        assert_eq!(shown.lines.len(), 3);
+        assert!(shown.lines[2].contains("capped at 1000"));
+
+        let rerun_effects = update(&mut state, AppEvent::Action(Action::RerunCommand));
+        assert!(matches!(
+            rerun_effects.first(),
+            Some(Effect::SearchHome { query, .. }) if query == "arch"
+        ));
+        let rerun_req = match rerun_effects.first() {
+            Some(Effect::SearchHome { req, .. }) => *req,
+            _ => unreachable!(),
+        };
+        let _ = update(
+            &mut state,
+            AppEvent::SearchHomeProgress {
+                req: rerun_req,
+                query: "arch".to_owned(),
+                lines: Vec::new(),
+                links: Vec::new(),
+                done: true,
+                capped: false,
+                cancelled: true,
+            },
+        );
+        assert_eq!(
+            state.output_panel.shown().expect("panel").lines,
+            vec!["Search cancelled"]
+        );
+
+        let _ = update(
+            &mut state,
+            AppEvent::SearchHomeProgress {
+                req: rerun_req,
+                query: "arch".to_owned(),
+                lines: vec!["~/docs/architecture.pdf".to_owned()],
+                links: vec![OutputLink {
+                    line: 0,
+                    path: PathBuf::from("/home/alice/docs/architecture.pdf"),
+                    line_number: None,
+                }],
+                done: true,
+                capped: false,
+                cancelled: false,
+            },
+        );
+        let reveal_effects = update(&mut state, AppEvent::OutputPanelClicked { line: 0, open: true });
+        assert!(matches!(
+            reveal_effects.first(),
+            Some(Effect::LoadDir { path, .. }) if path.path == Path::new("/home/alice/docs")
+        ));
+        assert_eq!(state.explorer.pending_select.as_deref(), Some("architecture.pdf"));
     }
 
     #[test]

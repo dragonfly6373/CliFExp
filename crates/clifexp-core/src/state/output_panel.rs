@@ -20,8 +20,59 @@ pub(super) fn has_focus(state: &AppState) -> bool {
 }
 
 pub(super) fn show(state: &mut AppState, command: String, body: Vec<String>, links: Vec<OutputLink>) {
+    show_with_mode(state, command, body, links, false);
+}
+
+pub(super) fn show_search_results(
+    state: &mut AppState,
+    command: String,
+    body: Vec<String>,
+    links: Vec<OutputLink>,
+    loading: bool,
+) {
+    show_with_mode(state, command, body, links, true);
+    if let Some(out) = state.output_panel.result.as_mut() {
+        out.loading = loading;
+    }
+}
+
+pub(super) fn update_search_results(
+    state: &mut AppState,
+    command: String,
+    body: Vec<String>,
+    links: Vec<OutputLink>,
+    loading: bool,
+) {
+    let same_search = state
+        .output_panel
+        .result
+        .as_ref()
+        .is_some_and(|out| out.reveal_on_open && out.command == command);
+    if same_search && let Some(existing) = state.output_panel.result.as_mut() {
+        let mut next = OutputTabState::new(command, body);
+        let max_line = next.lines.len().saturating_sub(1);
+        next.links = links;
+        next.reveal_on_open = true;
+        next.loading = loading;
+        next.cursor = existing.cursor.min(max_line);
+        next.scroll = existing.scroll.min(max_line);
+        *existing = next;
+        state.dirty = true;
+        return;
+    }
+    show_search_results(state, command, body, links, loading);
+}
+
+fn show_with_mode(
+    state: &mut AppState,
+    command: String,
+    body: Vec<String>,
+    links: Vec<OutputLink>,
+    reveal_on_open: bool,
+) {
     let mut out = OutputTabState::new(command, body);
     out.links = links;
+    out.reveal_on_open = reveal_on_open;
     let panel = &mut state.output_panel;
     panel.result = Some(out);
     panel.anchor = None;
@@ -323,11 +374,16 @@ fn open_cursor(state: &mut AppState) -> Vec<Effect> {
     let Some(out) = state.output_panel.result.as_ref() else {
         return Vec::new();
     };
+    let reveal_on_open = out.reveal_on_open;
     let Some(target) = out.target_at(out.cursor).map(Owned::from) else {
         return output_links::open_target(state, None);
     };
-    if matches!(target, Owned::Link(_)) {
+    if let Owned::Link(ref link) = target {
         state.output_panel.focused = false;
+        if reveal_on_open {
+            let path = link.path.clone();
+            return crate::state::update::reveal_path(state, &path);
+        }
     }
     output_links::open_target(state, Some(target))
 }

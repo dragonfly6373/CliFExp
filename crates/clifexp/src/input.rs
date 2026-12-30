@@ -10,15 +10,21 @@ pub enum ShellShortcut {
     Properties,
     Shortcuts,
     Settings,
+    SearchHome,
 }
 
-pub const SHELL_SHORTCUTS: [(ShellShortcut, Key, Modifiers); 8] = [
+pub const SHELL_SHORTCUTS: [(ShellShortcut, Key, Modifiers); 9] = [
     (ShellShortcut::EditLocation, Key::L, Modifiers::COMMAND),
     (ShellShortcut::Settings, Key::Comma, Modifiers::COMMAND),
     (ShellShortcut::ToggleSidebar, Key::F9, Modifiers::NONE),
     (
         ShellShortcut::NewFolder,
         Key::N,
+        Modifiers::COMMAND.plus(Modifiers::SHIFT),
+    ),
+    (
+        ShellShortcut::SearchHome,
+        Key::F,
         Modifiers::COMMAND.plus(Modifiers::SHIFT),
     ),
     (ShellShortcut::Properties, Key::Enter, Modifiers::ALT),
@@ -45,6 +51,8 @@ pub fn shell_shortcut(key: Key, modifiers: Modifiers) -> Option<ShellShortcut> {
 #[derive(Debug, Default)]
 pub struct KeyTranslator {
     last_modifiers: Modifiers,
+    v_pressed: bool,
+    saw_paste: bool,
     pub passthrough: bool,
     pub shell: Vec<ShellShortcut>,
 }
@@ -52,9 +60,16 @@ pub struct KeyTranslator {
 impl KeyTranslator {
     pub fn translate(&mut self, event: &Event, out: &mut Vec<AppEvent>) -> bool {
         if self.passthrough {
+            self.v_pressed = false;
+            self.saw_paste = false;
             return false;
         }
         match event {
+            Event::WindowFocused(_) => {
+                self.v_pressed = false;
+                self.saw_paste = false;
+                false
+            }
             Event::Key {
                 key,
                 pressed,
@@ -71,8 +86,22 @@ impl KeyTranslator {
                     }
                     return true;
                 }
-                if *pressed && let Some(input) = key_input(*key, *modifiers) {
-                    out.push(AppEvent::Key(input));
+                if !*pressed && *key == Key::V {
+                    let was_pressed = std::mem::take(&mut self.v_pressed);
+                    let had_paste = std::mem::take(&mut self.saw_paste);
+                    if !was_pressed && !had_paste && !modifiers.alt && !modifiers.shift {
+                        out.push(ctrl_char('v'));
+                    }
+                    return true;
+                }
+                if *pressed {
+                    if *key == Key::V {
+                        self.v_pressed = true;
+                        self.saw_paste = false;
+                    }
+                    if let Some(input) = key_input(*key, *modifiers) {
+                        out.push(AppEvent::Key(input));
+                    }
                 }
                 true
             }
@@ -94,6 +123,7 @@ impl KeyTranslator {
                 true
             }
             Event::Paste(text) => {
+                self.saw_paste = true;
                 out.push(AppEvent::Paste(text.clone()));
                 true
             }
@@ -393,6 +423,42 @@ mod tests {
                 key(KeyCode::Char('x'), KeyModifiers::CONTROL),
                 AppEvent::Paste("a b".into()),
             ]
+        );
+
+        let ctrl_cmd = Modifiers::COMMAND | Modifiers::CTRL;
+        let v_release = Event::Key {
+            key: Key::V,
+            physical_key: None,
+            pressed: false,
+            repeat: false,
+            modifiers: ctrl_cmd,
+        };
+        assert_eq!(
+            run(&[Event::Paste("text".into()), v_release.clone()]),
+            vec![AppEvent::Paste("text".into())]
+        );
+        let v_release_none = Event::Key {
+            key: Key::V,
+            physical_key: None,
+            pressed: false,
+            repeat: false,
+            modifiers: Modifiers::NONE,
+        };
+        assert_eq!(
+            run(&[
+                press(Key::V, Modifiers::NONE),
+                Event::Text("v".into()),
+                v_release_none.clone()
+            ]),
+            vec![key(KeyCode::Char('v'), KeyModifiers::NONE)]
+        );
+        assert_eq!(
+            run(&[v_release]),
+            vec![key(KeyCode::Char('v'), KeyModifiers::CONTROL)]
+        );
+        assert_eq!(
+            run(&[v_release_none]),
+            vec![key(KeyCode::Char('v'), KeyModifiers::CONTROL)]
         );
     }
 

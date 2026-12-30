@@ -24,6 +24,7 @@ Press a key below, or type a command after `:` on the command line. `:help <comm
 | `Alt+Left` | Back | `:back` |
 | `Alt+Right` | Forward | `:forward` |
 | `Ctrl+L` | Edit Location | `cd` |
+| `Ctrl+Shift+F` | Search Home | `:search-home` |
 
 ### Command Line
 
@@ -154,6 +155,9 @@ Press a key below, or type a command after `:` on the command line. `:help <comm
 | `g s` | Settings | `:settings` |
 | `q` | Quit | `:quit` |
 | `Ctrl+Shift+N` | New Folder | `mkdir` |
+| `Ctrl+X` | Cut | `:cut` |
+| `Ctrl+V` | Paste | `:paste` |
+| `Delete` | Move to Trash | `:trash` |
 | `Ctrl+?` | Keyboard Shortcuts |  |
 | `Ctrl+,` | Preferences | `:settings` |
 
@@ -292,6 +296,26 @@ Commands that start with `:` act on CliFExp itself; type them on the command lin
 ### :search-prev
 
 `:search-prev`: jump to the previous match.
+
+### :cut
+
+`:cut`: cut the focused item to the clipboard.
+
+### :copy
+
+`:copy`: copy the focused item to the clipboard.
+
+### :paste
+
+`:paste`: paste clipboard items into the current folder.
+
+### :trash
+
+`:trash`: move the focused item to the OS trash.
+
+### :search-home
+
+`:search-home <query>`: search the home folder by name.
 
 ## Shell Commands
 
