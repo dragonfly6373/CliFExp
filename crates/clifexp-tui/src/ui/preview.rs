@@ -92,6 +92,10 @@ pub fn render(state: &AppState, frame: &mut Frame<'_>, area: Rect, theme: &Theme
                 theme,
                 !state.config.no_color,
             ),
+            Some(PreviewContent::PdfPage { total_pages, .. }) => {
+                lines.push(kv_line("Type:       ", "PDF document".to_owned(), theme));
+                lines.push(kv_line("Pages:      ", total_pages.to_string(), theme));
+            }
             Some(PreviewContent::Image {
                 format,
                 width,

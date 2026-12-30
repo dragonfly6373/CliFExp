@@ -6,8 +6,10 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use clifexp_core::image::DecodedImage;
-use clifexp_core::state::{ImageModalState, MessageLevel};
+use clifexp_core::state::{ImageModalState, MessageLevel, PdfViewState};
 use clifexp_platform::config::ImageProtocol;
+use clifexp_render::pdf::{PageRenderResult, RenderedPage};
+use image::imageops::{FilterType, resize};
 use image::{DynamicImage, RgbaImage};
 use ratatui::buffer::Buffer;
 use ratatui::layout::{Rect, Size};
@@ -331,11 +333,19 @@ pub fn detect_with(
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct ShownKey {
-    image: usize,
-    quarter_turns: u8,
-    zoom: Option<u16>,
-    area: Rect,
+pub enum ShownKey {
+    Modal {
+        image: usize,
+        quarter_turns: u8,
+        zoom: Option<u16>,
+        area: Rect,
+    },
+    PdfPage {
+        image: usize,
+        crop: (u32, u32, u32, u32),
+        target: Rect,
+        area: Rect,
+    },
 }
 
 enum Proto {
@@ -429,6 +439,21 @@ impl ImageView {
     }
 
     #[must_use]
+    pub fn pdf_cell_pixels(&self) -> (u32, u32) {
+        self.support.font_size().map_or((10, 20), |size| {
+            (u32::from(size.width.max(1)), u32::from(size.height.max(1)))
+        })
+    }
+
+    #[must_use]
+    pub fn pdf_viewport_centipt(&self, area: Rect) -> (u32, u32, u32) {
+        let (cw, ch) = self.pdf_cell_pixels();
+        let width_centipt = u32::from(area.width).saturating_mul(cw).saturating_mul(100);
+        let height_centipt = u32::from(area.height).saturating_mul(ch).saturating_mul(100);
+        PdfViewState::normalize_viewport(width_centipt, height_centipt, 1000)
+    }
+
+    #[must_use]
     pub fn pixel_box(&self, inner: Rect) -> (u32, u32) {
         let (cw, ch) = self.cell_pixels();
         (
@@ -477,7 +502,7 @@ impl ImageView {
         area: Rect,
         buf: &mut Buffer,
     ) {
-        let key = ShownKey {
+        let key = ShownKey::Modal {
             image: Arc::as_ptr(image) as usize,
             quarter_turns: modal.quarter_turns,
             zoom: modal.zoom,
@@ -525,6 +550,135 @@ impl ImageView {
             Proto::Ascii(art) => art.render(target, buf),
         }
         self.drawn = Some(key);
+    }
+
+    pub fn render_pdf_page(
+        &mut self,
+        pdf: &PdfViewState,
+        page_result: &Arc<PageRenderResult>,
+        page: &RenderedPage,
+        area: Rect,
+        buf: &mut Buffer,
+    ) {
+        if area.width == 0 || area.height == 0 || page.width == 0 || page.height == 0 {
+            return;
+        }
+        let (crop, target) = pdf_page_slice(pdf, page, area, self.pdf_cell_pixels());
+        let key = ShownKey::PdfPage {
+            image: Arc::as_ptr(page_result) as usize,
+            crop,
+            target,
+            area,
+        };
+        if self.support.protocol == Protocol::Ascii {
+            if self.shown.as_ref().is_none_or(|shown| shown.key != key) {
+                let cropped = crop_page(page, crop).into_rgba8();
+                let dst_w = u32::from(target.width).max(1);
+                let dst_h = u32::from(target.height).saturating_mul(2).max(1);
+                let resized = if cropped.width() == dst_w && cropped.height() == dst_h {
+                    cropped
+                } else {
+                    resize(&cropped, dst_w, dst_h, FilterType::Triangle)
+                };
+                let art = AsciiArt::new(&resized, self.color, target.as_size());
+                let size = Some(art.size());
+                self.shown = Some(Shown {
+                    key,
+                    proto: Proto::Ascii(art),
+                    size,
+                });
+            }
+        } else if self.shown.as_ref().is_none_or(|shown| shown.key != key) {
+            let Some(picker) = self.support.picker.as_ref() else {
+                return;
+            };
+            let cropped = crop_page(page, crop);
+            let protocol = picker.new_resize_protocol(cropped);
+            let size = Some(protocol.size_for(Resize::Fit(None), target.as_size()));
+            let proto = match &self.worker {
+                Some(worker) => Proto::Threaded(ThreadProtocol::new(worker.tx.clone(), Some(protocol))),
+                None => Proto::Sync(protocol),
+            };
+            self.shown = Some(Shown { key, proto, size });
+        }
+        let Some(shown) = self.shown.as_mut() else {
+            return;
+        };
+        let size = match &shown.proto {
+            Proto::Sync(proto) => Some(proto.size_for(Resize::Fit(None), target.as_size())),
+            Proto::Threaded(proto) => proto.size_for(Resize::Fit(None), target.as_size()),
+            Proto::Ascii(art) => Some(art.size()),
+        };
+        if size.is_some() {
+            shown.size = size;
+        }
+        let draw_rect = centered(target, shown.size.unwrap_or_else(|| target.as_size()));
+        match &mut shown.proto {
+            Proto::Sync(proto) => StatefulImage::default().render(draw_rect, buf, proto),
+            Proto::Threaded(proto) => StatefulImage::default().render(draw_rect, buf, proto),
+            Proto::Ascii(art) => art.render(draw_rect, buf),
+        }
+        self.drawn = Some(key);
+    }
+}
+
+#[allow(
+    clippy::cast_possible_truncation,
+    clippy::cast_sign_loss,
+    clippy::cast_precision_loss
+)]
+fn pdf_page_slice(
+    pdf: &PdfViewState,
+    page: &RenderedPage,
+    area: Rect,
+    cell_px: (u32, u32),
+) -> ((u32, u32, u32, u32), Rect) {
+    let cw = cell_px.0.max(1) as f32;
+    let ch = cell_px.1.max(1) as f32;
+    let vp_w = f32::from(area.width) * cw;
+    let vp_h = f32::from(area.height) * ch;
+    let (page_w, page_h) = pdf
+        .current_page_size_pt()
+        .unwrap_or((page.width as f32, page.height as f32));
+    let (x0, x1, box_w) = if page_w <= vp_w {
+        let cols = (page_w / cw).round().clamp(1.0, f32::from(area.width)) as u16;
+        (0.0f32, 1.0f32, cols)
+    } else {
+        let vis_w = (vp_w / page_w.max(1.0)).clamp(0.0, 1.0);
+        let start = ((1.0 - vis_w) * 0.5).clamp(0.0, 1.0);
+        (start, (start + vis_w).min(1.0), area.width)
+    };
+    let (y0, y1, box_h) = if page_h <= vp_h {
+        let rows = (page_h / ch).round().clamp(1.0, f32::from(area.height)) as u16;
+        (0.0f32, 1.0f32, rows)
+    } else {
+        let vis_h = (vp_h / page_h.max(1.0)).clamp(0.0, 1.0);
+        let max_start = (1.0 - vis_h).max(0.0);
+        let start = (pdf.scroll_y() / page_h.max(1.0)).clamp(0.0, max_start);
+        (start, (start + vis_h).min(1.0), area.height)
+    };
+    let img_w = page.width as f32;
+    let img_h = page.height as f32;
+    let crop_x = (x0 * img_w).round().clamp(0.0, (page.width - 1) as f32) as u32;
+    let crop_y = (y0 * img_h).round().clamp(0.0, (page.height - 1) as f32) as u32;
+    let crop_w = ((x1 - x0) * img_w)
+        .round()
+        .clamp(1.0, (page.width - crop_x) as f32) as u32;
+    let crop_h = ((y1 - y0) * img_h)
+        .round()
+        .clamp(1.0, (page.height - crop_y) as f32) as u32;
+    let target = centered(area, Size::new(box_w, box_h));
+    ((crop_x, crop_y, crop_w, crop_h), target)
+}
+
+fn crop_page(page: &RenderedPage, (x, y, w, h): (u32, u32, u32, u32)) -> DynamicImage {
+    let rgba = RgbaImage::from_raw(page.width, page.height, page.rgba.clone())
+        .unwrap_or_else(|| RgbaImage::new(1, 1));
+    let img = DynamicImage::ImageRgba8(rgba);
+    if x == 0 && y == 0 && w == page.width && h == page.height {
+        img
+    } else {
+        img.crop_imm(x, y, w, h)
     }
 }
 

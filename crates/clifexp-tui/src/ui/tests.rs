@@ -1813,3 +1813,222 @@ fn output_panel_resized_with_keys_100x24() {
     assert!(row(17).contains("$ grep -rn fn src"));
     assert!(row(21).contains("src/ui.rs:40"));
 }
+
+fn synthetic_pdf_page(width: u32, height: u32) -> clifexp_render::pdf::RenderedPage {
+    let mut rgba = vec![255u8; (width * height * 4) as usize];
+    for y in 0..height {
+        for x in 0..width {
+            let idx = ((y * width + x) * 4) as usize;
+            let border = x < 4 || x + 4 >= width || y < 4 || y + 4 >= height;
+            let header = (18..46).contains(&y) && x >= 24 && x + 24 < width;
+            let body_bar = ((72..86).contains(&y) || (104..118).contains(&y) || (136..150).contains(&y))
+                && x >= 24
+                && x + 48 < width;
+            let accent = (176..236).contains(&y) && (24..width / 2).contains(&x);
+            let pixel = if border {
+                [80, 80, 80, 255]
+            } else if header {
+                [24, 52, 110, 255]
+            } else if body_bar {
+                [32, 32, 32, 255]
+            } else if accent {
+                [180, 60, 40, 255]
+            } else {
+                [255, 255, 255, 255]
+            };
+            rgba[idx..idx + 4].copy_from_slice(&pixel);
+        }
+    }
+    clifexp_render::pdf::RenderedPage { width, height, rgba }
+}
+
+fn pdf_page_tab_state(width: u16, height: u16) -> AppState {
+    use clifexp_core::pdf_raster::{PageSizePt, PdfDocumentInfo};
+    use clifexp_core::state::{DocHost, PdfViewState, ViewMode};
+    use clifexp_render::pdf::{PageRenderResult, PageRotation};
+
+    let mut state = base_state();
+    state.viewport_size = (width, height);
+    let _ = update(
+        &mut state,
+        AppEvent::OpenTab {
+            path: PathBuf::from("/home/user/projects/clifexp/report.pdf"),
+            canonical: None,
+        },
+    );
+    let tab_id = state.tabs.active_id();
+    let open_effects = update(
+        &mut state,
+        AppEvent::Key(clifexp_core::input::KeyInput::new(
+            clifexp_core::input::KeyCode::Char('v'),
+            clifexp_core::input::KeyModifiers::NONE,
+        )),
+    );
+    let open_req = open_effects
+        .iter()
+        .find_map(|eff| match eff {
+            clifexp_core::event::Effect::OpenPdfRaster { req, .. } => Some(*req),
+            _ => None,
+        })
+        .expect("OpenPdfRaster");
+    let body_rows = u32::from(height.saturating_sub(3));
+    let (vw, vh, ppp) =
+        PdfViewState::normalize_viewport(u32::from(width) * 10 * 100, body_rows * 20 * 100, 1000);
+    let _ = update(
+        &mut state,
+        AppEvent::DocTabPdfViewport {
+            id: tab_id,
+            width_centipt: vw,
+            height_centipt: vh,
+            pixels_per_point_milli: ppp,
+        },
+    );
+    let page_effects = update(
+        &mut state,
+        AppEvent::PdfOpened {
+            host: DocHost::Tab(tab_id),
+            req: open_req,
+            result: Ok(PdfDocumentInfo {
+                page_sizes: vec![PageSizePt::from_pt(612.0, 792.0); 3],
+                outline: Vec::new(),
+            }),
+        },
+    );
+    let (page_req, scale_milli) = page_effects
+        .iter()
+        .find_map(|eff| match eff {
+            clifexp_core::event::Effect::RenderPdfPages { req, requests, .. } => {
+                Some((*req, requests[0].scale_milli))
+            }
+            _ => None,
+        })
+        .expect("RenderPdfPages");
+    let _ = update(
+        &mut state,
+        AppEvent::PdfPageRendered {
+            host: DocHost::Tab(tab_id),
+            req: page_req,
+            page: 0,
+            scale_milli,
+            rotation: PageRotation::Deg0,
+            thumbnail: false,
+            result: Arc::new(PageRenderResult::Rendered(synthetic_pdf_page(417, 540))),
+        },
+    );
+    let TabKind::Document(doc) = &state.tabs.active_tab().kind else {
+        panic!("expected PDF tab");
+    };
+    assert_eq!(doc.view.mode, ViewMode::Page);
+    state
+}
+
+#[test]
+fn pdf_page_view_halfblocks_100x30() {
+    let state = pdf_page_tab_state(100, 30);
+    let mut images = ImageView::halfblocks();
+    let (buffer, cursor) = render_with_view(&state, 100, 30, &mut images);
+    let status = row_text(&buffer, 28);
+    assert!(status.contains("Page 1/3"), "{status}");
+    assert!(status.contains("Fit Page (68%)"), "{status}");
+    assert!(status.contains("halfblocks"), "{status}");
+    insta::assert_snapshot!(format_snapshot(&buffer, cursor));
+}
+
+#[test]
+fn pdf_page_view_ascii_100x30() {
+    let mut state = pdf_page_tab_state(100, 30);
+    state.config.ascii = true;
+    let mut images = ascii_view(ColorDepth::Ansi16);
+    let (buffer, cursor) = render_with_view(&state, 100, 30, &mut images);
+    let status = row_text(&buffer, 28);
+    assert!(status.contains("Page 1/3"), "{status}");
+    assert!(status.contains("Fit Page (68%)"), "{status}");
+    assert!(status.contains("ascii"), "{status}");
+    for y in 0..30u16 {
+        let line = row_text(&buffer, y);
+        assert!(line.is_ascii(), "non-ASCII on row {y}: {line:?}");
+    }
+    insta::assert_snapshot!(format_snapshot(&buffer, cursor));
+}
+
+#[test]
+fn pdf_page_view_handles_placeholder_none_protocol_and_graphics_cleanup_on_resize() {
+    use clifexp_core::state::{DocHost, PdfZoom};
+    use clifexp_render::pdf::{PagePlaceholder, PageRenderResult, PageRotation};
+    use ratatui_image::picker::{Picker, ProtocolType};
+
+    let mut state = pdf_page_tab_state(100, 30);
+    let mut picker = Picker::halfblocks();
+    picker.set_protocol_type(ProtocolType::Kitty);
+    let mut kitty = ImageView::new(ImageSupport {
+        protocol: Protocol::Kitty,
+        source: Source::Config,
+        picker: Some(picker),
+        query_time: None,
+        warning: None,
+    });
+    kitty.begin_frame();
+    let _ = render_with_view(&state, 100, 30, &mut kitty);
+    assert!(!kitty.end_frame());
+
+    kitty.begin_frame();
+    let _ = render_with_view(&state, 80, 24, &mut kitty);
+    assert!(kitty.end_frame());
+
+    let _ = update(
+        &mut state,
+        AppEvent::Key(clifexp_core::input::KeyInput::new(
+            clifexp_core::input::KeyCode::Char('R'),
+            clifexp_core::input::KeyModifiers::SHIFT,
+        )),
+    );
+    let (rot_buf, _) = render_frame(&state, 100, 30);
+    assert!(row_text(&rot_buf, 28).contains("90°"));
+
+    let mut none_images = ImageView::new(ImageSupport {
+        protocol: Protocol::None,
+        source: Source::Config,
+        picker: None,
+        query_time: None,
+        warning: None,
+    });
+    let (none_buf, _) = render_with_view(&state, 100, 30, &mut none_images);
+    let none_body: String = (1..28u16).map(|y| row_text(&none_buf, y)).collect();
+    assert!(none_body.contains("image.protocol = none"), "{none_body}");
+
+    let mut placeholder_state = pdf_page_tab_state(100, 30);
+    let tab_id = placeholder_state.tabs.active_id();
+    let req = match &placeholder_state.tabs.active_tab().kind {
+        TabKind::Document(doc) => doc.view.pdf.as_ref().expect("pdf").page_req.latest(),
+        _ => unreachable!(),
+    };
+    let _ = update(
+        &mut placeholder_state,
+        AppEvent::PdfPageRendered {
+            host: DocHost::Tab(tab_id),
+            req,
+            page: 0,
+            scale_milli: 682,
+            rotation: PageRotation::Deg0,
+            thumbnail: false,
+            result: Arc::new(PageRenderResult::Placeholder(PagePlaceholder::new(
+                0,
+                595,
+                842,
+                "decode failed",
+            ))),
+        },
+    );
+    let (ph_buf, _) = render_frame(&placeholder_state, 100, 30);
+    let ph_body: String = (1..28u16).map(|y| row_text(&ph_buf, y)).collect();
+    assert!(ph_body.contains("page 1 could not be drawn"), "{ph_body}");
+    assert!(ph_body.contains("Text view may still work"), "{ph_body}");
+
+    let mut zoomed = pdf_page_tab_state(100, 30);
+    if let TabKind::Document(doc) = &mut zoomed.tabs.active_tab_mut().kind {
+        let pdf = doc.view.pdf.as_mut().expect("pdf");
+        assert!(pdf.set_zoom(PdfZoom::Percent(200)));
+    }
+    let (top_buf, _) = render_frame(&zoomed, 100, 30);
+    assert!(row_text(&top_buf, 28).contains("200%"));
+}

@@ -6,11 +6,12 @@ use unicode_segmentation::UnicodeSegmentation;
 use unicode_width::UnicodeWidthStr;
 
 use crate::ui::Theme;
-use clifexp_core::state::{AppState, CliMode, ConfirmAction, Focus, Overlay, TabKind};
+use clifexp_core::state::{AppState, CliMode, ConfirmAction, Focus, Overlay, TabKind, ViewMode};
 use ratatui::style::Modifier;
 
 const IDLE_HINT: &str = "Press : for commands, / to filter";
 const DOC_IDLE_HINT: &str = "Press : for commands, / to search, n / N for matches";
+const PDF_PAGE_IDLE_HINT: &str = "Press : for commands, v for Text view, ]/[ page, +/-/0 zoom, R rotate";
 
 pub fn render(state: &AppState, frame: &mut Frame<'_>, area: Rect, theme: &Theme) {
     if area.width == 0 || area.height == 0 {
@@ -90,8 +91,9 @@ fn idle_line<'a>(state: &'a AppState, theme: &Theme) -> Line<'a> {
     if state.output_panel.focused && state.output_panel.shown().is_some() {
         return Line::styled(crate::ui::panel::PANEL_HINT, theme.cli_hint);
     }
-    let hint = match state.tabs.active_tab().kind {
+    let hint = match &state.tabs.active_tab().kind {
         TabKind::Explorer => IDLE_HINT,
+        TabKind::Document(doc) if doc.view.mode == ViewMode::Page => PDF_PAGE_IDLE_HINT,
         TabKind::Document(_) | TabKind::Output(_) => DOC_IDLE_HINT,
         TabKind::Settings(_) => crate::ui::settings::SETTINGS_HINT,
     };

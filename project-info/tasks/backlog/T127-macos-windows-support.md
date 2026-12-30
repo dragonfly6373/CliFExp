@@ -29,8 +29,7 @@ task covers:
   - Windows 125%/150% and macOS Retina HiDPI;
   - T060 benches, startup and RSS;
   - the T061 replay and HUD.
-- [ ] The T125 OS checks on macOS and Windows (adr/0026): the clipboard both ways with Finder or Explorer, Open With…, and
-      Set as Background, if T125 has landed
+- [ ] The T125 OS backends and checks on macOS, Windows, and Wayland (adr/0026): implement Win32 `SHOpenWithDialog` / `SystemParametersInfoW` / `CF_HDROP` + `Preferred DropEffect`, macOS `NSWorkspace` / `NSPasteboard` file URLs, and Linux native Wayland MIME file clipboard (`x-special/gnome-copied-files` / `text/uri-list`), then verify clipboard both ways with Finder/Explorer/Wayland file managers, Open With…, and Set as Background
 - [ ] The Linux checks skipped for v1.0.0 (T062 Scope): Alacritty, Kitty, GNOME Terminal by hand and tmux inside Kitty;
       the carried desktop checks on GNOME Wayland and KDE, with fractional scale and mixed-DPI monitors; the mouse paths not
       clicked on X11

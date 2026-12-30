@@ -1,0 +1,29 @@
+---
+source: crates/clifexp-render/tests/pdf_raster_golden.rs
+expression: "fingerprint(\"cjk\", 1.0)"
+---
+fixture: cjk.pdf
+scale: 1.00
+pages: 1
+dimensions: 612x792
+non_white_pixels: 11416
+rgba_fnv1a64: 012edf7d3dbbd8be
+png_bytes: 57421
+png_fnv1a64: 9366b50e99737fdb
+thumbnail_48x32:
+                                                
+                                                
+                                                
+                                                
+       ::-.:-.: : : .                           
+                                                
+        ..   ..                 .               
+                                                
+       .  ..:..                                 
+       . ..::..                                 
+                                                
+       .                                        
+                                                
+       :::.:: .:-:                              
+       .                                        
+         .

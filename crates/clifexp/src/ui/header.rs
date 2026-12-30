@@ -17,7 +17,7 @@ use egui_material_icons::icons::{
     ICON_SEARCH, ICON_VIEW_LIST,
 };
 
-use super::{DrawCtx, ViewMode};
+use super::{DesktopRequest, DrawCtx, ViewMode};
 use crate::shell::{self, FolderAction, PillSegment};
 use crate::theme::{self, ICON_SIZE, PILL_HEIGHT, RADIUS_BUTTON, RADIUS_ROW};
 
@@ -261,6 +261,11 @@ pub fn folder_menu(ui: &mut Ui, ctx: &mut DrawCtx<'_>, path: &Path, current: boo
         } else {
             RichText::new(item.hint).weak()
         };
+        let disabled_hint = if item.hint == "v1.5" {
+            "Coming in v1.5"
+        } else {
+            "Current folder only"
+        };
         let response = ui
             .add_enabled(
                 item.enabled,
@@ -269,7 +274,7 @@ pub fn folder_menu(ui: &mut Ui, ctx: &mut DrawCtx<'_>, path: &Path, current: boo
                     .frame_when_inactive(false)
                     .min_size(vec2(ui.available_width(), 28.0)),
             )
-            .on_disabled_hover_text("Coming in v1.5");
+            .on_disabled_hover_text(disabled_hint);
         if response.clicked() {
             folder_action(ui, ctx, item.action, path.to_path_buf(), current);
             ui.close();
@@ -287,9 +292,13 @@ fn folder_action(ui: &Ui, ctx: &mut DrawCtx<'_>, action: FolderAction, path: Pat
             ctx.intents.push(AppEvent::Action(Action::FocusCliCommand));
         }
         FolderAction::Reload => ctx.intents.push(AppEvent::Action(Action::Reload)),
+        FolderAction::AddBookmark => ctx
+            .desktop_requests
+            .push(DesktopRequest::AddBookmark { path, name: None }),
         FolderAction::CopyLocation => ui.ctx().copy_text(path.to_string_lossy().into_owned()),
+        FolderAction::Paste => ctx.intents.push(AppEvent::Action(Action::ClipboardPaste)),
         FolderAction::Properties => ctx.intents.push(AppEvent::ShowProperties(path)),
-        FolderAction::AddBookmark | FolderAction::Paste | FolderAction::SelectAll => {}
+        FolderAction::SelectAll => {}
     }
 }
 

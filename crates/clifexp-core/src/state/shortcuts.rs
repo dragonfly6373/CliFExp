@@ -153,6 +153,10 @@ impl Action {
             Self::ToggleView => "Formatted / Source View",
             Self::NextPage => "Next Page",
             Self::PrevPage => "Previous Page",
+            Self::DocZoomIn => "Zoom In",
+            Self::DocZoomOut => "Zoom Out",
+            Self::DocZoomFit => "Cycle Fit Width / Fit Page",
+            Self::DocRotate => "Rotate Clockwise",
             Self::CloseTab => "Close Tab",
             Self::OpenFind => "Find in Document",
             Self::ReloadDoc => "Reload Document",
@@ -172,6 +176,11 @@ impl Action {
             Self::PanelGrow => "Taller Output Panel",
             Self::PanelShrink => "Shorter Output Panel",
             Self::OpenInBrowser => "Open Web Address in Browser",
+            Self::ClipboardCut => "Cut",
+            Self::ClipboardCopy => "Copy",
+            Self::ClipboardPaste => "Paste",
+            Self::TrashSelected => "Move to Trash",
+            Self::PrintDocument => "Print PDF",
         }
     }
 
@@ -184,7 +193,13 @@ impl Action {
             }
             Self::NextTab | Self::PrevTab | Self::GoToTab(_) => ShortcutSection::Tabs,
             Self::ToggleHidden | Self::Reload => ShortcutSection::View,
-            Self::OpenHelp | Self::OpenSettings | Self::Quit => ShortcutSection::General,
+            Self::OpenHelp
+            | Self::OpenSettings
+            | Self::Quit
+            | Self::ClipboardCut
+            | Self::ClipboardCopy
+            | Self::ClipboardPaste
+            | Self::TrashSelected => ShortcutSection::General,
             Self::ImageNext
             | Self::ImagePrev
             | Self::ImageZoomIn
@@ -205,12 +220,17 @@ impl Action {
             | Self::ToggleView
             | Self::NextPage
             | Self::PrevPage
+            | Self::DocZoomIn
+            | Self::DocZoomOut
+            | Self::DocZoomFit
+            | Self::DocRotate
             | Self::CloseTab
             | Self::OpenFind
             | Self::ReloadDoc
             | Self::CloseWindow
             | Self::ClearSearch
-            | Self::OpenLink => ShortcutSection::Document,
+            | Self::OpenLink
+            | Self::PrintDocument => ShortcutSection::Document,
             Self::SettingNext | Self::SettingPrev => ShortcutSection::Settings,
             Self::TogglePanel
             | Self::ClosePanel
@@ -282,6 +302,13 @@ const EXTRAS: &[Extra] = &[
         "Edit Location",
         &["Ctrl+L"],
         Some("cd"),
+    ),
+    extra(
+        ShortcutSection::Navigation,
+        ShortcutScope::Desktop,
+        "Search Home",
+        &["Ctrl+Shift+F"],
+        Some(":search-home"),
     ),
     extra(
         ShortcutSection::CommandLine,
@@ -387,6 +414,27 @@ const EXTRAS: &[Extra] = &[
         "New Folder",
         &["Ctrl+Shift+N"],
         Some("mkdir"),
+    ),
+    extra(
+        ShortcutSection::General,
+        ShortcutScope::Desktop,
+        "Cut",
+        &["Ctrl+X"],
+        Some(":cut"),
+    ),
+    extra(
+        ShortcutSection::General,
+        ShortcutScope::Desktop,
+        "Paste",
+        &["Ctrl+V"],
+        Some(":paste"),
+    ),
+    extra(
+        ShortcutSection::General,
+        ShortcutScope::Desktop,
+        "Move to Trash",
+        &["Delete"],
+        Some(":trash"),
     ),
     extra(
         ShortcutSection::General,

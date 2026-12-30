@@ -23,6 +23,7 @@ syntect.workspace = true
 unicode-normalization.workspace = true
 unicode-width.workspace = true
 zune-jpeg.workspace = true
+hayro.workspace = true
 
 [dev-dependencies]
 clifexp-platform = { path = "../clifexp-platform", version = "1.0.0", features = ["test-support"] }

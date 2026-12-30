@@ -171,9 +171,9 @@ pub fn folder_menu(is_current: bool) -> Vec<FolderItem> {
         item(FolderAction::NewFolder, "New Folder…", "Shift+Ctrl+N", true, 0),
         item(FolderAction::OpenInConsole, "Open in Console", ":", true, 1),
         item(FolderAction::Reload, "Reload", "r / F5", is_current, 1),
-        item(FolderAction::AddBookmark, "Add to Bookmarks", "v1.5", false, 2),
+        item(FolderAction::AddBookmark, "Add to Bookmarks", "", true, 2),
         item(FolderAction::CopyLocation, "Copy Location", "", true, 2),
-        item(FolderAction::Paste, "Paste", "v1.5", false, 2),
+        item(FolderAction::Paste, "Paste", "Ctrl+V", is_current, 2),
         item(FolderAction::SelectAll, "Select All", "v1.5", false, 2),
         item(FolderAction::Properties, "Properties", "Alt+Return", true, 3),
     ]
@@ -397,7 +397,9 @@ mod tests {
                 FolderAction::NewFolder,
                 FolderAction::OpenInConsole,
                 FolderAction::Reload,
+                FolderAction::AddBookmark,
                 FolderAction::CopyLocation,
+                FolderAction::Paste,
                 FolderAction::Properties
             ]
         );
@@ -408,6 +410,7 @@ mod tests {
                 .iter()
                 .any(|i| i.action == FolderAction::Reload && i.enabled)
         );
+        assert!(!other.iter().any(|i| i.action == FolderAction::Paste && i.enabled));
         assert!(!current.iter().any(|i| i.label.contains("Open With")));
     }
 

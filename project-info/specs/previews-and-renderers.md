@@ -27,10 +27,11 @@ Size guards: text > 20 MB → only the first 20 MB is loaded, and a banner says 
 > The TUI keeps document tabs. Markdown and HTML have two view modes, Formatted (§3 renderers, the default) and Source (the
 > code renderer), switched with `v` / `:view` and defaulting to `preview.doc_view`.
 
-### 1.1 View modes and the preview-pane peek (as built, T069)
-- **Which formats switch:** `view_modes(path)` gives Markdown and HTML both modes, PDF Formatted only, and everything else
-  (code, text, data) Source only. The switch is drawn only for both-mode files; `v` or `:view` on any other file reports
-  `only source view is available` / `only formatted view is available`, and a bad argument gives `Usage: :view <formatted|source|toggle>`.
+### 1.1 View modes and the preview-pane peek (as built, T069; PDF Page view added in T129)
+- **Which formats switch:** `view_modes(path)` gives Markdown and HTML `Formatted | Source` (`ViewModes::Both`), PDF `Page | Text`
+  (`ViewModes::PageAndText`, Page default on desktop, Text default in TUI), and everything else (code, text, data) Source only.
+  The switch is drawn only for multi-mode files; `v` or `:view` on a source-only file reports `only source view is available`,
+  and a bad argument gives `Usage: :view <formatted|source|page|text|toggle>`.
 - **Where the mode lives:** the pane, each document window and each TUI document tab keep their own `ViewMode`. The pane starts in
   `preview.doc_view`; a window or tab opened from the pane starts in the pane's mode. `AppEvent::SetDocView { host, mode }`
   (`host = None` for the pane) carries the desktop switch clicks.
@@ -47,7 +48,10 @@ Size guards: text > 20 MB → only the first 20 MB is loaded, and a banner says 
 - **Frontends:** the desktop pane draws the peek in a two-way scroll area (wheel scrolls it, keys stay with the list) with a weak
   `Open to read the rest` button when truncated, and the header holds the `Source | Formatted` switch beside **Open in new window**;
   the window header holds the same switch. The TUI pane shows as many lines as fit and `Open to read the rest (Enter)` when more remain.
-- **PDF:** the pane peek extracts the first pages (T056). A view switch runs an active search again on the new lines (T052).
+- **PDF:** on the desktop the preview pane renders page 1 as a raster image at pane width (`PreviewContent::PdfPage`, T129)
+  with *Open to read the rest* when more pages remain; the TUI pane keeps the first-pages text peek (T056). TUI PDF document
+  tabs open in Text view by default and switch to Page view with `v` / `:view page` (T131). A view switch runs an active search
+  again on the new lines (T052).
 
 ## 2. Image Modal (FR-3.1 – 3.4)
 
@@ -208,6 +212,89 @@ PDF renderer as built (T056, `clifexp_render::pdf`, adr/0010):
   `Open to read the rest` when more pages remain; larger files show their metadata.
 - **Quality corpus:** `crates/clifexp-render/tests/fixtures/pdf/README.md` lists 10 files with a pass or limitation note each
   (scanned pages, broken cross-reference tables, form field values and rotated-page line breaks are the known limits).
+
+PDF page rasterizer as built (T128, `clifexp_render::pdf_raster`, adr/0027):
+- **Backend:** `PdfRaster` / `PdfRasterDoc` traits beside `PdfBackend`; `HayroRaster` uses `hayro` 0.10.0 (`hayro-syntax`,
+  `hayro-interpret`, `vello_cpu` CPU rasterizer, default `embed-fonts` + `embed-cmaps` features). Opening runs inside
+  `catch_unwind` (`LoadPdfError::Decryption` maps to `ENCRYPTED`, keeping the v1.0 error). Each document runs page rendering on a
+  dedicated worker thread reusing `RenderCache` (reset on panic), guarded by `catch_unwind` and a per-page timeout (default 10 s),
+  capping dimensions at 8192 px per side and rotating RGBA pixels losslessly (`PageRotation`). A failed, out-of-range, or timed-out
+  page returns `PageRenderResult::Placeholder(PagePlaceholder)` with `"page N could not be drawn"`, hint `"Text view may still work"`,
+  and a grey RGBA fallback helper (`to_grey_rgba`).
+- **Golden test:** `crates/clifexp-render/tests/pdf_raster_golden.rs` snapshots page 1 at 1× (`text-heavy.pdf`, `cjk.pdf`,
+  `rotated.pdf`) via `insta` (dimensions, non-white pixel count, FNV-1a 64-bit hashes of RGBA and PNG bytes, and a 48-column
+  grayscale thumbnail).
+- **Desktop Page view as built (T129, `clifexp_core::{pdf_raster, state::pdf_view}`, `crates/clifexp/src/ui/pdf_page_view.rs`):**
+  - **View modes:** PDF document windows open in `ViewMode::Page` by default on the desktop (`Page | Text` switch in the header,
+    `v` / `:view page|text|toggle`), preserving page position when switching between Page and Text views.
+  - **Lazy rendering & cache:** `PdfRasterHandler` keeps an LRU cache (`PdfPageCache`) strictly bounded in bytes (256 MB desktop,
+    64 MB TUI) keyed by `(path, mtime, page, scale_milli, rotation)` plus an 8-document open handle LRU. Only visible pages ±1
+    (prioritized visible-first) are requested on the worker (`Effect::RenderPdfPages`), never blocking the UI thread; unloaded
+    pages show a static loading card and failed pages show the grey placeholder (`page N could not be drawn` + `Text view may
+    still work` + a button to switch to Text view). Encrypted PDFs keep the v1.0 error (`the PDF is encrypted with a password`).
+  - **Layout, zoom, rotate & navigation:** continuous vertical scroll with 16 pt gaps on a neutral canvas. Zoom modes: Fit Width
+    (default), Fit Page, and 25–400% steps (`+`/`=`, `-`, `0` cycles Fit Width / Fit Page, `Ctrl`+wheel, header dropdown,
+    `:zoom in|out|fit|width|page|<n>%`), keeping the same page point centered across zoom and capping raster dimensions at
+    8192 px per side. `R` / `:rotate` rotates pages 90° clockwise (`r` stays Reload). Footer shows an editable `Page [ n ] / N`
+    box and zoom summary; `]`/`[`, `:page N`, `Home`/`End`, and scroll keys navigate pages.
+  - **Outline & thumbnails (`CONTENTS`, `t`):** `clifexp_render::pdf::extract_outline` reads `/Outlines` via `lopdf` (direct
+    `/Dest`, `/GoTo` actions, UTF-16BE/UTF-8/Latin-1 titles, named destinations, cycle guards). When present, `CONTENTS` defaults
+    to `Outline` with an `Outline | Pages` switcher; without an outline it shows lazy-rendered page thumbnails (`RenderPdfThumbnails`).
+    Click or `Enter` jumps to the page.
+  - **Search (`/`):** runs on the extracted text layer (`StyledDoc`) in parallel and jumps Page view to each match's page, showing
+    `match i/n · Page p` in the find bar. Text view behaves as in v1.0.
+  - **Preview pane:** desktop `LoadPreview` renders page 1 at pane pixel width (`PreviewContent::PdfPage`) with `Open to read the rest`.
+- **TUI Page view as built (T131, `clifexp_core::state::{pdf_view, doc_hosts}`, `crates/clifexp-tui/src/{image.rs, ui/doc.rs, ui/status.rs}`):**
+  - **Default & view toggle:** TUI PDF tabs open in `ViewMode::Text` by default (deferring `OpenPdfRaster` until Page view is
+    requested) and toggle `Page | Text` with `v` or `:view page|text|toggle`, preserving the current page across switches.
+  - **Single-page fitting & image protocols:** `PdfViewState::new_single_page()` shows one page at a time defaulting to `FitPage`
+    with zero desktop canvas padding, rendered through the `ImageView` pipeline of adr/0008 (Kitty, iTerm2, Sixel, half blocks,
+    or ASCII per the existing startup detection; tmux forces half blocks; `image.protocol = none` shows a hint to use Text view).
+    The TUI wires `EffectRuntime::with_handlers(..., TUI_PDF_CACHE_BYTES)` for the 64 MB byte-bounded worker LRU cache,
+    prefetching `current_page ± 1`.
+  - **Navigation, zoom, scroll, rotate & resize:** `]`/`[` and `:page N` change pages (resetting vertical scroll to the top);
+    `+`/`=`/`-`/`0` and `:zoom in|out|fit|width|page|<n>%` zoom (`0` toggles `FitPage` / `FitWidth` or returns from explicit zoom
+    to `FitPage`); `j`/`k`/`Ctrl+d`/`Ctrl+u`/`PgDn`/`PgUp`/`gg`/`G` scroll a zoomed page vertically within the tab; `R` /
+    `:rotate` rotates 90° clockwise; `/` search jumps to the matching page; `t` displays PDF `/Outlines` when present. Terminal
+    resizes report `AppEvent::DocTabPdfViewport`, re-fitting the page and clearing graphics overlays via `ImageView::end_frame()`
+    (emitting `KITTY_DELETE_ALL` and terminal clear on graphics protocols) without residue.
+  - **Status line:** shows `Page n/N`, the zoom label (e.g. `Fit Page (68%)` or `150%`), rotation when non-zero, and the active
+    image protocol. Failed pages show `page N could not be drawn` with `Text view may still work`.
+- **Corpus results (T128, 2026-12-30, release build, `cargo run --release --locked -p clifexp-render --example pdf_corpus_measure`):**
+  - **ADR 0027 §1 Gate: PASS.** Unencrypted failures: `0 / 9` at 1× and `0 / 9` at 2× (limit `≤ 2`); `encrypted.pdf` kept its v1.0
+    error at both scales; 1× median first page `1.95 ms` render-only / `2.03 ms` open+render (limit `< 500 ms`); 2× median first
+    page `3.10 ms` render-only / `3.16 ms` open+render; peak RSS (`VmHWM`) `14.8 MiB` across the 1× pass and `38.5 MiB` overall
+    through the 2× pass. `hayro` stays the Phase 6.6 renderer (no swap to `pdfium-render`).
+
+  **1× scale:**
+
+  | Fixture | Pages | Failures | Open (ms) | First page (ms) | First+Open (ms) | Median page (ms) | Total (ms) | Page 1 px | Content | Peak RSS (MiB) | Notes |
+  |---|---:|---:|---:|---:|---:|---:|---:|---|---|---:|---|
+  | `text-heavy.pdf` | 2 | 0 | 0.06 | 3.91 | 3.97 | 2.65 | 5.55 | 612×792 | non-blank | 9.3 | ok |
+  | `multi-column.pdf` | 1 | 0 | 0.04 | 2.79 | 2.83 | 2.79 | 2.92 | 612×792 | non-blank | 9.6 | ok |
+  | `cjk.pdf` | 1 | 0 | 0.07 | 5.42 | 5.49 | 5.42 | 5.52 | 612×792 | non-blank | 10.5 | ok |
+  | `scanned.pdf` | 1 | 0 | 0.02 | 9.56 | 9.58 | 9.56 | 9.60 | 595×841 | non-blank | 14.8 | ok |
+  | `encrypted.pdf` | 0 | open error | 0.04 | — | — | — | 0.04 | — | — | 14.8 | the PDF is encrypted with a password |
+  | `broken-xref.pdf` | 2 | 0 | 0.08 | 1.95 | 2.03 | 1.25 | 2.62 | 612×792 | non-blank | 14.8 | ok (fallback xref recovery) |
+  | `large.pdf` | 320 | 0 | 0.95 | 0.94 | 1.89 | 0.40 | 130.56 | 612×792 | non-blank | 14.8 | ok |
+  | `form.pdf` | 1 | 0 | 0.05 | 1.12 | 1.17 | 1.12 | 1.20 | 612×792 | non-blank | 14.8 | ok |
+  | `ligatures.pdf` | 1 | 0 | 0.02 | 1.27 | 1.29 | 1.27 | 1.32 | 612×792 | non-blank | 14.8 | ok |
+  | `rotated.pdf` | 1 | 0 | 0.05 | 1.46 | 1.51 | 1.46 | 1.55 | 612×792 | non-blank | 14.8 | ok |
+
+  **2× scale:**
+
+  | Fixture | Pages | Failures | Open (ms) | First page (ms) | First+Open (ms) | Median page (ms) | Total (ms) | Page 1 px | Content | Peak RSS (MiB) | Notes |
+  |---|---:|---:|---:|---:|---:|---:|---:|---|---|---:|---|
+  | `text-heavy.pdf` | 2 | 0 | 0.05 | 7.88 | 7.93 | 5.51 | 11.86 | 1224×1584 | non-blank | 20.4 | ok |
+  | `multi-column.pdf` | 1 | 0 | 0.06 | 3.10 | 3.16 | 3.10 | 3.25 | 1224×1584 | non-blank | 20.4 | ok |
+  | `cjk.pdf` | 1 | 0 | 0.09 | 7.57 | 7.66 | 7.57 | 7.78 | 1224×1584 | non-blank | 20.4 | ok |
+  | `scanned.pdf` | 1 | 0 | 0.04 | 23.38 | 23.42 | 23.38 | 24.11 | 1190×1683 | non-blank | 38.5 | ok |
+  | `encrypted.pdf` | 0 | open error | 0.10 | — | — | — | 0.10 | — | — | 38.5 | the PDF is encrypted with a password |
+  | `broken-xref.pdf` | 2 | 0 | 0.13 | 6.15 | 6.28 | 3.75 | 7.75 | 1224×1584 | non-blank | 38.5 | ok (fallback xref recovery) |
+  | `large.pdf` | 320 | 0 | 0.73 | 1.99 | 2.72 | 1.34 | 445.53 | 1224×1584 | non-blank | 38.5 | ok |
+  | `form.pdf` | 1 | 0 | 0.15 | 1.83 | 1.98 | 1.83 | 2.05 | 1224×1584 | non-blank | 38.5 | ok |
+  | `ligatures.pdf` | 1 | 0 | 0.04 | 1.83 | 1.88 | 1.83 | 1.98 | 1224×1584 | non-blank | 38.5 | ok |
+  | `rotated.pdf` | 1 | 0 | 0.05 | 2.28 | 2.33 | 2.28 | 2.44 | 1224×1584 | non-blank | 38.5 | ok |
 
 Markdown renderer as built (T054, `clifexp_render::markdown::render(text, width, code_style)`): one pass over the `pulldown-cmark`
 offset iterator, so every display line keeps the source line it came from (monotonic, for T069). Blocks are separated by one blank

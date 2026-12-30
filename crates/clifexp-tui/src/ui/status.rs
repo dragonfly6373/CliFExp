@@ -7,7 +7,10 @@ use ratatui::text::{Line, Span};
 use ratatui::widgets::Paragraph;
 
 use crate::ui::Theme;
-use clifexp_core::state::{AppState, CliMode, CompletionView, Focus, MessageLevel, Overlay, TabKind};
+use clifexp_core::state::{
+    AppState, CliMode, CompletionView, Focus, MessageLevel, Overlay, TabKind, ViewMode,
+};
+use clifexp_render::pdf::PageRotation;
 use ratatui::style::Modifier;
 
 const SPINNER_UTF8: [&str; 10] = ["⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏"];
@@ -182,6 +185,30 @@ fn build_segments(state: &AppState, theme: &Theme, image_protocol: &str) -> Vec<
             segs
         }
         TabKind::Document(doc) => {
+            if doc.view.mode == ViewMode::Page {
+                let mut segs = vec![
+                    format!("TAB {}/{}", state.tabs.active + 1, state.tabs.tabs.len()),
+                    "PDF".to_owned(),
+                ];
+                if let Some((page, pages)) = doc.view.page_position() {
+                    segs.push(format!("Page {page}/{pages}"));
+                }
+                if let Some(pdf) = doc.view.pdf.as_deref() {
+                    segs.push(pdf.display_zoom_label());
+                    if pdf.rotation != PageRotation::Deg0 {
+                        let rot = if theme.ascii {
+                            format!("{} deg", pdf.rotation.degrees())
+                        } else {
+                            format!("{}°", pdf.rotation.degrees())
+                        };
+                        segs.push(rot);
+                    }
+                }
+                segs.push(image_protocol.to_owned());
+                segs.extend(doc.view.search.status());
+                segs.push("Ctrl+Tab: Next Tab  :q Close Tab".to_owned());
+                return segs;
+            }
             let mut segs = vec![
                 format!("TAB {}/{}", state.tabs.active + 1, state.tabs.tabs.len()),
                 if doc.is_help() {

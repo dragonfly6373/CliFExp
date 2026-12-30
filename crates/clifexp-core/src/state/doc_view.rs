@@ -9,9 +9,10 @@ use clifexp_render::classify::{OpenTarget, classify_by_extension};
 use clifexp_render::doc::StyledDoc;
 use clifexp_render::search::{self, Hit, SearchMatch};
 
+use crate::state::pdf_view::PdfViewState;
 use crate::state::req::{ReqId, ReqSlot};
 
-/// How a Markdown or HTML document is shown.
+/// How a Markdown, HTML or PDF document is shown.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
 pub enum ViewMode {
     /// Rendered with headings, emphasis, lists and tables.
@@ -19,6 +20,10 @@ pub enum ViewMode {
     Formatted,
     /// The source text.
     Source,
+    /// Rasterized PDF pages.
+    Page,
+    /// Extracted reflowed PDF text.
+    Text,
 }
 
 impl ViewMode {
@@ -28,6 +33,8 @@ impl ViewMode {
         match self {
             Self::Formatted => Self::Source,
             Self::Source => Self::Formatted,
+            Self::Page => Self::Text,
+            Self::Text => Self::Page,
         }
     }
 
@@ -37,6 +44,8 @@ impl ViewMode {
         match self {
             Self::Formatted => "formatted",
             Self::Source => "source",
+            Self::Page => "page",
+            Self::Text => "text",
         }
     }
 }
@@ -55,10 +64,10 @@ impl From<DocViewMode> for ViewMode {
 pub enum ViewModes {
     /// Markdown and HTML: formatted and source.
     Both,
+    /// PDF: raster page view and extracted text view.
+    PageAndText,
     /// Code, text and data: source only.
     SourceOnly,
-    /// PDF: formatted only.
-    FormattedOnly,
 }
 
 impl ViewModes {
@@ -66,9 +75,15 @@ impl ViewModes {
     #[must_use]
     pub const fn resolve(self, wanted: ViewMode) -> ViewMode {
         match self {
-            Self::Both => wanted,
+            Self::Both => match wanted {
+                ViewMode::Formatted | ViewMode::Page => ViewMode::Formatted,
+                ViewMode::Source | ViewMode::Text => ViewMode::Source,
+            },
+            Self::PageAndText => match wanted {
+                ViewMode::Page | ViewMode::Formatted => ViewMode::Page,
+                ViewMode::Text | ViewMode::Source => ViewMode::Text,
+            },
             Self::SourceOnly => ViewMode::Source,
-            Self::FormattedOnly => ViewMode::Formatted,
         }
     }
 }
@@ -78,7 +93,7 @@ impl ViewModes {
 pub fn view_modes(path: &Path) -> ViewModes {
     match classify_by_extension(path) {
         Some(OpenTarget::Markdown | OpenTarget::Html) => ViewModes::Both,
-        Some(OpenTarget::Pdf) => ViewModes::FormattedOnly,
+        Some(OpenTarget::Pdf) => ViewModes::PageAndText,
         _ => ViewModes::SourceOnly,
     }
 }
@@ -298,6 +313,8 @@ pub struct DocView {
     pub hint: Option<DocHint>,
     /// Source line to center once the next complete render arrives, for result links (T058).
     pub target: Option<usize>,
+    /// Page-view state for PDF documents.
+    pub pdf: Option<Box<PdfViewState>>,
 }
 
 impl DocView {
@@ -321,6 +338,7 @@ impl DocView {
             banner: None,
             hint: None,
             target: None,
+            pdf: None,
         }
     }
 
@@ -350,9 +368,14 @@ impl DocView {
         self.doc.as_ref().map_or(0, |doc| doc.outline.len())
     }
 
-    /// Outline entry of the section holding the first visible line.
+    #[doc = "Outline entry of the section holding the first visible line or active PDF page."]
     #[must_use]
     pub fn active_section(&self) -> Option<usize> {
+        if self.mode == ViewMode::Page
+            && let Some(pdf) = &self.pdf
+        {
+            return pdf.active_outline_index();
+        }
         let doc = self.doc.as_ref()?;
         let after = doc.outline.partition_point(|item| item.line <= self.scroll);
         after.checked_sub(1)
@@ -460,6 +483,12 @@ impl DocView {
     /// Page shown at the top (1-based) and the page count, for documents with pages.
     #[must_use]
     pub fn page_position(&self) -> Option<(usize, usize)> {
+        if self.mode == ViewMode::Page
+            && let Some(pdf) = &self.pdf
+            && pdf.page_count() > 0
+        {
+            return Some((pdf.current_page + 1, pdf.page_count()));
+        }
         let doc = self.doc.as_ref().filter(|doc| !doc.pages.is_empty())?;
         let current = doc.pages.partition_point(|&start| start <= self.scroll).max(1);
         Some((current, doc.pages.len()))

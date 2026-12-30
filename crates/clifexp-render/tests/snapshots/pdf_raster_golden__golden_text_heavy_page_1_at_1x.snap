@@ -1,0 +1,26 @@
+---
+source: crates/clifexp-render/tests/pdf_raster_golden.rs
+expression: "fingerprint(\"text-heavy\", 1.0)"
+---
+fixture: text-heavy.pdf
+scale: 1.00
+pages: 2
+dimensions: 612x792
+non_white_pixels: 16920
+rgba_fnv1a64: b882997b6c1e7424
+png_bytes: 80093
+png_fnv1a64: fe02d20b1ce08c88
+thumbnail_48x32:
+                                                
+                                                
+                                                
+       ..... .     .. .  .                      
+        ..  ... ..  . .......                   
+       . ...  ........... ...   ..... ...       
+         .. . ..... . . ... ... .. . . ..       
+                                                
+       .....                                    
+       ..                                       
+                                                
+       ........... ......................       
+           .

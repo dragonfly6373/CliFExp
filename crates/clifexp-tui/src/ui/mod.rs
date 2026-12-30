@@ -22,7 +22,7 @@ use std::borrow::Cow;
 use ratatui::style::{Color, Modifier, Style};
 use ratatui::symbols;
 
-use clifexp_core::state::{AppState, Config, Overlay, TabKind};
+use clifexp_core::state::{AppState, Config, Overlay, TabId, TabKind, ViewMode};
 
 use crate::image::ImageView;
 
@@ -290,7 +290,14 @@ pub fn draw(state: &AppState, frame: &mut Frame<'_>, images: &mut ImageView) {
             }
         }
         TabKind::Document(tab) => {
-            doc::render_view(frame, areas.viewport, &tab.view, &theme, !state.config.no_color);
+            doc::render_view(
+                frame,
+                areas.viewport,
+                &tab.view,
+                &theme,
+                !state.config.no_color,
+                images,
+            );
         }
         TabKind::Settings(settings) => settings::render(state, frame, areas.viewport, *settings, &theme),
     }
@@ -311,4 +318,24 @@ pub fn image_view_box(state: &AppState, area: Rect, images: &ImageView) -> Optio
     let areas = layout::split(area, state.panel_rows());
     let inner = modal::inner_area(modal::outer_area(state, modal_state, area, areas.viewport));
     Some(images.pixel_box(inner))
+}
+
+#[must_use]
+pub fn pdf_tab_viewport(state: &AppState, area: Rect, images: &ImageView) -> Option<(TabId, u32, u32, u32)> {
+    if layout::is_too_small(area) {
+        return None;
+    }
+    let TabKind::Document(tab) = &state.tabs.active_tab().kind else {
+        return None;
+    };
+    if tab.view.mode != ViewMode::Page {
+        return None;
+    }
+    let areas = layout::split(area, state.panel_rows());
+    let body = doc::body_area(areas.viewport, &tab.view);
+    if body.width == 0 || body.height == 0 {
+        return None;
+    }
+    let (width_centipt, height_centipt, ppp_milli) = images.pdf_viewport_centipt(body);
+    Some((state.tabs.active_id(), width_centipt, height_centipt, ppp_milli))
 }

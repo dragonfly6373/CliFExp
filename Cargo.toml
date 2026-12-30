@@ -60,6 +60,8 @@ ratatui = "0.30.2"
 # PDF text extraction per page (adr/0010, T056). lopdf is the parser pdf-extract builds on.
 lopdf = { version = "0.42", default-features = false }
 pdf-extract = "0.12.1"
+# PDF page rasterization (adr/0027, T128). Pure Rust CPU renderer via vello_cpu.
+hayro = "0.10.0"
 # Substring search for in-document find (T052). Already in the graph through regex, syntect and others.
 memchr = "2.8.4"
 ratatui-image = { version = "12", default-features = false, features = ["crossterm"] }
@@ -86,6 +88,8 @@ unicode-segmentation = "1.14.0"
 unicode-width = "0.2.3"
 # Reads XSETTINGS (Gdk/WindowScalingFactor) for the desktop scale on X11. Already in the graph through winit.
 x11rb = { version = "0.13.2", default-features = false }
+arboard = { version = "3.7.0", default-features = false }
+zbus = { version = "5.19.0", default-features = false, features = ["blocking-api"] }
 # Reduced-size JPEG decoding for the image modal (T046). Already in the graph through `image`.
 zune-jpeg = "0.5.17"
 
@@ -137,3 +141,22 @@ codegen-units = 1
 strip = true
 # Unwind, not abort, so the panic hook restores the terminal reliably (architecture.md §4).
 panic = "unwind"
+
+# Optimize dependencies for binary size so static clifexp-tui stays well under 15 MiB with hayro (T128, adr/0027),
+# while keeping workspace crates and latency-sensitive decoders/searchers at opt-level 3 (quality-and-nfr.md §1).
+[profile.release.package."*"]
+opt-level = "z"
+[profile.release.package.memchr]
+opt-level = 3
+[profile.release.package.nucleo-matcher]
+opt-level = 3
+[profile.release.package.zune-jpeg]
+opt-level = 3
+[profile.release.package.image]
+opt-level = 3
+[profile.release.package.syntect]
+opt-level = 3
+[profile.release.package.grep-searcher]
+opt-level = 3
+[profile.release.package.grep-regex]
+opt-level = 3

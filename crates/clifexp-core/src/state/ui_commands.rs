@@ -10,27 +10,29 @@ use crate::event::{AppEvent, Effect, OpenAs, OpenMode, ResolvedOpen};
 use crate::image::{ZOOM_MAX, ZOOM_MIN};
 use crate::state::command_flow;
 use crate::state::doc_hosts::{self, PageMove, ViewRequest};
-use crate::state::doc_view::ViewMode;
+use crate::state::doc_view::{ViewMode, ViewModes, view_modes};
 use crate::state::doc_windows::DocHost;
 use crate::state::help;
 use crate::state::image_hosts;
 use crate::state::image_windows::{ImageHost, WINDOWS_DESKTOP_ONLY};
 use crate::state::keymap::{Action, KeyContext};
+use crate::state::pdf_view::{PDF_ZOOM_MAX, PDF_ZOOM_MIN, PdfZoom};
 use crate::state::types::{AppState, MessageLevel, Overlay, TabKind};
 use crate::state::update::{
     active_key_context, dispatch_action, dispatch_open_target, navigate_to, open_document, reload_explorer,
-    request_quit, schedule_preview, update,
+    request_quit, schedule_preview, start_print_path, update,
 };
 
 pub(super) const TABNEW_USAGE: &str = "Usage: :tabnew <file> (multiple Explorer tabs are not supported)";
 pub(super) const TAB_USAGE: &str = "Usage: :tab <num|file>";
-pub(super) const ZOOM_USAGE: &str = "Usage: :zoom <in|out|fit|10-800>";
-pub(super) const VIEW_USAGE: &str = "Usage: :view <formatted|source|toggle>";
+pub(super) const ZOOM_USAGE: &str = "Usage: :zoom <in|out|fit|width|page|10-800>";
+pub(super) const VIEW_USAGE: &str = "Usage: :view <formatted|source|page|text|toggle>";
 pub(super) const EXPLORER_CLOSE_ERROR: &str = "cannot close Explorer";
 pub(super) const SETTINGS_USAGE: &str = "Usage: :settings [next|prev]";
 pub(super) const SETTINGS_NOT_OPEN: &str = "the Settings tab is not active";
 pub(super) const WINDOW_USAGE: &str = "Usage: :window <file>";
 pub(super) const OUTPUT_USAGE: &str = "Usage: :output [close|tab|copy [all]|select|browse|rerun|grow|shrink]";
+pub(super) const SEARCH_HOME_USAGE: &str = "Usage: :search-home <query>";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Kind {
@@ -55,6 +57,7 @@ enum Kind {
     View,
     Page,
     Export,
+    Print,
     Top,
     Bottom,
     PageDown,
@@ -67,6 +70,11 @@ enum Kind {
     Zoom,
     Rotate,
     Fullscreen,
+    Cut,
+    Copy,
+    Paste,
+    Trash,
+    SearchHome,
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -207,8 +215,8 @@ pub(super) const UI_COMMANDS: &[UiCommand] = &[
         Kind::View,
         "view",
         &[],
-        ":view <formatted|source|toggle>",
-        "show Markdown or HTML formatted or as source",
+        ":view <formatted|source|page|text|toggle>",
+        "switch Markdown, HTML or PDF view mode",
     ),
     ui(
         Kind::Page,
@@ -223,6 +231,13 @@ pub(super) const UI_COMMANDS: &[UiCommand] = &[
         &[],
         ":export txt [path]",
         "save the text of a PDF document or the Output tab to a file",
+    ),
+    ui(
+        Kind::Print,
+        "print",
+        &[],
+        ":print [file]",
+        "print the current or given PDF document",
     ),
     ui(Kind::Top, "top", &[], ":top", "go to the first row or line"),
     ui(
@@ -253,15 +268,15 @@ pub(super) const UI_COMMANDS: &[UiCommand] = &[
         Kind::Zoom,
         "zoom",
         &[],
-        ":zoom <in|out|fit|10-800>",
-        "zoom the image in the image modal",
+        ":zoom <in|out|fit|width|page|10-800>",
+        "zoom the image viewer or PDF page view",
     ),
     ui(
         Kind::Rotate,
         "rotate",
         &[],
         ":rotate",
-        "rotate the image a quarter turn clockwise",
+        "rotate the image or PDF pages a quarter turn clockwise",
     ),
     ui(
         Kind::Fullscreen,
@@ -283,6 +298,41 @@ pub(super) const UI_COMMANDS: &[UiCommand] = &[
         &[],
         ":search-prev",
         "jump to the previous match",
+    ),
+    ui(
+        Kind::Cut,
+        "cut",
+        &[],
+        ":cut",
+        "cut the focused item to the clipboard",
+    ),
+    ui(
+        Kind::Copy,
+        "copy",
+        &[],
+        ":copy",
+        "copy the focused item to the clipboard",
+    ),
+    ui(
+        Kind::Paste,
+        "paste",
+        &[],
+        ":paste",
+        "paste clipboard items into the current folder",
+    ),
+    ui(
+        Kind::Trash,
+        "trash",
+        &[],
+        ":trash",
+        "move the focused item to the OS trash",
+    ),
+    ui(
+        Kind::SearchHome,
+        "search-home",
+        &[],
+        ":search-home <query>",
+        "search the home folder by name",
     ),
 ];
 
@@ -455,6 +505,7 @@ fn run(state: &mut AppState, verb: &str, arg: Option<String>) -> Vec<Effect> {
         Kind::View => view(state, arg.as_deref()),
         Kind::Page => page(state, arg.as_deref()),
         Kind::Export => export(state, arg.as_deref()),
+        Kind::Print => print(state, arg.as_deref()),
         Kind::Top => by_context(state, Some(Action::CursorFirst), None, Some(Action::ScrollTop)),
         Kind::Bottom => by_context(state, Some(Action::CursorLast), None, Some(Action::ScrollBottom)),
         Kind::PageDown => by_context(state, Some(Action::PageDown), None, Some(Action::PageDown)),
@@ -465,8 +516,16 @@ fn run(state: &mut AppState, verb: &str, arg: Option<String>) -> Vec<Effect> {
         Kind::SearchNext => dispatch_action(state, Action::SearchNext),
         Kind::SearchPrev => dispatch_action(state, Action::SearchPrev),
         Kind::Zoom => zoom(state, arg.as_deref()),
-        Kind::Rotate => by_context(state, None, Some(Action::ImageRotate), None),
+        Kind::Rotate => rotate(state),
         Kind::Fullscreen => by_context(state, None, Some(Action::ImageFullscreen), None),
+        Kind::Cut => dispatch_action(state, Action::ClipboardCut),
+        Kind::Copy => dispatch_action(state, Action::ClipboardCopy),
+        Kind::Paste => dispatch_action(state, Action::ClipboardPaste),
+        Kind::Trash => dispatch_action(state, Action::TrashSelected),
+        Kind::SearchHome => match arg {
+            Some(query) if !query.trim().is_empty() => update(state, AppEvent::SearchHome { query }),
+            _ => fail(state, SEARCH_HOME_USAGE),
+        },
     }
 }
 
@@ -492,33 +551,122 @@ fn view(state: &mut AppState, arg: Option<&str>) -> Vec<Effect> {
     let request = match arg.map(str::trim) {
         Some("formatted") => ViewRequest::Set(ViewMode::Formatted),
         Some("source") => ViewRequest::Set(ViewMode::Source),
+        Some("page") => ViewRequest::Set(ViewMode::Page),
+        Some("text") => ViewRequest::Set(ViewMode::Text),
         Some("toggle") => ViewRequest::Toggle,
         _ => return fail(state, VIEW_USAGE),
     };
-    let host = match state.tabs.active_tab().kind {
-        TabKind::Document(_) if !state.windows_supported => Some(DocHost::Tab(state.tabs.active_id())),
-        _ => None,
+    let host = if state.windows_supported {
+        let explicit_pdf = matches!(request, ViewRequest::Set(ViewMode::Page | ViewMode::Text));
+        let focused_pdf = state.windows.last_focused().filter(|id| {
+            state
+                .windows
+                .get(*id)
+                .is_some_and(|w| view_modes(&w.source.path) == ViewModes::PageAndText)
+        });
+        let pane_is_both = state
+            .explorer
+            .preview
+            .path
+            .as_ref()
+            .is_some_and(|p| view_modes(&p.path) == ViewModes::Both);
+        if explicit_pdf {
+            match state.windows.last_focused() {
+                Some(id) => Some(DocHost::Window(id)),
+                None => return fail(state, crate::state::doc_windows::NO_DOC_WINDOW),
+            }
+        } else if request == ViewRequest::Toggle && !pane_is_both {
+            focused_pdf.map(DocHost::Window)
+        } else {
+            None
+        }
+    } else {
+        match state.tabs.active_tab().kind {
+            TabKind::Document(_) => Some(DocHost::Tab(state.tabs.active_id())),
+            _ => None,
+        }
     };
     doc_hosts::set_view(state, host, request)
 }
 
+fn rotate(state: &mut AppState) -> Vec<Effect> {
+    if active_key_context(state) == KeyContext::ImageModal {
+        return dispatch_action(state, Action::ImageRotate);
+    }
+    if state.windows_supported {
+        if let Some(id) = state.windows.last_focused() {
+            return doc_hosts::window_action(state, id, Action::DocRotate);
+        }
+        return Vec::new();
+    }
+    doc_hosts::active_tab_pdf_action(state, Action::DocRotate)
+}
+
 fn zoom(state: &mut AppState, arg: Option<&str>) -> Vec<Effect> {
-    let action = match arg.map(str::trim) {
-        Some("in") => Action::ImageZoomIn,
-        Some("out") => Action::ImageZoomOut,
-        Some("fit") => Action::ImageZoomFit,
-        Some(text) => match text.trim_end_matches('%').parse::<u16>() {
-            Ok(percent) if (ZOOM_MIN..=ZOOM_MAX).contains(&percent) => {
-                if active_key_context(state) != KeyContext::ImageModal {
-                    return Vec::new();
+    let raw = arg.map(str::trim);
+    if active_key_context(state) == KeyContext::ImageModal {
+        let action = match raw {
+            Some("in") => Action::ImageZoomIn,
+            Some("out") => Action::ImageZoomOut,
+            Some("fit") => Action::ImageZoomFit,
+            Some(text) => match text.trim_end_matches('%').parse::<u16>() {
+                Ok(percent) if (ZOOM_MIN..=ZOOM_MAX).contains(&percent) => {
+                    return image_hosts::set_image_zoom(state, ImageHost::Modal, Some(percent));
                 }
-                return image_hosts::set_image_zoom(state, ImageHost::Modal, Some(percent));
-            }
-            _ => return fail(state, ZOOM_USAGE),
-        },
-        None => return fail(state, ZOOM_USAGE),
-    };
-    by_context(state, None, Some(action), None)
+                _ => return fail(state, ZOOM_USAGE),
+            },
+            None => return fail(state, ZOOM_USAGE),
+        };
+        return dispatch_action(state, action);
+    }
+    let pdf_window = state
+        .windows_supported
+        .then(|| state.windows.last_focused())
+        .flatten();
+    if let Some(id) = pdf_window {
+        return match raw {
+            Some("in") => doc_hosts::window_action(state, id, Action::DocZoomIn),
+            Some("out") => doc_hosts::window_action(state, id, Action::DocZoomOut),
+            Some("fit") => doc_hosts::window_action(state, id, Action::DocZoomFit),
+            Some("width") => doc_hosts::window_pdf_zoom(state, id, PdfZoom::FitWidth),
+            Some("page") => doc_hosts::window_pdf_zoom(state, id, PdfZoom::FitPage),
+            Some(text) => match text.trim_end_matches('%').parse::<u16>() {
+                Ok(percent) if (PDF_ZOOM_MIN..=PDF_ZOOM_MAX).contains(&percent) => {
+                    doc_hosts::window_pdf_zoom(state, id, PdfZoom::Percent(percent))
+                }
+                _ => fail(state, ZOOM_USAGE),
+            },
+            None => fail(state, ZOOM_USAGE),
+        };
+    }
+    if !state.windows_supported && doc_hosts::active_tab_is_pdf_page(state) {
+        return match raw {
+            Some("in") => doc_hosts::active_tab_pdf_action(state, Action::DocZoomIn),
+            Some("out") => doc_hosts::active_tab_pdf_action(state, Action::DocZoomOut),
+            Some("fit") => doc_hosts::active_tab_pdf_action(state, Action::DocZoomFit),
+            Some("width") => doc_hosts::active_tab_pdf_zoom(state, PdfZoom::FitWidth),
+            Some("page") => doc_hosts::active_tab_pdf_zoom(state, PdfZoom::FitPage),
+            Some(text) => match text.trim_end_matches('%').parse::<u16>() {
+                Ok(percent) if (PDF_ZOOM_MIN..=PDF_ZOOM_MAX).contains(&percent) => {
+                    doc_hosts::active_tab_pdf_zoom(state, PdfZoom::Percent(percent))
+                }
+                _ => fail(state, ZOOM_USAGE),
+            },
+            None => fail(state, ZOOM_USAGE),
+        };
+    }
+    match raw {
+        Some("in" | "out" | "fit" | "width" | "page") => Vec::new(),
+        Some(text)
+            if text
+                .trim_end_matches('%')
+                .parse::<u16>()
+                .is_ok_and(|p| (ZOOM_MIN..=ZOOM_MAX).contains(&p)) =>
+        {
+            Vec::new()
+        }
+        _ => fail(state, ZOOM_USAGE),
+    }
 }
 
 fn resolve_open(state: &mut AppState, display: String, mode: OpenMode) -> Vec<Effect> {
@@ -688,6 +836,17 @@ fn export(state: &mut AppState, arg: Option<&str>) -> Vec<Effect> {
         return fail(state, doc_hosts::EXPORT_USAGE);
     }
     doc_hosts::export_text(state, None, target.filter(|target| !target.is_empty()))
+}
+
+fn print(state: &mut AppState, arg: Option<&str>) -> Vec<Effect> {
+    match arg.map(str::trim).filter(|s| !s.is_empty()) {
+        Some(file) => {
+            let home = state.config.home_dir.as_deref().unwrap_or_else(|| Path::new(""));
+            let resolved = normalize_user_path(file, &state.explorer.cwd.path, home);
+            start_print_path(state, resolved)
+        }
+        None => dispatch_action(state, Action::PrintDocument),
+    }
 }
 
 fn refuse(state: &mut AppState, kind: &str, display: &str) -> Vec<Effect> {

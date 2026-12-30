@@ -5,6 +5,9 @@ use clifexp_platform::config::SortBy;
 use clifexp_platform::listing::is_dir_like;
 use clifexp_platform::meta::{Entry, EntryKind, format_size};
 use clifexp_platform::path::normalize_user_path;
+use clifexp_platform::print::{
+    NO_PRINT_SERVICE, PrintBackendKind, PrintError, PrintJobOptions, PrintOutcome, PrinterList,
+};
 use clifexp_platform::vfs::VPath;
 use clifexp_render::classify::{OpenTarget, check_image_size_guard, classify_by_extension};
 
@@ -31,8 +34,9 @@ use crate::state::output_links;
 use crate::state::output_panel;
 use crate::state::settings;
 use crate::state::types::{
-    AppState, CliMode, ConfirmAction, ConfirmState, ExplorerState, Focus, ImageModalState, MessageLevel,
-    Overlay, PREVIEW_DEBOUNCE, PreviewPin, TabId, TabKind,
+    AppState, CliMode, ConfirmAction, ConfirmState, ExplorerState, FileClipboard, FileClipboardOp, Focus,
+    ImageModalState, MessageLevel, Overlay, PREVIEW_DEBOUNCE, PreviewPin, PrintDialogState, RunningCommand,
+    SEARCH_HOME_MAX_RESULTS, TabId, TabKind,
 };
 use crate::state::ui_commands;
 
@@ -61,10 +65,12 @@ fn update_event(state: &mut AppState, event: AppEvent) -> Vec<Effect> {
                 state.cli.paste(&text);
                 state.dirty = true;
                 if mode == CliMode::Filter {
-                    apply_cli_filter(state);
-                } else {
-                    return completion::refresh(state, false);
+                    return apply_cli_filter(state);
                 }
+                return completion::refresh(state, false);
+            } else if explorer_file_list_focused(state) {
+                state.pending_paste_request = true;
+                state.dirty = true;
             }
             Vec::new()
         }
@@ -260,6 +266,27 @@ fn update_event(state: &mut AppState, event: AppEvent) -> Vec<Effect> {
         }
         AppEvent::DocRendered { host, req, result } => doc_hosts::doc_rendered(state, host, req, result),
         AppEvent::DocHighlighted { host, req, patch } => doc_hosts::doc_highlighted(state, host, req, &patch),
+        AppEvent::PdfOpened { host, req, result } => doc_hosts::pdf_opened(state, host, req, result),
+        AppEvent::PdfPageRendered {
+            host,
+            req,
+            page,
+            scale_milli,
+            rotation,
+            thumbnail,
+            result,
+        } => doc_hosts::pdf_page_rendered(
+            state,
+            host,
+            req,
+            doc_hosts::PdfPageDelivery {
+                page,
+                scale_milli,
+                rotation,
+                thumbnail,
+                result,
+            },
+        ),
         AppEvent::DocWindowFocused(id) => {
             doc_hosts::window_focused(state, id);
             Vec::new()
@@ -283,6 +310,19 @@ fn update_event(state: &mut AppState, event: AppEvent) -> Vec<Effect> {
             }
             Vec::new()
         }
+        AppEvent::PreviewPixelWidth(width_px) => {
+            let bucket = width_px.clamp(160, 2048).div_ceil(32) * 32;
+            if state.explorer.preview.pixel_width != bucket {
+                state.explorer.preview.pixel_width = bucket;
+                if matches!(
+                    state.explorer.preview.content,
+                    Some(PreviewContent::PdfPage { .. })
+                ) {
+                    schedule_preview(state, true);
+                }
+            }
+            Vec::new()
+        }
         AppEvent::SetDocView { host, mode } => {
             doc_hosts::set_view(state, host, doc_hosts::ViewRequest::Set(mode))
         }
@@ -290,13 +330,33 @@ fn update_event(state: &mut AppState, event: AppEvent) -> Vec<Effect> {
             doc_hosts::window_scroll(state, id, lines);
             Vec::new()
         }
-        AppEvent::DocWindowFind { id, query } => {
-            doc_hosts::window_find(state, id, &query);
-            Vec::new()
-        }
+        AppEvent::DocWindowFind { id, query } => doc_hosts::window_find(state, id, &query),
         AppEvent::DocWindowAction { id, action } => doc_hosts::window_action(state, id, action),
         AppEvent::DocWindowReveal(id) => doc_hosts::window_reveal(state, id),
         AppEvent::DocWindowExport(id) => doc_hosts::export_text(state, Some(DocHost::Window(id)), None),
+        AppEvent::DocWindowPdfViewport {
+            id,
+            width_centipt,
+            height_centipt,
+            pixels_per_point_milli,
+        } => doc_hosts::window_pdf_viewport(state, id, width_centipt, height_centipt, pixels_per_point_milli),
+        AppEvent::DocTabPdfViewport {
+            id,
+            width_centipt,
+            height_centipt,
+            pixels_per_point_milli,
+        } => doc_hosts::tab_pdf_viewport(state, id, width_centipt, height_centipt, pixels_per_point_milli),
+        AppEvent::DocWindowPdfScroll { id, scroll_y_centipt } => {
+            doc_hosts::window_pdf_scroll(state, id, scroll_y_centipt)
+        }
+        AppEvent::DocWindowPdfZoom { id, zoom } => doc_hosts::window_pdf_zoom(state, id, zoom),
+        AppEvent::DocWindowPdfGoPage { id, page } => doc_hosts::window_pdf_go_page(state, id, page),
+        AppEvent::DocWindowPdfContentsMode { id, mode } => {
+            doc_hosts::window_pdf_contents_mode(state, id, mode)
+        }
+        AppEvent::DocWindowPdfThumbsVisible { id, start, end } => {
+            doc_hosts::window_pdf_thumbs_visible(state, id, start, end)
+        }
         AppEvent::OutputLineClicked { line, open } => output_links::click(state, line, open),
         AppEvent::OutputPanelClicked { line, open } => output_panel::click(state, line, open),
         AppEvent::OutputPanelResized(rows) => output_panel::set_height(state, rows),
@@ -412,6 +472,76 @@ fn update_event(state: &mut AppState, event: AppEvent) -> Vec<Effect> {
             state.dirty = true;
             Vec::new()
         }
+        AppEvent::PasteFiles { op, paths } => paste_files(state, op, &paths),
+        AppEvent::SearchHome { query } => start_search_home(state, &query),
+        AppEvent::SearchHomeProgress {
+            req,
+            query,
+            lines,
+            links,
+            done,
+            capped,
+            cancelled,
+        } => search_home_progress(state, req, &query, lines, links, done, capped, cancelled),
+        AppEvent::FileClipboardCleared => {
+            if state.file_clipboard.take().is_some() {
+                state.dirty = true;
+            }
+            Vec::new()
+        }
+        AppEvent::RevealPath(path) => reveal_path(state, &path),
+        AppEvent::BookmarksLoaded(bookmarks) => {
+            state.bookmarks = bookmarks;
+            state.dirty = true;
+            Vec::new()
+        }
+        AppEvent::StatusInfo(message) => {
+            state.set_info(message);
+            state.dirty = true;
+            Vec::new()
+        }
+        AppEvent::StatusError(message) => {
+            state.messages.push((MessageLevel::Error, message.clone()));
+            state.status.set_error(message);
+            state.dirty = true;
+            Vec::new()
+        }
+        AppEvent::ConfirmWallpaper(path) => {
+            let name = path.file_name().map_or_else(
+                || path.display().to_string(),
+                |n| n.to_string_lossy().into_owned(),
+            );
+            state.overlay = Overlay::Confirm(ConfirmState {
+                prompt: format!("Set {name} as the desktop background? (y/n)"),
+                action: ConfirmAction::Wallpaper { path },
+            });
+            state.dirty = true;
+            Vec::new()
+        }
+        AppEvent::PrintAvailability(result) => {
+            state.print_availability = Some(result);
+            state.dirty = true;
+            Vec::new()
+        }
+        AppEvent::PrintFile(path) => start_print_path(state, path),
+        AppEvent::PrintersListed { path, title, result } => printers_listed(state, path, title, result),
+        AppEvent::SubmitCupsPrint { path, title, options } => {
+            state.print_dialog = None;
+            state.dirty = true;
+            vec![Effect::PrintViaCups { path, title, options }]
+        }
+        AppEvent::ClosePrintDialog => {
+            if state.print_dialog.take().is_some() {
+                state.dirty = true;
+            }
+            Vec::new()
+        }
+        AppEvent::PrintFinished {
+            path,
+            title,
+            via_portal,
+            result,
+        } => print_finished(state, path, title, via_portal, result),
     }
 }
 
@@ -450,6 +580,9 @@ fn handle_tick(state: &mut AppState) -> Vec<Effect> {
                 theme: state.config.file.ui.theme.clone(),
                 width: state.preview_text_cols(),
                 mode: state.explorer.preview.doc.mode,
+                pdf_preview_px: state
+                    .windows_supported
+                    .then(|| state.explorer.preview.pixel_width.max(320)),
             });
         }
     }
@@ -509,6 +642,354 @@ fn show_properties(state: &mut AppState, path: PathBuf) -> Vec<Effect> {
     });
     state.explorer.preview.deadline = Some(state.clock.now());
     Vec::new()
+}
+
+fn explorer_file_list_focused(state: &AppState) -> bool {
+    state.windows_supported
+        && state.focus == Focus::Viewport
+        && state.tabs.is_explorer_active()
+        && matches!(state.overlay, Overlay::None)
+        && !output_panel::has_focus(state)
+}
+
+fn stage_clipboard(state: &mut AppState, op: FileClipboardOp) -> Vec<Effect> {
+    let Some(entry) = state.explorer.selected_entry() else {
+        state.set_info("nothing selected");
+        state.dirty = true;
+        return Vec::new();
+    };
+    let clip = FileClipboard {
+        op,
+        paths: vec![entry.path.clone()],
+    };
+    let count = clip.paths.len();
+    let noun = if count == 1 { "item" } else { "items" };
+    let verb = match op {
+        FileClipboardOp::Copy => "copied",
+        FileClipboardOp::Cut => "cut",
+    };
+    state.file_clipboard = Some(clip.clone());
+    state.pending_file_clipboard = Some(Some(clip));
+    state.set_info(format!("{count} {noun} {verb}"));
+    state.dirty = true;
+    Vec::new()
+}
+
+fn request_paste(state: &mut AppState) -> Vec<Effect> {
+    if state.windows_supported {
+        state.pending_paste_request = true;
+        state.dirty = true;
+        return Vec::new();
+    }
+    let Some(clip) = state.file_clipboard.clone() else {
+        state.set_info("clipboard is empty");
+        state.dirty = true;
+        return Vec::new();
+    };
+    paste_files(state, clip.op, &clip.paths)
+}
+
+fn paste_files(state: &mut AppState, op: FileClipboardOp, paths: &[PathBuf]) -> Vec<Effect> {
+    if paths.is_empty() {
+        state.set_info("clipboard has no files");
+        state.dirty = true;
+        return Vec::new();
+    }
+    let cmd = match op {
+        FileClipboardOp::Copy => "cp -r --",
+        FileClipboardOp::Cut => "mv --",
+    };
+    let sources: Vec<String> = paths.iter().map(|p| quote(&p.to_string_lossy())).collect();
+    let dest = quote(&state.explorer.cwd.path.to_string_lossy());
+    let line = format!("{cmd} {} {dest}", sources.join(" "));
+    if op == FileClipboardOp::Cut {
+        state.file_clipboard = None;
+        state.pending_file_clipboard = Some(None);
+    }
+    command_flow::start_command(state, line)
+}
+
+fn trash_selected(state: &mut AppState) -> Vec<Effect> {
+    let Some(entry) = state.explorer.selected_entry() else {
+        state.set_info("nothing selected");
+        state.dirty = true;
+        return Vec::new();
+    };
+    let path = quote(&entry.path.to_string_lossy());
+    let line = if matches!(entry.kind, EntryKind::Dir) {
+        format!("rm -r -- {path}")
+    } else {
+        format!("rm -- {path}")
+    };
+    command_flow::start_command(state, line)
+}
+
+fn is_pdf_path(path: &Path) -> bool {
+    classify_by_extension(path) == Some(OpenTarget::Pdf)
+}
+
+fn print_error(state: &mut AppState, message: String) -> Vec<Effect> {
+    state.messages.push((MessageLevel::Error, message.clone()));
+    state.status.set_error(message);
+    state.dirty = true;
+    Vec::new()
+}
+
+pub(super) fn start_print_path(state: &mut AppState, path: PathBuf) -> Vec<Effect> {
+    if !is_pdf_path(&path) {
+        return print_error(state, "printing is available for PDF files".to_owned());
+    }
+    let title = path.file_name().map_or_else(
+        || path.display().to_string(),
+        |n| n.to_string_lossy().into_owned(),
+    );
+    if state.windows_supported {
+        match &state.print_availability {
+            Some(Err(reason)) => print_error(state, reason.clone()),
+            Some(Ok(PrintBackendKind::Cups)) => vec![Effect::ListPrinters { path, title }],
+            Some(Ok(PrintBackendKind::Portal)) | None => vec![Effect::PrintViaPortal { path, title }],
+        }
+    } else {
+        match &state.print_availability {
+            Some(Err(reason)) => print_error(state, reason.clone()),
+            _ => vec![Effect::ListPrinters { path, title }],
+        }
+    }
+}
+
+fn print_current_target(state: &mut AppState) -> Vec<Effect> {
+    if state.windows_supported {
+        if state.tabs.is_explorer_active()
+            && let Some(entry) = state.explorer.selected_entry()
+            && !is_dir_like(entry.kind)
+            && is_pdf_path(&entry.path)
+        {
+            return start_print_path(state, entry.path.clone());
+        }
+        if let Some(id) = state.windows.last_focused()
+            && let Some(window) = state.windows.get(id)
+            && is_pdf_path(&window.source.path)
+        {
+            return start_print_path(state, window.source.path.clone());
+        }
+        return print_error(state, "printing is available for PDF files".to_owned());
+    }
+    match &state.tabs.active_tab().kind {
+        TabKind::Document(doc) => {
+            if let Some(source) = &doc.source
+                && is_pdf_path(&source.path)
+            {
+                return start_print_path(state, source.path.clone());
+            }
+            print_error(state, "printing is available for PDF files".to_owned())
+        }
+        TabKind::Explorer => {
+            if let Some(entry) = state.explorer.selected_entry()
+                && !is_dir_like(entry.kind)
+                && is_pdf_path(&entry.path)
+            {
+                return start_print_path(state, entry.path.clone());
+            }
+            print_error(state, "printing is available for PDF files".to_owned())
+        }
+        TabKind::Output(_) | TabKind::Settings(_) => {
+            print_error(state, "printing is available for PDF files".to_owned())
+        }
+    }
+}
+
+fn printers_listed(
+    state: &mut AppState,
+    path: PathBuf,
+    title: String,
+    result: Result<PrinterList, PrintError>,
+) -> Vec<Effect> {
+    let list = match result {
+        Ok(list) => list,
+        Err(PrintError::Unavailable(msg)) => {
+            state.print_availability = Some(Err(msg.clone()));
+            return print_error(state, msg);
+        }
+        Err(err) => return print_error(state, format!("print: {}", err.message())),
+    };
+    if list.printers.is_empty() {
+        return print_error(state, "print: no printers configured".to_owned());
+    }
+    if state.windows_supported {
+        state.print_dialog = Some(PrintDialogState {
+            path,
+            title,
+            printers: list.printers,
+            host: list.host,
+            selected_printer: 0,
+            copies: 1,
+            page_range: String::new(),
+            error: None,
+        });
+        state.dirty = true;
+        return Vec::new();
+    }
+    let printer = list.printers[0].name.clone();
+    let host = list.host;
+    state.overlay = Overlay::Confirm(ConfirmState {
+        prompt: format!("Print {title} on {printer} ({host})? (y/n)"),
+        action: ConfirmAction::Print {
+            path,
+            title,
+            options: PrintJobOptions::single_copy(printer),
+            host,
+        },
+    });
+    state.dirty = true;
+    Vec::new()
+}
+
+fn print_finished(
+    state: &mut AppState,
+    path: PathBuf,
+    title: String,
+    via_portal: bool,
+    result: Result<PrintOutcome, PrintError>,
+) -> Vec<Effect> {
+    match result {
+        Ok(PrintOutcome::Cancelled) => Vec::new(),
+        Ok(PrintOutcome::Submitted {
+            printer,
+            job_id,
+            host,
+        }) => {
+            let msg = match (printer, job_id) {
+                (Some(printer), Some(id)) => format!("Printed {title} on {printer} (job #{id})"),
+                (Some(printer), None) => {
+                    if let Some(host) = host
+                        && !state.windows_supported
+                    {
+                        format!("Printed {title} on {printer} ({host})")
+                    } else {
+                        format!("Printed {title} on {printer}")
+                    }
+                }
+                (None, _) => format!("Sent {title} to printer"),
+            };
+            state.set_info(msg);
+            state.dirty = true;
+            Vec::new()
+        }
+        Err(PrintError::PortalUnavailable(_)) if via_portal => {
+            state.print_availability = Some(Ok(PrintBackendKind::Cups));
+            state.dirty = true;
+            vec![Effect::ListPrinters { path, title }]
+        }
+        Err(PrintError::Unavailable(msg)) => {
+            let msg = if msg.is_empty() {
+                NO_PRINT_SERVICE.to_owned()
+            } else {
+                msg
+            };
+            state.print_availability = Some(Err(msg.clone()));
+            print_error(state, msg)
+        }
+        Err(err) => print_error(state, format!("print: {}", err.message())),
+    }
+}
+
+fn start_search_home(state: &mut AppState, query: &str) -> Vec<Effect> {
+    let query = query.trim();
+    if query.is_empty() {
+        state.set_info("enter a name to search in ~");
+        state.dirty = true;
+        return Vec::new();
+    }
+    let Some(home) = state.config.home_dir.clone() else {
+        state.status.set_error("home directory is not available");
+        state.dirty = true;
+        return Vec::new();
+    };
+    let req = state.search_home_req.next();
+    let command = format!(":search-home {query}");
+    state
+        .commands
+        .running
+        .retain(|run| !run.line.starts_with(":search-home "));
+    state.commands.running.push(RunningCommand {
+        req,
+        line: command.clone(),
+    });
+    state.status.active_jobs = state.commands.running.len();
+    output_panel::show_search_results(
+        state,
+        command,
+        vec![format!("Searching ~ for \"{query}\"…")],
+        Vec::new(),
+        true,
+    );
+    state.dirty = true;
+    vec![Effect::SearchHome {
+        req,
+        root: VPath::local(home),
+        query: query.to_owned(),
+        show_hidden: state.explorer.show_hidden,
+        max_results: SEARCH_HOME_MAX_RESULTS,
+    }]
+}
+
+#[allow(clippy::too_many_arguments)]
+fn search_home_progress(
+    state: &mut AppState,
+    req: crate::state::req::ReqId,
+    query: &str,
+    mut lines: Vec<String>,
+    links: Vec<clifexp_engine::exec::OutputLink>,
+    done: bool,
+    capped: bool,
+    cancelled: bool,
+) -> Vec<Effect> {
+    if !state.search_home_req.is_current(req) {
+        return Vec::new();
+    }
+    let command = format!(":search-home {query}");
+    if done {
+        state.commands.running.retain(|run| run.req != req);
+        state.status.active_jobs = state.commands.running.len();
+        if cancelled {
+            if lines.is_empty() {
+                lines.push("Search cancelled".to_owned());
+            } else {
+                lines.push("… search cancelled".to_owned());
+            }
+        } else if lines.is_empty() {
+            lines.push(format!("No matches for \"{query}\" in ~"));
+        } else if capped {
+            lines.push(format!("… more results (capped at {SEARCH_HOME_MAX_RESULTS})"));
+        }
+    }
+    output_panel::update_search_results(state, command, lines, links, !done);
+    state.dirty = true;
+    Vec::new()
+}
+
+pub(super) fn reveal_path(state: &mut AppState, path: &Path) -> Vec<Effect> {
+    let parent = path.parent().unwrap_or(path);
+    let name = path.file_name().map(|n| n.to_string_lossy().into_owned());
+    let _ = state.tabs.select_number(1);
+    if matches!(state.overlay, Overlay::Image(_)) {
+        state.overlay = Overlay::None;
+    }
+    let target = VPath {
+        backend: state.explorer.cwd.backend.clone(),
+        path: parent.to_path_buf(),
+    };
+    state.explorer.clear_filter();
+    state.dirty = true;
+    if state.explorer.cwd == target
+        && let Some(ref item) = name
+        && let Some(row) = state.explorer.visible_position_by_name(item)
+    {
+        let _ = select_row(state, row);
+        schedule_preview(state, false);
+        return Vec::new();
+    }
+    vec![state.explorer.request_load(target, name)]
 }
 
 pub(super) fn schedule_preview(state: &mut AppState, force: bool) {
@@ -631,6 +1112,15 @@ fn handle_confirm_key(state: &mut AppState, key: KeyInput) -> Vec<Effect> {
             state.set_info("export cancelled");
             Vec::new()
         }
+        ConfirmAction::Wallpaper { path } if choice == Choice::Yes => vec![Effect::SetWallpaper(path)],
+        ConfirmAction::Wallpaper { .. } => Vec::new(),
+        ConfirmAction::Print {
+            path, title, options, ..
+        } if choice == Choice::Yes => vec![Effect::PrintViaCups { path, title, options }],
+        ConfirmAction::Print { .. } => {
+            state.set_info("print cancelled");
+            Vec::new()
+        }
         action @ ConfirmAction::Command { .. } => command_flow::answer_confirm(action, choice),
     }
 }
@@ -676,7 +1166,9 @@ fn edit_cli(state: &mut AppState, mode: CliMode, key: KeyInput) -> Vec<Effect> {
             _ => false,
         };
         if edited && mode == CliMode::Filter {
-            apply_cli_filter(state);
+            let effects = apply_cli_filter(state);
+            state.dirty = true;
+            return effects;
         }
         if moved {
             state.dirty = true;
@@ -760,28 +1252,28 @@ fn edit_cli(state: &mut AppState, mode: CliMode, key: KeyInput) -> Vec<Effect> {
         }
         KeyCode::Backspace => {
             if state.cli.backspace() {
-                if mode == CliMode::Filter {
-                    apply_cli_filter(state);
-                }
                 state.dirty = true;
+                if mode == CliMode::Filter {
+                    return apply_cli_filter(state);
+                }
             }
             Vec::new()
         }
         KeyCode::Delete => {
             if state.cli.delete() {
-                if mode == CliMode::Filter {
-                    apply_cli_filter(state);
-                }
                 state.dirty = true;
+                if mode == CliMode::Filter {
+                    return apply_cli_filter(state);
+                }
             }
             Vec::new()
         }
         KeyCode::Char(ch) if no_ctrl_alt(key.modifiers) => {
             state.cli.push_char(ch);
-            if mode == CliMode::Filter {
-                apply_cli_filter(state);
-            }
             state.dirty = true;
+            if mode == CliMode::Filter {
+                return apply_cli_filter(state);
+            }
             Vec::new()
         }
         _ => Vec::new(),
@@ -829,6 +1321,30 @@ fn handle_viewport_key(state: &mut AppState, key: KeyInput) -> Vec<Effect> {
             expires_at: state.clock.now() + PENDING_KEY_TIMEOUT,
         });
         return Vec::new();
+    }
+
+    if explorer_file_list_focused(state) {
+        if key.code == KeyCode::Delete && key.modifiers == KeyModifiers::NONE {
+            return dispatch_action(state, Action::TrashSelected);
+        }
+        if key.code == KeyCode::Char('x')
+            && key.modifiers.contains(KeyModifiers::CONTROL)
+            && !key.modifiers.contains(KeyModifiers::ALT)
+        {
+            return dispatch_action(state, Action::ClipboardCut);
+        }
+        if key.code == KeyCode::Char('v')
+            && key.modifiers.contains(KeyModifiers::CONTROL)
+            && !key.modifiers.contains(KeyModifiers::ALT)
+        {
+            return dispatch_action(state, Action::ClipboardPaste);
+        }
+        if key.code == KeyCode::Char('p')
+            && key.modifiers.contains(KeyModifiers::CONTROL)
+            && !key.modifiers.contains(KeyModifiers::ALT)
+        {
+            return dispatch_action(state, Action::PrintDocument);
+        }
     }
 
     let Some(action) = lookup_key(ctx, key) else {
@@ -907,11 +1423,19 @@ pub(super) fn dispatch_action(state: &mut AppState, action: Action) -> Vec<Effec
             if let Some(effects) = command_flow::cancel_commands(state) {
                 return effects;
             }
+            if explorer_file_list_focused(state) {
+                return stage_clipboard(state, FileClipboardOp::Copy);
+            }
             if state.status.message.take().is_some() {
                 state.dirty = true;
             }
             Vec::new()
         }
+        Action::ClipboardCut => stage_clipboard(state, FileClipboardOp::Cut),
+        Action::ClipboardCopy => stage_clipboard(state, FileClipboardOp::Copy),
+        Action::ClipboardPaste => request_paste(state),
+        Action::TrashSelected => trash_selected(state),
+        Action::PrintDocument => print_current_target(state),
         Action::OpenHelp => {
             if matches!(state.overlay, Overlay::Image(_)) {
                 state.overlay = Overlay::None;
@@ -996,6 +1520,8 @@ pub(super) fn dispatch_action(state: &mut AppState, action: Action) -> Vec<Effec
                     let _ =
                         scroll_active_doc(state, |view, rows| view.scroll_by(page_step(rows, true), rows));
                 }
+            } else if doc_hosts::active_tab_is_pdf_page(state) {
+                return doc_hosts::active_tab_pdf_action(state, Action::HalfPageDown);
             } else {
                 let _ = scroll_active_doc(state, |view, rows| view.scroll_by(page_step(rows, true), rows));
             }
@@ -1012,6 +1538,8 @@ pub(super) fn dispatch_action(state: &mut AppState, action: Action) -> Vec<Effec
                     let _ =
                         scroll_active_doc(state, |view, rows| view.scroll_by(-page_step(rows, true), rows));
                 }
+            } else if doc_hosts::active_tab_is_pdf_page(state) {
+                return doc_hosts::active_tab_pdf_action(state, Action::HalfPageUp);
             } else {
                 let _ = scroll_active_doc(state, |view, rows| view.scroll_by(-page_step(rows, true), rows));
             }
@@ -1027,6 +1555,8 @@ pub(super) fn dispatch_action(state: &mut AppState, action: Action) -> Vec<Effec
                     let _ =
                         scroll_active_doc(state, |view, rows| view.scroll_by(page_step(rows, false), rows));
                 }
+            } else if doc_hosts::active_tab_is_pdf_page(state) {
+                return doc_hosts::active_tab_pdf_action(state, Action::PageDown);
             } else {
                 let _ = scroll_active_doc(state, |view, rows| view.scroll_by(page_step(rows, false), rows));
             }
@@ -1042,12 +1572,17 @@ pub(super) fn dispatch_action(state: &mut AppState, action: Action) -> Vec<Effec
                     let _ =
                         scroll_active_doc(state, |view, rows| view.scroll_by(-page_step(rows, false), rows));
                 }
+            } else if doc_hosts::active_tab_is_pdf_page(state) {
+                return doc_hosts::active_tab_pdf_action(state, Action::PageUp);
             } else {
                 let _ = scroll_active_doc(state, |view, rows| view.scroll_by(-page_step(rows, false), rows));
             }
             Vec::new()
         }
         Action::ScrollDown => {
+            if doc_hosts::active_tab_is_pdf_page(state) {
+                return doc_hosts::active_tab_pdf_action(state, Action::ScrollDown);
+            }
             if scroll_active_doc(state, |view, rows| view.scroll_by(1, rows)) {
                 return Vec::new();
             }
@@ -1064,6 +1599,9 @@ pub(super) fn dispatch_action(state: &mut AppState, action: Action) -> Vec<Effec
             Vec::new()
         }
         Action::ScrollUp => {
+            if doc_hosts::active_tab_is_pdf_page(state) {
+                return doc_hosts::active_tab_pdf_action(state, Action::ScrollUp);
+            }
             if scroll_active_doc(state, |view, rows| view.scroll_by(-1, rows)) {
                 return Vec::new();
             }
@@ -1077,6 +1615,9 @@ pub(super) fn dispatch_action(state: &mut AppState, action: Action) -> Vec<Effec
             Vec::new()
         }
         Action::ScrollTop => {
+            if doc_hosts::active_tab_is_pdf_page(state) {
+                return doc_hosts::active_tab_pdf_action(state, Action::ScrollTop);
+            }
             if scroll_active_doc(state, |view, rows| view.scroll_to(0, rows)) {
                 return Vec::new();
             }
@@ -1100,6 +1641,14 @@ pub(super) fn dispatch_action(state: &mut AppState, action: Action) -> Vec<Effec
         Action::OpenFind | Action::ReloadDoc | Action::CloseWindow => {
             doc_hosts::focused_window_action(state, action)
         }
+        Action::DocZoomIn | Action::DocZoomOut | Action::DocZoomFit | Action::DocRotate
+            if state.windows_supported =>
+        {
+            doc_hosts::focused_window_action(state, action)
+        }
+        Action::DocZoomIn | Action::DocZoomOut | Action::DocZoomFit | Action::DocRotate => {
+            doc_hosts::active_tab_pdf_action(state, action)
+        }
         Action::ClearSearch | Action::SearchNext | Action::SearchPrev if state.windows_supported => {
             doc_hosts::focused_window_action(state, action)
         }
@@ -1108,8 +1657,7 @@ pub(super) fn dispatch_action(state: &mut AppState, action: Action) -> Vec<Effec
             Vec::new()
         }
         Action::SearchNext | Action::SearchPrev => {
-            doc_hosts::step_active_tab_search(state, action == Action::SearchNext);
-            Vec::new()
+            doc_hosts::step_active_tab_search(state, action == Action::SearchNext)
         }
         Action::ToggleToc => doc_hosts::toggle_tab_toc(state),
         Action::ToggleView if state.windows_supported => doc_hosts::focused_window_action(state, action),
@@ -1174,10 +1722,15 @@ pub(super) fn dispatch_action(state: &mut AppState, action: Action) -> Vec<Effec
                 state.explorer.ensure_cursor_visible(rows);
                 schedule_preview(state, false);
                 state.dirty = true;
+            } else if state.status.message.take().is_some() {
+                state.dirty = true;
             }
             Vec::new()
         }
         Action::ScrollBottom => {
+            if doc_hosts::active_tab_is_pdf_page(state) {
+                return doc_hosts::active_tab_pdf_action(state, Action::ScrollBottom);
+            }
             let _ = scroll_active_doc(state, |view, rows| view.scroll_to(usize::MAX, rows));
             Vec::new()
         }
@@ -1437,16 +1990,16 @@ fn history_move(state: &mut AppState, direction: NavMove) -> Vec<Effect> {
     vec![effect]
 }
 
-fn apply_cli_filter(state: &mut AppState) {
+fn apply_cli_filter(state: &mut AppState) -> Vec<Effect> {
     if doc_hosts::active_tab_search(state).is_some() {
         let query = state.cli.buffer.clone();
-        let _ = doc_hosts::search_active_tab(state, &query);
-        return;
+        return doc_hosts::search_active_tab(state, &query);
     }
     state.explorer.set_filter(&state.cli.buffer);
     let rows = ExplorerState::visible_rows(state.view_size());
     state.explorer.ensure_cursor_visible(rows);
     schedule_preview(state, false);
+    Vec::new()
 }
 
 fn enter_cli(state: &mut AppState, mode: CliMode) {
@@ -4019,7 +4572,7 @@ mod tests {
     }
 
     #[test]
-    fn v_switches_a_document_window_and_pdf_reports_formatted_only() {
+    fn v_switches_document_window_modes_for_markdown_and_pdf() {
         let mut state = desktop_state();
         state.explorer.entries.push(dummy_entry("report.pdf"));
         let (id, _, _) = window_effect(&open_window_at(&mut state, 0));
@@ -4047,12 +4600,22 @@ mod tests {
         );
         assert_eq!(rendered_mode(&effects), Some(ViewMode::Formatted));
 
-        let (pdf, _, _) = window_effect(&open_window_at(&mut state, 10));
-        assert!(press(&mut state, pdf).is_empty());
-        assert_eq!(
-            status_text(&state).as_deref(),
-            Some("only formatted view is available")
-        );
+        let pdf_effects = open_window_at(&mut state, 10);
+        let pdf = pdf_effects
+            .iter()
+            .find_map(|eff| match eff {
+                Effect::OpenPdfRaster {
+                    host: DocHost::Window(w),
+                    ..
+                } => Some(*w),
+                _ => None,
+            })
+            .expect("pdf raster open effect");
+        assert_eq!(state.windows.get(pdf).map(|w| w.view.mode), Some(ViewMode::Page));
+        let _ = press(&mut state, pdf);
+        assert_eq!(state.windows.get(pdf).map(|w| w.view.mode), Some(ViewMode::Text));
+        let _ = press(&mut state, pdf);
+        assert_eq!(state.windows.get(pdf).map(|w| w.view.mode), Some(ViewMode::Page));
     }
 
     #[test]
@@ -5854,6 +6417,874 @@ mod tests {
     }
 
     #[test]
+    fn t125_ctrl_c_copies_idle_explorer_entry_cancels_running_job_and_esc_clears_message() {
+        let mut state = AppState::new(PathBuf::from("/tmp"));
+        state.windows_supported = true;
+        state.explorer.entries = vec![dummy_entry("notes.md")];
+
+        let effects = update(
+            &mut state,
+            AppEvent::Key(KeyInput::new(KeyCode::Char('c'), KeyModifiers::CONTROL)),
+        );
+        assert!(effects.is_empty());
+        assert_eq!(
+            state.file_clipboard,
+            Some(FileClipboard {
+                op: FileClipboardOp::Copy,
+                paths: vec![PathBuf::from("/tmp/notes.md")],
+            })
+        );
+        assert!(
+            state
+                .status
+                .message
+                .as_ref()
+                .is_some_and(|m| m.text == "1 item copied")
+        );
+
+        let _ = update(&mut state, key(KeyCode::Esc));
+        assert!(state.status.message.is_none());
+
+        state.commands.running.push(RunningCommand {
+            req: state.commands.req.next(),
+            line: "find ~ -iname \"*a*\"".to_owned(),
+        });
+        let cancel_effects = update(
+            &mut state,
+            AppEvent::Key(KeyInput::new(KeyCode::Char('c'), KeyModifiers::CONTROL)),
+        );
+        assert_eq!(cancel_effects, vec![Effect::CancelCommands]);
+    }
+
+    #[test]
+    fn t125_cut_paste_clears_clipboard_and_delete_trashes_via_rm() {
+        let mut state = AppState::new(PathBuf::from("/tmp"));
+        state.windows_supported = true;
+        let mut folder = dummy_entry("photos");
+        folder.kind = EntryKind::Dir;
+        state.explorer.entries = vec![dummy_entry("report.pdf"), folder];
+
+        let _ = update(
+            &mut state,
+            AppEvent::Key(KeyInput::new(KeyCode::Char('x'), KeyModifiers::CONTROL)),
+        );
+        let clip = state.file_clipboard.clone().expect("cut staged");
+        assert_eq!(clip.op, FileClipboardOp::Cut);
+        assert!(clip.is_cut(Path::new("/tmp/report.pdf")));
+
+        let _ = update(&mut state, AppEvent::FileClipboardCleared);
+        assert!(state.file_clipboard.is_none());
+        assert!(state.pending_file_clipboard.is_some());
+        state.pending_file_clipboard = None;
+
+        let _ = update(
+            &mut state,
+            AppEvent::Key(KeyInput::new(KeyCode::Char('x'), KeyModifiers::CONTROL)),
+        );
+        let paste_effects = update(
+            &mut state,
+            AppEvent::PasteFiles {
+                op: FileClipboardOp::Cut,
+                paths: vec![PathBuf::from("/tmp/report.pdf")],
+            },
+        );
+        assert!(state.file_clipboard.is_none());
+        assert_eq!(state.pending_file_clipboard, Some(None));
+        assert!(matches!(
+            paste_effects.first(),
+            Some(Effect::RunCommand(req)) if req.line.starts_with("mv -- ")
+        ));
+
+        let copy_effects = update(
+            &mut state,
+            AppEvent::PasteFiles {
+                op: FileClipboardOp::Copy,
+                paths: vec![PathBuf::from("/tmp/report.pdf")],
+            },
+        );
+        assert!(matches!(
+            copy_effects.first(),
+            Some(Effect::RunCommand(req)) if req.line.starts_with("cp -r -- ")
+        ));
+
+        let trash_file_effects = update(&mut state, key(KeyCode::Delete));
+        assert!(matches!(
+            trash_file_effects.first(),
+            Some(Effect::RunCommand(req)) if req.line == "rm -- /tmp/report.pdf"
+        ));
+
+        state.explorer.cursor = 1;
+        let trash_dir_effects = update(&mut state, key(KeyCode::Delete));
+        assert!(matches!(
+            trash_dir_effects.first(),
+            Some(Effect::RunCommand(req)) if req.line == "rm -r -- /tmp/photos"
+        ));
+    }
+
+    #[test]
+    fn t125_search_home_streams_capped_links_preserves_cursor_reruns_and_reveals() {
+        let mut state = AppState::new(PathBuf::from("/work"));
+        state.windows_supported = true;
+        state.config.home_dir = Some(PathBuf::from("/home/alice"));
+
+        let effects = update(
+            &mut state,
+            AppEvent::SearchHome {
+                query: "arch".to_owned(),
+            },
+        );
+        let req = match effects.first() {
+            Some(Effect::SearchHome { req, max_results, .. }) => {
+                assert_eq!(*max_results, SEARCH_HOME_MAX_RESULTS);
+                *req
+            }
+            other => panic!("expected SearchHome effect, got {other:?}"),
+        };
+
+        let first = PathBuf::from("/home/alice/docs/arch1.pdf");
+        let second = PathBuf::from("/home/alice/docs/architecture.pdf");
+        let _ = update(
+            &mut state,
+            AppEvent::SearchHomeProgress {
+                req,
+                query: "arch".to_owned(),
+                lines: vec![
+                    "~/docs/arch1.pdf".to_owned(),
+                    "~/docs/architecture.pdf".to_owned(),
+                ],
+                links: vec![
+                    OutputLink {
+                        line: 0,
+                        path: first.clone(),
+                        line_number: None,
+                    },
+                    OutputLink {
+                        line: 1,
+                        path: second.clone(),
+                        line_number: None,
+                    },
+                ],
+                done: false,
+                capped: false,
+                cancelled: false,
+            },
+        );
+        state.output_panel.result.as_mut().expect("panel").cursor = 1;
+        state.output_panel.focused = false;
+
+        let _ = update(
+            &mut state,
+            AppEvent::SearchHomeProgress {
+                req,
+                query: "arch".to_owned(),
+                lines: vec![
+                    "~/docs/arch1.pdf".to_owned(),
+                    "~/docs/architecture.pdf".to_owned(),
+                ],
+                links: vec![
+                    OutputLink {
+                        line: 0,
+                        path: first,
+                        line_number: None,
+                    },
+                    OutputLink {
+                        line: 1,
+                        path: second,
+                        line_number: None,
+                    },
+                ],
+                done: true,
+                capped: true,
+                cancelled: false,
+            },
+        );
+        let shown = state.output_panel.shown().expect("panel shown");
+        assert!(shown.reveal_on_open);
+        assert_eq!(shown.cursor, 1);
+        assert!(!state.output_panel.focused);
+        assert_eq!(shown.lines.len(), 3);
+        assert!(shown.lines[2].contains("capped at 1000"));
+
+        let rerun_effects = update(&mut state, AppEvent::Action(Action::RerunCommand));
+        assert!(matches!(
+            rerun_effects.first(),
+            Some(Effect::SearchHome { query, .. }) if query == "arch"
+        ));
+        let rerun_req = match rerun_effects.first() {
+            Some(Effect::SearchHome { req, .. }) => *req,
+            _ => unreachable!(),
+        };
+        let _ = update(
+            &mut state,
+            AppEvent::SearchHomeProgress {
+                req: rerun_req,
+                query: "arch".to_owned(),
+                lines: Vec::new(),
+                links: Vec::new(),
+                done: true,
+                capped: false,
+                cancelled: true,
+            },
+        );
+        assert_eq!(
+            state.output_panel.shown().expect("panel").lines,
+            vec!["Search cancelled"]
+        );
+
+        let _ = update(
+            &mut state,
+            AppEvent::SearchHomeProgress {
+                req: rerun_req,
+                query: "arch".to_owned(),
+                lines: vec!["~/docs/architecture.pdf".to_owned()],
+                links: vec![OutputLink {
+                    line: 0,
+                    path: PathBuf::from("/home/alice/docs/architecture.pdf"),
+                    line_number: None,
+                }],
+                done: true,
+                capped: false,
+                cancelled: false,
+            },
+        );
+        let reveal_effects = update(&mut state, AppEvent::OutputPanelClicked { line: 0, open: true });
+        assert!(matches!(
+            reveal_effects.first(),
+            Some(Effect::LoadDir { path, .. }) if path.path == Path::new("/home/alice/docs")
+        ));
+        assert_eq!(state.explorer.pending_select.as_deref(), Some("architecture.pdf"));
+    }
+
+    #[test]
+    fn desktop_pdf_page_view_handles_zoom_rotate_navigation_search_and_contents() {
+        use crate::pdf_raster::{PageSizePt, PdfDocumentInfo};
+        use crate::state::{PdfContentsMode, PdfZoom};
+        use clifexp_render::pdf::{PageRotation, PageText, PdfOutlineItem};
+
+        let mut state = desktop_state();
+        state.explorer.entries.push(dummy_entry("spec.pdf"));
+        let open_effects = open_window_at(&mut state, 10);
+        let (id, open_req) = open_effects
+            .iter()
+            .find_map(|eff| match eff {
+                Effect::OpenPdfRaster {
+                    host: DocHost::Window(id),
+                    req,
+                    ..
+                } => Some((*id, *req)),
+                _ => None,
+            })
+            .expect("OpenPdfRaster emitted");
+        let text_req = open_effects
+            .iter()
+            .find_map(|eff| match eff {
+                Effect::RenderDoc {
+                    host: DocHost::Window(w),
+                    req,
+                    ..
+                } if *w == id => Some(*req),
+                _ => None,
+            })
+            .expect("RenderDoc emitted for text layer");
+        assert_eq!(state.windows.get(id).map(|w| w.view.mode), Some(ViewMode::Page));
+
+        let page_effects = update(
+            &mut state,
+            AppEvent::PdfOpened {
+                host: DocHost::Window(id),
+                req: open_req,
+                result: Ok(PdfDocumentInfo {
+                    page_sizes: vec![PageSizePt::from_pt(612.0, 792.0); 5],
+                    outline: vec![
+                        PdfOutlineItem {
+                            level: 1,
+                            title: "Overview".to_owned(),
+                            page: 0,
+                        },
+                        PdfOutlineItem {
+                            level: 1,
+                            title: "Details".to_owned(),
+                            page: 3,
+                        },
+                    ],
+                }),
+            },
+        );
+        assert!(
+            page_effects.iter().any(
+                |eff| matches!(eff, Effect::RenderPdfPages { host: DocHost::Window(w), .. } if *w == id)
+            )
+        );
+
+        let texts: Vec<PageText> = (1..=5)
+            .map(|n| PageText::Text(format!("Page {n} body with keyword-{n}.")))
+            .collect();
+        let _ = update(
+            &mut state,
+            AppEvent::DocRendered {
+                host: DocHost::Window(id),
+                req: text_req,
+                result: Ok(rendered(clifexp_render::pdf::layout(&texts, 80))),
+            },
+        );
+
+        let _ = update(
+            &mut state,
+            AppEvent::DocWindowKey {
+                id,
+                key: KeyInput::new(KeyCode::Char(']'), KeyModifiers::NONE),
+            },
+        );
+        assert_eq!(
+            state.windows.get(id).and_then(|w| w.view.page_position()),
+            Some((2, 5))
+        );
+
+        let _ = command(&mut state, ":page 4");
+        assert_eq!(
+            state.windows.get(id).and_then(|w| w.view.page_position()),
+            Some((4, 5))
+        );
+
+        let _ = update(
+            &mut state,
+            AppEvent::DocWindowKey {
+                id,
+                key: KeyInput::new(KeyCode::Home, KeyModifiers::NONE),
+            },
+        );
+        assert_eq!(
+            state.windows.get(id).and_then(|w| w.view.page_position()),
+            Some((1, 5))
+        );
+
+        let _ = update(
+            &mut state,
+            AppEvent::DocWindowKey {
+                id,
+                key: KeyInput::new(KeyCode::End, KeyModifiers::NONE),
+            },
+        );
+        assert_eq!(
+            state.windows.get(id).and_then(|w| w.view.page_position()),
+            Some((5, 5))
+        );
+
+        let zoom_effects = command(&mut state, ":zoom 150%");
+        assert!(matches!(zoom_effects.as_slice(), [Effect::RenderPdfPages { .. }]));
+        assert_eq!(
+            state
+                .windows
+                .get(id)
+                .and_then(|w| w.view.pdf.as_ref())
+                .map(|p| p.zoom),
+            Some(PdfZoom::Percent(150))
+        );
+
+        let _ = update(
+            &mut state,
+            AppEvent::DocWindowKey {
+                id,
+                key: KeyInput::new(KeyCode::Char('0'), KeyModifiers::NONE),
+            },
+        );
+        assert_eq!(
+            state
+                .windows
+                .get(id)
+                .and_then(|w| w.view.pdf.as_ref())
+                .map(|p| p.zoom),
+            Some(PdfZoom::FitWidth)
+        );
+        let _ = update(
+            &mut state,
+            AppEvent::DocWindowKey {
+                id,
+                key: KeyInput::new(KeyCode::Char('0'), KeyModifiers::NONE),
+            },
+        );
+        assert_eq!(
+            state
+                .windows
+                .get(id)
+                .and_then(|w| w.view.pdf.as_ref())
+                .map(|p| p.zoom),
+            Some(PdfZoom::FitPage)
+        );
+
+        let rot_effects = update(
+            &mut state,
+            AppEvent::DocWindowKey {
+                id,
+                key: KeyInput::new(KeyCode::Char('R'), KeyModifiers::SHIFT),
+            },
+        );
+        assert!(
+            rot_effects
+                .iter()
+                .any(|eff| matches!(eff, Effect::RenderPdfPages { .. }))
+        );
+        assert_eq!(
+            state
+                .windows
+                .get(id)
+                .and_then(|w| w.view.pdf.as_ref())
+                .map(|p| p.rotation),
+            Some(PageRotation::Deg90)
+        );
+
+        let reload_effects = update(
+            &mut state,
+            AppEvent::DocWindowKey {
+                id,
+                key: KeyInput::new(KeyCode::Char('r'), KeyModifiers::NONE),
+            },
+        );
+        assert!(
+            reload_effects
+                .iter()
+                .any(|eff| matches!(eff, Effect::OpenPdfRaster { reload: true, .. }))
+        );
+
+        let _ = update(
+            &mut state,
+            AppEvent::DocWindowFind {
+                id,
+                query: "keyword-3".to_owned(),
+            },
+        );
+        assert_eq!(
+            state.windows.get(id).and_then(|w| w.view.page_position()),
+            Some((3, 5))
+        );
+
+        let _ = update(
+            &mut state,
+            AppEvent::DocWindowKey {
+                id,
+                key: KeyInput::new(KeyCode::Char('t'), KeyModifiers::NONE),
+            },
+        );
+        assert!(state.windows.get(id).is_some_and(|w| w.view.toc_visible));
+        assert_eq!(
+            state
+                .windows
+                .get(id)
+                .and_then(|w| w.view.pdf.as_deref())
+                .map(crate::state::PdfViewState::effective_contents_mode),
+            Some(PdfContentsMode::Outline)
+        );
+
+        let thumb_effects = update(
+            &mut state,
+            AppEvent::DocWindowPdfContentsMode {
+                id,
+                mode: PdfContentsMode::Thumbnails,
+            },
+        );
+        assert!(
+            thumb_effects
+                .iter()
+                .any(|eff| matches!(eff, Effect::RenderPdfThumbnails { .. }))
+        );
+    }
+
+    #[test]
+    fn tui_pdf_tab_defaults_to_text_and_supports_page_view_navigation_zoom_scroll_rotate_and_search() {
+        use crate::pdf_raster::{PageSizePt, PdfDocumentInfo};
+        use crate::state::PdfZoom;
+        use clifexp_render::pdf::{PageRotation, PageText, PdfOutlineItem};
+
+        let mut state = AppState::new(PathBuf::from("/docs"));
+        state.windows_supported = false;
+        state.viewport_size = (100, 30);
+        let open_effects = update(
+            &mut state,
+            AppEvent::OpenTab {
+                path: PathBuf::from("/docs/manual.pdf"),
+                canonical: None,
+            },
+        );
+        let tab_id = state.tabs.active_id();
+        assert!(
+            open_effects
+                .iter()
+                .all(|e| !matches!(e, Effect::OpenPdfRaster { .. }))
+        );
+        let text_req = open_effects
+            .iter()
+            .find_map(|eff| match eff {
+                Effect::RenderDoc {
+                    host: DocHost::Tab(id),
+                    req,
+                    ..
+                } if *id == tab_id => Some(*req),
+                _ => None,
+            })
+            .expect("RenderDoc emitted for TUI PDF");
+        let TabKind::Document(doc) = &state.tabs.active_tab().kind else {
+            panic!("expected document tab");
+        };
+        assert_eq!(doc.view.mode, ViewMode::Text);
+
+        let texts: Vec<PageText> = (1..=4)
+            .map(|n| {
+                let mut body = (1..=15)
+                    .map(|p| format!("Page {n} paragraph {p}."))
+                    .collect::<Vec<_>>()
+                    .join("\n\n");
+                body.push_str(&format!("\n\nPage {n} body with needle-{n}."));
+                PageText::Text(body)
+            })
+            .collect();
+        let _ = update(
+            &mut state,
+            AppEvent::DocRendered {
+                host: DocHost::Tab(tab_id),
+                req: text_req,
+                result: Ok(rendered(clifexp_render::pdf::layout(&texts, 100))),
+            },
+        );
+
+        let _ = command(&mut state, ":page 2");
+        let TabKind::Document(doc) = &state.tabs.active_tab().kind else {
+            panic!("expected document tab");
+        };
+        assert_eq!(doc.view.page_position(), Some((2, 4)));
+
+        let to_page = update(
+            &mut state,
+            AppEvent::Key(KeyInput::new(KeyCode::Char('v'), KeyModifiers::NONE)),
+        );
+        let open_req = to_page
+            .iter()
+            .find_map(|eff| match eff {
+                Effect::OpenPdfRaster {
+                    host: DocHost::Tab(id),
+                    req,
+                    ..
+                } if *id == tab_id => Some(*req),
+                _ => None,
+            })
+            .expect("OpenPdfRaster emitted on switching TUI PDF tab to Page view");
+
+        let vp_effects = update(
+            &mut state,
+            AppEvent::DocTabPdfViewport {
+                id: tab_id,
+                width_centipt: 100_000,
+                height_centipt: 54_000,
+                pixels_per_point_milli: 1000,
+            },
+        );
+        assert!(vp_effects.is_empty());
+
+        let opened_effects = update(
+            &mut state,
+            AppEvent::PdfOpened {
+                host: DocHost::Tab(tab_id),
+                req: open_req,
+                result: Ok(PdfDocumentInfo {
+                    page_sizes: vec![PageSizePt::from_pt(612.0, 792.0); 4],
+                    outline: vec![
+                        PdfOutlineItem {
+                            level: 1,
+                            title: "Start".to_owned(),
+                            page: 0,
+                        },
+                        PdfOutlineItem {
+                            level: 1,
+                            title: "Chapter 4".to_owned(),
+                            page: 3,
+                        },
+                    ],
+                }),
+            },
+        );
+        assert!(opened_effects.iter().any(|eff| matches!(
+            eff,
+            Effect::RenderPdfPages { host: DocHost::Tab(id), requests, .. }
+            if *id == tab_id && requests.first().map(|r| r.page) == Some(1)
+        )));
+        let TabKind::Document(doc) = &state.tabs.active_tab().kind else {
+            panic!("expected document tab");
+        };
+        assert_eq!(doc.view.mode, ViewMode::Page);
+        assert_eq!(doc.view.page_position(), Some((2, 4)));
+        assert_eq!(
+            doc.view.pdf.as_ref().map(|p| (p.single_page, p.zoom)),
+            Some((true, PdfZoom::FitPage))
+        );
+
+        let next_effects = update(
+            &mut state,
+            AppEvent::Key(KeyInput::new(KeyCode::Char(']'), KeyModifiers::NONE)),
+        );
+        assert!(
+            next_effects
+                .iter()
+                .any(|e| matches!(e, Effect::RenderPdfPages { .. }))
+        );
+        let TabKind::Document(doc) = &state.tabs.active_tab().kind else {
+            panic!("expected document tab");
+        };
+        assert_eq!(doc.view.page_position(), Some((3, 4)));
+
+        let _ = update(
+            &mut state,
+            AppEvent::Key(KeyInput::new(KeyCode::Char('['), KeyModifiers::NONE)),
+        );
+        let TabKind::Document(doc) = &state.tabs.active_tab().kind else {
+            panic!("expected document tab");
+        };
+        assert_eq!(doc.view.page_position(), Some((2, 4)));
+
+        let zoom_effects = command(&mut state, ":zoom 150%");
+        assert!(
+            zoom_effects
+                .iter()
+                .any(|e| matches!(e, Effect::RenderPdfPages { .. }))
+        );
+        let TabKind::Document(doc) = &state.tabs.active_tab().kind else {
+            panic!("expected document tab");
+        };
+        assert_eq!(doc.view.pdf.as_ref().map(|p| p.zoom), Some(PdfZoom::Percent(150)));
+        let initial_y = doc.view.pdf.as_ref().map_or(0, |p| p.scroll_y_centipt);
+        assert!(initial_y > 0);
+
+        let _ = update(
+            &mut state,
+            AppEvent::Key(KeyInput::new(KeyCode::Char('j'), KeyModifiers::NONE)),
+        );
+        let TabKind::Document(doc) = &state.tabs.active_tab().kind else {
+            panic!("expected document tab");
+        };
+        let scrolled_y = doc.view.pdf.as_ref().map_or(0, |p| p.scroll_y_centipt);
+        assert!(scrolled_y > initial_y);
+        assert_eq!(doc.view.page_position(), Some((2, 4)));
+
+        let _ = update(
+            &mut state,
+            AppEvent::Key(KeyInput::new(KeyCode::Char('k'), KeyModifiers::NONE)),
+        );
+        let TabKind::Document(doc) = &state.tabs.active_tab().kind else {
+            panic!("expected document tab");
+        };
+        assert_eq!(doc.view.pdf.as_ref().map(|p| p.scroll_y_centipt), Some(initial_y));
+
+        let fit_effects = update(
+            &mut state,
+            AppEvent::Key(KeyInput::new(KeyCode::Char('0'), KeyModifiers::NONE)),
+        );
+        assert!(
+            fit_effects
+                .iter()
+                .any(|e| matches!(e, Effect::RenderPdfPages { .. }))
+        );
+        let TabKind::Document(doc) = &state.tabs.active_tab().kind else {
+            panic!("expected document tab");
+        };
+        assert_eq!(doc.view.pdf.as_ref().map(|p| p.zoom), Some(PdfZoom::FitPage));
+
+        let rot_effects = update(
+            &mut state,
+            AppEvent::Key(KeyInput::new(KeyCode::Char('R'), KeyModifiers::SHIFT)),
+        );
+        assert!(
+            rot_effects
+                .iter()
+                .any(|e| matches!(e, Effect::RenderPdfPages { .. }))
+        );
+        let TabKind::Document(doc) = &state.tabs.active_tab().kind else {
+            panic!("expected document tab");
+        };
+        assert_eq!(
+            doc.view.pdf.as_ref().map(|p| p.rotation),
+            Some(PageRotation::Deg90)
+        );
+
+        let resize_effects = update(
+            &mut state,
+            AppEvent::DocTabPdfViewport {
+                id: tab_id,
+                width_centipt: 80_000,
+                height_centipt: 40_000,
+                pixels_per_point_milli: 1000,
+            },
+        );
+        assert!(
+            resize_effects
+                .iter()
+                .any(|e| matches!(e, Effect::RenderPdfPages { .. }))
+        );
+
+        for ch in "/needle-4".chars() {
+            let _ = update(
+                &mut state,
+                AppEvent::Key(KeyInput::new(KeyCode::Char(ch), KeyModifiers::NONE)),
+            );
+        }
+        let _ = update(
+            &mut state,
+            AppEvent::Key(KeyInput::new(KeyCode::Enter, KeyModifiers::NONE)),
+        );
+        let TabKind::Document(doc) = &state.tabs.active_tab().kind else {
+            panic!("expected document tab");
+        };
+        assert_eq!(doc.view.page_position(), Some((4, 4)));
+
+        let _ = command(&mut state, ":view text");
+        let TabKind::Document(doc) = &state.tabs.active_tab().kind else {
+            panic!("expected document tab");
+        };
+        assert_eq!(doc.view.mode, ViewMode::Text);
+        assert_eq!(doc.view.page_position(), Some((4, 4)));
+    }
+
+    #[test]
+    fn print_command_portal_cancel_and_cups_fallback_and_tui_confirm() {
+        use clifexp_platform::print::{PrinterInfo, PrinterState};
+
+        let mut desktop = AppState::new(PathBuf::from("/docs"));
+        desktop.windows_supported = true;
+        desktop.print_availability = Some(Ok(PrintBackendKind::Portal));
+        let pdf = PathBuf::from("/docs/report.pdf");
+        let (win_id, _) = desktop
+            .windows
+            .open(VPath::local(&pdf), pdf.clone(), ViewMode::Page, 0)
+            .expect("open pdf window");
+
+        let effects = update(
+            &mut desktop,
+            AppEvent::DocWindowKey {
+                id: win_id,
+                key: KeyInput::new(KeyCode::Char('p'), KeyModifiers::CONTROL),
+            },
+        );
+        assert_eq!(
+            effects,
+            vec![Effect::PrintViaPortal {
+                path: pdf.clone(),
+                title: "report.pdf".to_owned(),
+            }]
+        );
+
+        let _ = update(
+            &mut desktop,
+            AppEvent::PrintFinished {
+                path: pdf.clone(),
+                title: "report.pdf".to_owned(),
+                via_portal: true,
+                result: Ok(PrintOutcome::Cancelled),
+            },
+        );
+        assert!(desktop.status.message.is_none());
+
+        let fallback = update(
+            &mut desktop,
+            AppEvent::PrintFinished {
+                path: pdf.clone(),
+                title: "report.pdf".to_owned(),
+                via_portal: true,
+                result: Err(PrintError::PortalUnavailable("no portal".to_owned())),
+            },
+        );
+        assert_eq!(
+            fallback,
+            vec![Effect::ListPrinters {
+                path: pdf.clone(),
+                title: "report.pdf".to_owned(),
+            }]
+        );
+
+        let printers = vec![PrinterInfo {
+            name: "Office_Laser".to_owned(),
+            info: "2nd floor".to_owned(),
+            is_default: true,
+            accepting_jobs: true,
+            state: PrinterState::Idle,
+        }];
+        let _ = update(
+            &mut desktop,
+            AppEvent::PrintersListed {
+                path: pdf.clone(),
+                title: "report.pdf".to_owned(),
+                result: Ok(PrinterList {
+                    printers: printers.clone(),
+                    host: "workstation".to_owned(),
+                }),
+            },
+        );
+        let dialog = desktop.print_dialog.as_ref().expect("cups print dialog");
+        assert_eq!(dialog.printers[0].name, "Office_Laser");
+
+        let submit = update(
+            &mut desktop,
+            AppEvent::SubmitCupsPrint {
+                path: pdf.clone(),
+                title: "report.pdf".to_owned(),
+                options: PrintJobOptions::single_copy("Office_Laser"),
+            },
+        );
+        assert!(desktop.print_dialog.is_none());
+        assert!(matches!(submit.as_slice(), [Effect::PrintViaCups { .. }]));
+
+        let _ = update(
+            &mut desktop,
+            AppEvent::PrintFinished {
+                path: pdf.clone(),
+                title: "report.pdf".to_owned(),
+                via_portal: false,
+                result: Ok(PrintOutcome::Submitted {
+                    printer: Some("Office_Laser".to_owned()),
+                    job_id: Some(12),
+                    host: Some("workstation".to_owned()),
+                }),
+            },
+        );
+        assert_eq!(
+            desktop.status.message.as_ref().map(|m| m.text.as_str()),
+            Some("Printed report.pdf on Office_Laser (job #12)")
+        );
+
+        let mut tui = AppState::new(PathBuf::from("/docs"));
+        tui.windows_supported = false;
+        let _ = update(
+            &mut tui,
+            AppEvent::PrintersListed {
+                path: pdf.clone(),
+                title: "report.pdf".to_owned(),
+                result: Ok(PrinterList {
+                    printers,
+                    host: "prod-box".to_owned(),
+                }),
+            },
+        );
+        let Overlay::Confirm(confirm) = &tui.overlay else {
+            panic!("expected TUI print confirm overlay");
+        };
+        assert_eq!(
+            confirm.prompt,
+            "Print report.pdf on Office_Laser (prod-box)? (y/n)"
+        );
+
+        let confirmed = update(
+            &mut tui,
+            AppEvent::Key(KeyInput::new(KeyCode::Char('y'), KeyModifiers::NONE)),
+        );
+        assert!(matches!(confirmed.as_slice(), [Effect::PrintViaCups { .. }]));
+
+        let mut unavail = AppState::new(PathBuf::from("/docs"));
+        unavail.windows_supported = true;
+        unavail.print_availability = Some(Err(NO_PRINT_SERVICE.to_owned()));
+        let _ = update(&mut unavail, AppEvent::PrintFile(pdf));
+        assert_eq!(
+            unavail.status.message.as_ref().map(|m| m.text.as_str()),
+            Some(NO_PRINT_SERVICE)
+        );
+    }
+
+    #[test]
     fn state_module_has_no_fs_or_process_usage() {
         let sources = [
             ("cli.rs", include_str!("cli.rs")),
@@ -5861,6 +7292,7 @@ mod tests {
             ("filter.rs", include_str!("filter.rs")),
             ("keymap.rs", include_str!("keymap.rs")),
             ("mod.rs", include_str!("mod.rs")),
+            ("pdf_view.rs", include_str!("pdf_view.rs")),
             ("req.rs", include_str!("req.rs")),
             ("types.rs", include_str!("types.rs")),
             ("ui_commands.rs", include_str!("ui_commands.rs")),

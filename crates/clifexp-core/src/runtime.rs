@@ -3,6 +3,7 @@ use std::io;
 use std::sync::Arc;
 
 use clifexp_platform::git::GitStatusCache;
+use clifexp_platform::print::{CupsPrintClient, PrintService};
 use clifexp_platform::vfs::VfsRegistry;
 use crossbeam_channel::Sender;
 
@@ -10,12 +11,14 @@ use crate::command::RunCommandHandler;
 use crate::doc::RenderDocHandler;
 use crate::event::{
     self, AppEvent, CancelToken, ClassifyOpenHandler, CountChildrenHandler, Effect, EffectRegistry,
-    ListCompletionsHandler, LoadDirHandler, LoadGitStatusHandler, WorkerPool,
+    ListCompletionsHandler, LoadDirHandler, LoadGitStatusHandler, SearchHomeHandler, WorkerPool,
 };
 use crate::export::ExportTextHandler;
 use crate::image::DecodeImageHandler;
 use crate::launch::OpenUrlHandler;
+use crate::pdf_raster::{DESKTOP_PDF_CACHE_BYTES, PdfRasterHandler};
 use crate::preview::LoadPreviewHandler;
+use crate::print::PrintHandler;
 use crate::settings_store::SaveSettingsHandler;
 use crate::state::{DocHost, ImageHost};
 
@@ -32,7 +35,11 @@ pub struct EffectRuntime {
     prefetch_cancel: Option<CancelToken>,
     thumbnail_cancels: HashMap<ImageHost, CancelToken>,
     command_cancels: Vec<CancelToken>,
+    search_home_cancel: Option<CancelToken>,
     render_cancels: HashMap<DocHost, CancelToken>,
+    pdf_open_cancels: HashMap<DocHost, CancelToken>,
+    pdf_page_cancels: HashMap<DocHost, CancelToken>,
+    pdf_thumb_cancels: HashMap<DocHost, CancelToken>,
 }
 
 impl EffectRuntime {
@@ -53,6 +60,49 @@ impl EffectRuntime {
         event_tx: &Sender<AppEvent>,
         images: DecodeImageHandler,
     ) -> io::Result<Self> {
+        Self::with_handlers(vfs, event_tx, images, DESKTOP_PDF_CACHE_BYTES)
+    }
+
+    /// Like [`EffectRuntime::with_image_handler`], with an explicit PDF raster cache budget in bytes.
+    ///
+    /// # Errors
+    /// Returns an error when a worker thread cannot be spawned.
+    pub fn with_handlers(
+        vfs: &Arc<VfsRegistry>,
+        event_tx: &Sender<AppEvent>,
+        images: DecodeImageHandler,
+        pdf_cache_bytes: usize,
+    ) -> io::Result<Self> {
+        Self::with_services(
+            vfs,
+            event_tx,
+            images,
+            pdf_cache_bytes,
+            Arc::new(CupsPrintClient::from_env()),
+        )
+    }
+
+    pub fn with_print_service(
+        vfs: &Arc<VfsRegistry>,
+        event_tx: &Sender<AppEvent>,
+        print_service: Arc<dyn PrintService>,
+    ) -> io::Result<Self> {
+        Self::with_services(
+            vfs,
+            event_tx,
+            DecodeImageHandler::new(),
+            DESKTOP_PDF_CACHE_BYTES,
+            print_service,
+        )
+    }
+
+    pub fn with_services(
+        vfs: &Arc<VfsRegistry>,
+        event_tx: &Sender<AppEvent>,
+        images: DecodeImageHandler,
+        pdf_cache_bytes: usize,
+        print_service: Arc<dyn PrintService>,
+    ) -> io::Result<Self> {
         let git_handler = LoadGitStatusHandler::new(Arc::clone(vfs));
         let git_cache = git_handler.cache();
         let mut registry = EffectRegistry::<Effect, AppEvent>::new();
@@ -63,10 +113,13 @@ impl EffectRuntime {
         registry.register(ListCompletionsHandler::new(Arc::clone(vfs)));
         registry.register(CountChildrenHandler::new(Arc::clone(vfs)));
         registry.register(RunCommandHandler::new(Arc::clone(vfs)));
+        registry.register(SearchHomeHandler::new(Arc::clone(vfs)));
         registry.register(RenderDocHandler::new(Arc::clone(vfs)));
+        registry.register(PdfRasterHandler::new(Arc::clone(vfs), pdf_cache_bytes));
         registry.register(ExportTextHandler::new(Arc::clone(vfs)));
         registry.register(SaveSettingsHandler);
         registry.register(OpenUrlHandler);
+        registry.register(PrintHandler::new(print_service));
         registry.register(images);
         let _ = std::thread::Builder::new()
             .name("syntax-warmup".to_owned())
@@ -86,20 +139,33 @@ impl EffectRuntime {
             prefetch_cancel: None,
             thumbnail_cancels: HashMap::new(),
             command_cancels: Vec::new(),
+            search_home_cancel: None,
             render_cancels: HashMap::new(),
+            pdf_open_cancels: HashMap::new(),
+            pdf_page_cancels: HashMap::new(),
+            pdf_thumb_cancels: HashMap::new(),
         })
     }
 
     /// Submits `effect`, cancelling the previous request of the same kind for previews, git status and open.
     pub fn dispatch(&mut self, effect: Effect) {
         match effect {
-            Effect::Quit => {}
+            Effect::Quit | Effect::SetWallpaper(_) => {}
             Effect::RenderDoc { host, .. } => {
                 let token = self.pool.submit(effect);
-                if let Some(prev) = self.render_cancels.insert(host, token) {
-                    prev.cancel();
-                }
-                self.render_cancels.retain(|_, token| token.in_use());
+                replace_doc_token(&mut self.render_cancels, host, token);
+            }
+            Effect::OpenPdfRaster { host, .. } => {
+                let token = self.pool.submit(effect);
+                replace_doc_token(&mut self.pdf_open_cancels, host, token);
+            }
+            Effect::RenderPdfPages { host, .. } => {
+                let token = self.pool.submit(effect);
+                replace_doc_token(&mut self.pdf_page_cancels, host, token);
+            }
+            Effect::RenderPdfThumbnails { host, .. } => {
+                let token = self.pool.submit(effect);
+                replace_doc_token(&mut self.pdf_thumb_cancels, host, token);
             }
             Effect::DecodeImage { host, .. } => {
                 let token = self.pool.submit(effect);
@@ -132,15 +198,25 @@ impl EffectRuntime {
                 self.command_cancels.retain(CancelToken::in_use);
                 self.command_cancels.push(self.pool.submit(effect));
             }
+            Effect::SearchHome { .. } => {
+                replace_token(&mut self.search_home_cancel, self.pool.submit(effect));
+            }
             Effect::CancelCommands => {
                 for token in self.command_cancels.drain(..) {
+                    token.cancel();
+                }
+                if let Some(token) = self.search_home_cancel.take() {
                     token.cancel();
                 }
             }
             Effect::LoadDir { .. }
             | Effect::ExportText { .. }
             | Effect::SaveSettings { .. }
-            | Effect::OpenUrl(_) => {
+            | Effect::OpenUrl(_)
+            | Effect::ProbePrintService
+            | Effect::PrintViaPortal { .. }
+            | Effect::ListPrinters { .. }
+            | Effect::PrintViaCups { .. } => {
                 let _ = self.pool.submit(effect);
             }
         }
@@ -159,6 +235,13 @@ fn replace_token(slot: &mut Option<CancelToken>, token: CancelToken) {
 }
 
 fn replace_host_token(slots: &mut HashMap<ImageHost, CancelToken>, host: ImageHost, token: CancelToken) {
+    if let Some(prev) = slots.insert(host, token) {
+        prev.cancel();
+    }
+    slots.retain(|_, token| token.in_use());
+}
+
+fn replace_doc_token(slots: &mut HashMap<DocHost, CancelToken>, host: DocHost, token: CancelToken) {
     if let Some(prev) = slots.insert(host, token) {
         prev.cancel();
     }
@@ -346,6 +429,63 @@ mod tests {
             assert_eq!(counts.get("b"), Some(&0));
             assert!(!counts.contains_key("missing"));
         }
+        runtime.shutdown();
+    }
+
+    #[test]
+    fn print_handler_runs_probe_portal_and_cups_through_fake_service() {
+        use clifexp_platform::print::{
+            FakePrintService, PrintBackendKind, PrintJobOptions, PrintOutcome, PrinterInfo, PrinterState,
+        };
+
+        let fake = Arc::new(FakePrintService::cups_only(
+            vec![PrinterInfo {
+                name: "Lab_PDF".to_owned(),
+                info: "Virtual PDF".to_owned(),
+                is_default: true,
+                accepting_jobs: true,
+                state: PrinterState::Idle,
+            }],
+            "build-host",
+        ));
+        let (tx, rx) = crossbeam_channel::unbounded();
+        let mut runtime = EffectRuntime::with_print_service(
+            &Arc::new(VfsRegistry::with_local()),
+            &tx,
+            Arc::clone(&fake) as Arc<dyn PrintService>,
+        )
+        .expect("runtime");
+
+        runtime.dispatch(Effect::ProbePrintService);
+        let ev = rx.recv_timeout(Duration::from_secs(5)).expect("probe event");
+        assert_eq!(ev, AppEvent::PrintAvailability(Ok(PrintBackendKind::Cups)));
+
+        let pdf = Path::new("/tmp/manual.pdf").to_path_buf();
+        runtime.dispatch(Effect::ListPrinters {
+            path: pdf.clone(),
+            title: "manual.pdf".to_owned(),
+        });
+        let ev = rx.recv_timeout(Duration::from_secs(5)).expect("list event");
+        assert!(
+            matches!(ev, AppEvent::PrintersListed { result: Ok(ref list), .. } if list.host == "build-host" && list.printers[0].name == "Lab_PDF")
+        );
+
+        let opts = PrintJobOptions::single_copy("Lab_PDF");
+        runtime.dispatch(Effect::PrintViaCups {
+            path: pdf.clone(),
+            title: "manual.pdf".to_owned(),
+            options: opts.clone(),
+        });
+        let ev = rx.recv_timeout(Duration::from_secs(5)).expect("cups print event");
+        assert!(matches!(
+            ev,
+            AppEvent::PrintFinished {
+                via_portal: false,
+                result: Ok(PrintOutcome::Submitted { job_id: Some(42), .. }),
+                ..
+            }
+        ));
+        assert_eq!(fake.cups_calls(), vec![(pdf, "manual.pdf".to_owned(), opts)]);
         runtime.shutdown();
     }
 }

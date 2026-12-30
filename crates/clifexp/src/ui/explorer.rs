@@ -7,8 +7,9 @@ use clifexp_core::state::{
     Action, AppState, ExplorerState, Focus, Overlay, match_indices_with, new_matcher, parse_pattern,
 };
 use clifexp_platform::git::GitBadge;
+use clifexp_platform::listing::is_dir_like;
 use clifexp_platform::meta::{Entry, EntryKind};
-use clifexp_render::classify::classify_by_extension;
+use clifexp_render::classify::{OpenTarget, classify_by_extension};
 use egui::text::{LayoutJob, TextFormat};
 use egui::{
     Align2, Color32, CornerRadius, FontFamily, FontId, Pos2, Rect, Response, ScrollArea, Sense, Stroke,
@@ -17,8 +18,9 @@ use egui::{
 use egui_material_icons::icons::{ICON_ARROW_DOWNWARD, ICON_ARROW_UPWARD};
 use time::UtcOffset;
 
-use super::{DrawCtx, ViewMode};
+use super::{DesktopRequest, DrawCtx, ViewMode};
 use crate::explorer::{self, Column, FileKinds, HIDDEN_ALPHA, Metrics};
+use crate::os::wallpaper::is_supported_wallpaper;
 use crate::theme::{self, LIST_HEADER_HEIGHT, RADIUS_ROW};
 
 const CELL_PAD: f32 = 10.0;
@@ -235,7 +237,14 @@ fn list(ui: &mut Ui, ctx: &mut DrawCtx<'_>) {
     let reveal = ctx.ui_state.list.take_reveal(key, explorer.cursor, row_height);
     let ui_state = &mut *ctx.ui_state;
     let intents = &mut *ctx.intents;
+    let desktop_requests = &mut *ctx.desktop_requests;
     let kinds = &mut ui_state.kinds;
+    let open_with_available = ui_state.open_with_available;
+    let wallpaper_available = ui_state.wallpaper_available;
+    let print_available = match &state.print_availability {
+        Some(Err(reason)) => Err(reason.as_str()),
+        _ => Ok(()),
+    };
     let offset = ui_state.utc_offset;
     let now = SystemTime::now();
     let pattern = explorer.is_filtered().then(|| parse_pattern(&explorer.filter));
@@ -264,7 +273,11 @@ fn list(ui: &mut Ui, ctx: &mut DrawCtx<'_>) {
                 );
                 let selected = row == explorer.cursor;
                 paint_row_background(ui, row_rect, selected, selected && focused, response.hovered());
-                let style = row_style(ui, entry.is_hidden);
+                let is_cut = state
+                    .file_clipboard
+                    .as_ref()
+                    .is_some_and(|clip| clip.is_cut(&entry.path));
+                let style = row_style(ui, entry.is_hidden || is_cut);
                 let matches = pattern.as_ref().map_or_else(Vec::new, |pattern| {
                     let matcher = matcher_slot.get_or_insert_with(new_matcher);
                     match_indices_with(&entry.name, pattern, matcher, &mut char_buf)
@@ -294,7 +307,16 @@ fn list(ui: &mut Ui, ctx: &mut DrawCtx<'_>) {
                 } else if response.clicked() || response.secondary_clicked() {
                     intents.push(AppEvent::SelectRow(row));
                 }
-                entry_menu(&response, row, &entry.path, intents);
+                entry_menu(
+                    &response,
+                    row,
+                    entry,
+                    open_with_available,
+                    wallpaper_available,
+                    print_available,
+                    intents,
+                    desktop_requests,
+                );
                 row_hover(response, entry, offset);
             }
         },
@@ -470,7 +492,14 @@ fn grid(ui: &mut Ui, ctx: &mut DrawCtx<'_>) {
         .take_reveal(key, explorer.cursor / per_row, tile_height);
     let ui_state = &mut *ctx.ui_state;
     let intents = &mut *ctx.intents;
+    let desktop_requests = &mut *ctx.desktop_requests;
     let kinds = &mut ui_state.kinds;
+    let open_with_available = ui_state.open_with_available;
+    let wallpaper_available = ui_state.wallpaper_available;
+    let print_available = match &state.print_availability {
+        Some(Err(reason)) => Err(reason.as_str()),
+        _ => Ok(()),
+    };
     virtual_rows(
         ui,
         &mut ui_state.list,
@@ -501,10 +530,15 @@ fn grid(ui: &mut Ui, ctx: &mut DrawCtx<'_>) {
                     );
                     let selected = idx == explorer.cursor;
                     let badge = explorer.git.as_ref().and_then(|g| g.badge_for(&entry.path));
+                    let is_cut = state
+                        .file_clipboard
+                        .as_ref()
+                        .is_some_and(|clip| clip.is_cut(&entry.path));
                     let look = TileLook {
                         selected,
                         ring: selected && focused,
                         hovered: response.hovered(),
+                        dimmed: entry.is_hidden || is_cut,
                     };
                     tile(ui, rect, entry, badge, kinds, look, &metrics);
                     if response.double_clicked() {
@@ -512,7 +546,16 @@ fn grid(ui: &mut Ui, ctx: &mut DrawCtx<'_>) {
                     } else if response.clicked() || response.secondary_clicked() {
                         intents.push(AppEvent::SelectRow(idx));
                     }
-                    entry_menu(&response, idx, &entry.path, intents);
+                    entry_menu(
+                        &response,
+                        idx,
+                        entry,
+                        open_with_available,
+                        wallpaper_available,
+                        print_available,
+                        intents,
+                        desktop_requests,
+                    );
                     let _ = response.on_hover_text(&entry.name);
                 }
             }
@@ -525,6 +568,7 @@ struct TileLook {
     selected: bool,
     ring: bool,
     hovered: bool,
+    dimmed: bool,
 }
 
 fn tile(
@@ -539,7 +583,7 @@ fn tile(
     let palette = theme::palette(ui.visuals());
     paint_selection(ui, rect, look.selected, look.ring, look.hovered, palette);
     let painter = ui.painter_at(rect);
-    let style = row_style(ui, entry.is_hidden);
+    let style = row_style(ui, look.dimmed);
     let kind = kinds.of_entry(entry);
     let icon = metrics.tile_icon;
     let icon_center = pos2(rect.center().x, rect.top() + 8.0 + icon / 2.0);
@@ -565,47 +609,183 @@ fn tile(
     painter.galley(pos, galley, style.text);
 }
 
-pub const ENTRY_MENU_WIDTH: f32 = 220.0;
+pub const ENTRY_MENU_WIDTH: f32 = 240.0;
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum EntryCommand {
     Open,
     OpenInWindow,
+    OpenWith,
+    AddBookmark,
+    Cut,
+    Copy,
+    MoveToTrash,
+    SetAsBackground,
+    Print,
     Properties,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct EntryMenuItem<'a> {
+    pub label: &'static str,
+    pub hint: &'static str,
+    pub command: EntryCommand,
+    pub section: u8,
+    pub enabled: bool,
+    pub disabled_hint: Option<&'a str>,
+}
+
 #[must_use]
-pub fn entry_menu_items(path: &std::path::Path) -> Vec<(&'static str, &'static str, EntryCommand)> {
-    let mut items = vec![("Open", "Enter", EntryCommand::Open)];
-    if classify_by_extension(path).is_some_and(|target| target.is_image()) {
-        items.push(("Open in New Window", "", EntryCommand::OpenInWindow));
+pub fn entry_menu_items<'a>(
+    path: &std::path::Path,
+    is_dir: bool,
+    open_with_available: Result<(), &'a str>,
+    wallpaper_available: Result<(), &'a str>,
+    print_available: Result<(), &'a str>,
+) -> Vec<EntryMenuItem<'a>> {
+    let item = |label, hint, command, section, enabled, disabled_hint| EntryMenuItem {
+        label,
+        hint,
+        command,
+        section,
+        enabled,
+        disabled_hint,
+    };
+    let target = if is_dir { None } else { classify_by_extension(path) };
+    let is_image = target.as_ref().is_some_and(OpenTarget::is_image);
+    let is_pdf = target == Some(OpenTarget::Pdf);
+    let mut items = vec![item("Open", "Enter", EntryCommand::Open, 0, true, None)];
+    if is_image {
+        items.push(item(
+            "Open in New Window",
+            "",
+            EntryCommand::OpenInWindow,
+            0,
+            true,
+            None,
+        ));
     }
-    items.push(("Properties", "Alt+Enter", EntryCommand::Properties));
+    if !is_dir {
+        items.push(item(
+            "Open With…",
+            "",
+            EntryCommand::OpenWith,
+            0,
+            open_with_available.is_ok(),
+            open_with_available.err(),
+        ));
+    }
+    items.push(item("Cut", "Ctrl+X", EntryCommand::Cut, 1, true, None));
+    items.push(item("Copy", "Ctrl+C", EntryCommand::Copy, 1, true, None));
+    items.push(item(
+        "Move to Trash",
+        "Delete",
+        EntryCommand::MoveToTrash,
+        2,
+        true,
+        None,
+    ));
+    if is_image && is_supported_wallpaper(path) {
+        items.push(item(
+            "Set as Background",
+            "",
+            EntryCommand::SetAsBackground,
+            3,
+            wallpaper_available.is_ok(),
+            wallpaper_available.err(),
+        ));
+    }
+    if is_pdf {
+        items.push(item(
+            "Print…",
+            "Ctrl+P",
+            EntryCommand::Print,
+            3,
+            print_available.is_ok(),
+            print_available.err(),
+        ));
+    }
+    if is_dir {
+        items.push(item(
+            "Add to Bookmarks",
+            "",
+            EntryCommand::AddBookmark,
+            3,
+            true,
+            None,
+        ));
+    }
+    items.push(item(
+        "Properties",
+        "Alt+Enter",
+        EntryCommand::Properties,
+        4,
+        true,
+        None,
+    ));
     items
 }
 
-fn entry_menu(response: &Response, row: usize, path: &std::path::Path, intents: &mut Vec<AppEvent>) {
+#[allow(clippy::too_many_arguments)]
+fn entry_menu(
+    response: &Response,
+    row: usize,
+    entry: &Entry,
+    open_with_available: Result<(), &'static str>,
+    wallpaper_available: Result<(), &'static str>,
+    print_available: Result<(), &str>,
+    intents: &mut Vec<AppEvent>,
+    desktop_requests: &mut Vec<DesktopRequest>,
+) {
+    let path = entry.path.clone();
+    let is_dir = is_dir_like(entry.kind);
     let _ = response.context_menu(|ui| {
         ui.set_width(ENTRY_MENU_WIDTH);
-        let items = entry_menu_items(path);
-        let last = items.len() - 1;
-        for (index, (label, hint, command)) in items.into_iter().enumerate() {
-            if index == last {
+        let items = entry_menu_items(
+            &path,
+            is_dir,
+            open_with_available,
+            wallpaper_available,
+            print_available,
+        );
+        let mut prev_section = None;
+        for item in items {
+            if prev_section.is_some_and(|s| s != item.section) {
                 ui.separator();
             }
-            let clicked = ui
-                .add(
-                    egui::Button::new(label)
-                        .shortcut_text(egui::RichText::new(hint).weak())
-                        .frame_when_inactive(false)
-                        .min_size(vec2(ENTRY_MENU_WIDTH, 28.0)),
-                )
-                .clicked();
-            if clicked {
-                intents.push(match command {
-                    EntryCommand::Open => AppEvent::OpenRow(row),
-                    EntryCommand::OpenInWindow => AppEvent::Action(Action::OpenInWindow),
-                    EntryCommand::Properties => AppEvent::ShowProperties(path.to_path_buf()),
-                });
+            prev_section = Some(item.section);
+            let mut button_resp = ui.add_enabled(
+                item.enabled,
+                egui::Button::new(item.label)
+                    .shortcut_text(egui::RichText::new(item.hint).weak())
+                    .frame_when_inactive(false)
+                    .min_size(vec2(ENTRY_MENU_WIDTH, 28.0)),
+            );
+            if let Some(reason) = item.disabled_hint {
+                button_resp = button_resp.on_disabled_hover_text(reason);
+            }
+            if button_resp.clicked() {
+                match item.command {
+                    EntryCommand::Open => intents.push(AppEvent::OpenRow(row)),
+                    EntryCommand::OpenInWindow => intents.push(AppEvent::Action(Action::OpenInWindow)),
+                    EntryCommand::OpenWith => {
+                        desktop_requests.push(DesktopRequest::OpenWith(path.clone()));
+                    }
+                    EntryCommand::AddBookmark => {
+                        desktop_requests.push(DesktopRequest::AddBookmark {
+                            path: path.clone(),
+                            name: None,
+                        });
+                    }
+                    EntryCommand::Cut => intents.push(AppEvent::Action(Action::ClipboardCut)),
+                    EntryCommand::Copy => intents.push(AppEvent::Action(Action::ClipboardCopy)),
+                    EntryCommand::MoveToTrash => intents.push(AppEvent::Action(Action::TrashSelected)),
+                    EntryCommand::SetAsBackground => {
+                        desktop_requests.push(DesktopRequest::SetWallpaper(path.clone()));
+                    }
+                    EntryCommand::Print => intents.push(AppEvent::PrintFile(path.clone())),
+                    EntryCommand::Properties => intents.push(AppEvent::ShowProperties(path.clone())),
+                }
                 ui.close();
             }
         }
@@ -617,15 +797,105 @@ mod tests {
     use super::*;
 
     #[test]
-    fn entry_menu_offers_a_new_window_for_images_only() {
-        let labels = |name: &str| -> Vec<&str> {
-            entry_menu_items(std::path::Path::new(name))
+    fn entry_menu_groups_and_visibility_match_file_kind() {
+        let labels = |name: &str, is_dir: bool| -> Vec<&str> {
+            entry_menu_items(std::path::Path::new(name), is_dir, Ok(()), Ok(()), Ok(()))
                 .into_iter()
-                .map(|(label, _, _)| label)
+                .map(|item| item.label)
                 .collect()
         };
-        assert_eq!(labels("cat.png"), ["Open", "Open in New Window", "Properties"]);
-        assert_eq!(labels("notes.md"), ["Open", "Properties"]);
+        assert_eq!(
+            labels("cat.png", false),
+            [
+                "Open",
+                "Open in New Window",
+                "Open With…",
+                "Cut",
+                "Copy",
+                "Move to Trash",
+                "Set as Background",
+                "Properties",
+            ]
+        );
+        assert_eq!(
+            labels("anim.gif", false),
+            [
+                "Open",
+                "Open in New Window",
+                "Open With…",
+                "Cut",
+                "Copy",
+                "Move to Trash",
+                "Properties",
+            ]
+        );
+        assert_eq!(
+            labels("notes.md", false),
+            ["Open", "Open With…", "Cut", "Copy", "Move to Trash", "Properties",]
+        );
+        assert_eq!(
+            labels("report.pdf", false),
+            [
+                "Open",
+                "Open With…",
+                "Cut",
+                "Copy",
+                "Move to Trash",
+                "Print…",
+                "Properties",
+            ]
+        );
+        assert_eq!(
+            labels("projects", true),
+            [
+                "Open",
+                "Cut",
+                "Copy",
+                "Move to Trash",
+                "Add to Bookmarks",
+                "Properties",
+            ]
+        );
+    }
+
+    #[test]
+    fn entry_menu_disables_portal_items_with_reason_when_unavailable() {
+        let items = entry_menu_items(
+            std::path::Path::new("photo.png"),
+            false,
+            Err("needs xdg-desktop-portal"),
+            Err("needs xdg-desktop-portal"),
+            Ok(()),
+        );
+        let open_with = items
+            .iter()
+            .find(|i| i.command == EntryCommand::OpenWith)
+            .expect("open with");
+        assert!(!open_with.enabled);
+        assert_eq!(open_with.disabled_hint, Some("needs xdg-desktop-portal"));
+        let bg = items
+            .iter()
+            .find(|i| i.command == EntryCommand::SetAsBackground)
+            .expect("wallpaper");
+        assert!(!bg.enabled);
+        assert_eq!(bg.disabled_hint, Some("needs xdg-desktop-portal"));
+
+        let pdf_items = entry_menu_items(
+            std::path::Path::new("report.pdf"),
+            false,
+            Ok(()),
+            Ok(()),
+            Err("no print service (portal or CUPS)"),
+        );
+        let print_item = pdf_items
+            .iter()
+            .find(|i| i.command == EntryCommand::Print)
+            .expect("print");
+        assert!(!print_item.enabled);
+        assert_eq!(
+            print_item.disabled_hint,
+            Some("no print service (portal or CUPS)")
+        );
     }
 
     #[test]

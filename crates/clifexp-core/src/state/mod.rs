@@ -18,6 +18,7 @@ mod image_windows;
 mod keymap;
 mod output_links;
 mod output_panel;
+mod pdf_view;
 mod req;
 mod settings;
 mod shortcuts;
@@ -46,6 +47,10 @@ pub use keymap::{
     KeyContext, OUTPUT_PANEL_BINDINGS, OUTPUT_PANEL_CHORDS, PENDING_KEY_TIMEOUT, PendingKey,
     SETTINGS_BINDINGS, bindings_for, chords_for, is_chord_prefix, lookup_chord, lookup_key,
 };
+pub use pdf_view::{
+    CachedPdfPage, DEFAULT_PDF_VIEWPORT_CENTIPT, PDF_CANVAS_PAD, PDF_PAGE_GAP, PDF_SCROLL_STEP, PDF_ZOOM_MAX,
+    PDF_ZOOM_MIN, PDF_ZOOM_STEPS, PageLayout, PdfContentsMode, PdfViewState, PdfZoom,
+};
 pub use req::{ReqId, ReqSlot};
 pub use settings::{SettingId, choices as setting_choices, current as setting_current, settings_for};
 pub use shortcuts::{
@@ -54,10 +59,11 @@ pub use shortcuts::{
 };
 pub use types::{
     AppState, CachedRow, CliMode, CommandState, Config, ConfirmAction, ConfirmState, DEFAULT_VISIBLE_ROWS,
-    DOC_CHROME_ROWS, DocTabState, EXPLORER_CHROME_ROWS, ExplorerState, Focus, HELP_PATH, INFO_MESSAGE_TTL,
-    ImageModalState, MessageLevel, OUTPUT_PANEL_MAX_ROWS, OUTPUT_PANEL_MIN_ROWS, OUTPUT_PANEL_ROWS,
-    OutputPanelState, OutputTabState, OutputUrl, Overlay, PREVIEW_DEBOUNCE, PREVIEW_PANE_CHROME, PreviewPin,
-    PreviewState, ResultTarget, RowCacheKey, RowFormatCache, RunningCommand, SETTINGS_TITLE, SettingsState,
-    StatusLine, StatusMessage, Tab, TabId, TabKind, TabSet, first_url, preview_pane_columns,
+    DOC_CHROME_ROWS, DocTabState, EXPLORER_CHROME_ROWS, ExplorerState, FileClipboard, FileClipboardOp, Focus,
+    HELP_PATH, INFO_MESSAGE_TTL, ImageModalState, MessageLevel, OUTPUT_PANEL_MAX_ROWS, OUTPUT_PANEL_MIN_ROWS,
+    OUTPUT_PANEL_ROWS, OutputPanelState, OutputTabState, OutputUrl, Overlay, PREVIEW_DEBOUNCE,
+    PREVIEW_PANE_CHROME, PreviewPin, PreviewState, PrintDialogState, ResultTarget, RowCacheKey,
+    RowFormatCache, RunningCommand, SEARCH_HOME_MAX_RESULTS, SETTINGS_TITLE, SettingsState, StatusLine,
+    StatusMessage, Tab, TabId, TabKind, TabSet, first_url, preview_pane_columns,
 };
 pub use update::{INVALID_FOLDER_NAME, update, validate_folder_name};

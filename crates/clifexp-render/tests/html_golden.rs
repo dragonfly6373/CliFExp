@@ -130,3 +130,16 @@ fn formatted_and_source_views_map_top_lines_both_ways() {
     assert_views_map_both_ways(RUSTDOC, "page.html", 60);
     assert_views_map_both_ways(RUSTDOC, "page.html", 100);
 }
+
+#[test]
+fn cjk_html_renders_all_three_scripts_and_outline() {
+    let cjk = include_str!("fixtures/pdf/src/cjk.html");
+    let doc = render(cjk, 80, CodeStyle::terminal());
+    let text = doc.plain_text();
+    assert!(text.contains("日本語のテスト"), "missing Japanese: {text}");
+    assert!(text.contains("中文测试"), "missing Chinese: {text}");
+    assert!(text.contains("한국어 시험"), "missing Korean: {text}");
+    assert!(!text.contains("font-family"), "style leaked: {text}");
+    let titles: Vec<&str> = doc.outline.iter().map(|i| i.title.as_str()).collect();
+    assert_eq!(titles, ["日本語のテスト", "中文测试", "한국어 시험"]);
+}

@@ -3,6 +3,7 @@ pub mod bridge;
 pub mod explorer;
 pub mod icon;
 pub mod input;
+pub mod os;
 pub mod places;
 pub mod scale;
 pub mod shell;

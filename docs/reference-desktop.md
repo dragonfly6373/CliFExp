@@ -24,6 +24,7 @@ Press a key below, or type a command after `:` on the command line. `:help <comm
 | `Alt+Left` | Back | `:back` |
 | `Alt+Right` | Forward | `:forward` |
 | `Ctrl+L` | Edit Location | `cd` |
+| `Ctrl+Shift+F` | Search Home | `:search-home` |
 
 ### Command Line
 
@@ -104,6 +105,11 @@ Press a key below, or type a command after `:` on the command line. `:help <comm
 | `v` | Formatted / Source View | `:view toggle` |
 | `]` | Next Page | `:page +1` |
 | `[` | Previous Page | `:page -1` |
+| `+` `=` | Zoom In | `:zoom in` |
+| `-` | Zoom Out | `:zoom out` |
+| `0` | Cycle Fit Width / Fit Page | `:zoom fit` |
+| `R` | Rotate Clockwise | `:rotate` |
+| `Ctrl+p` | Print PDF | `:print` |
 | `r` | Reload Document | `:reload` |
 | `q` `Ctrl+w` | Close Window | `:close` |
 | `Esc` | Clear Search | `/` |
@@ -154,6 +160,9 @@ Press a key below, or type a command after `:` on the command line. `:help <comm
 | `g s` | Settings | `:settings` |
 | `q` | Quit | `:quit` |
 | `Ctrl+Shift+N` | New Folder | `mkdir` |
+| `Ctrl+X` | Cut | `:cut` |
+| `Ctrl+V` | Paste | `:paste` |
+| `Delete` | Move to Trash | `:trash` |
 | `Ctrl+?` | Keyboard Shortcuts |  |
 | `Ctrl+,` | Preferences | `:settings` |
 
@@ -235,7 +244,7 @@ Commands that start with `:` act on CliFExp itself; type them on the command lin
 
 ### :view
 
-`:view <formatted|source|toggle>`: show Markdown or HTML formatted or as source.
+`:view <formatted|source|page|text|toggle>`: switch Markdown, HTML or PDF view mode.
 
 ### :page
 
@@ -244,6 +253,10 @@ Commands that start with `:` act on CliFExp itself; type them on the command lin
 ### :export
 
 `:export txt [path]`: save the text of a PDF document or the Output tab to a file.
+
+### :print
+
+`:print [file]`: print the current or given PDF document.
 
 ### :top
 
@@ -275,11 +288,11 @@ Commands that start with `:` act on CliFExp itself; type them on the command lin
 
 ### :zoom
 
-`:zoom <in|out|fit|10-800>`: zoom the image in the image modal.
+`:zoom <in|out|fit|width|page|10-800>`: zoom the image viewer or PDF page view.
 
 ### :rotate
 
-`:rotate`: rotate the image a quarter turn clockwise.
+`:rotate`: rotate the image or PDF pages a quarter turn clockwise.
 
 ### :fullscreen
 
@@ -292,6 +305,26 @@ Commands that start with `:` act on CliFExp itself; type them on the command lin
 ### :search-prev
 
 `:search-prev`: jump to the previous match.
+
+### :cut
+
+`:cut`: cut the focused item to the clipboard.
+
+### :copy
+
+`:copy`: copy the focused item to the clipboard.
+
+### :paste
+
+`:paste`: paste clipboard items into the current folder.
+
+### :trash
+
+`:trash`: move the focused item to the OS trash.
+
+### :search-home
+
+`:search-home <query>`: search the home folder by name.
 
 ## Shell Commands
 

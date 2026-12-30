@@ -128,6 +128,14 @@ pub enum Action {
     NextPage,
     /// Move to the previous PDF page.
     PrevPage,
+    /// Zoom the PDF page view in by one step.
+    DocZoomIn,
+    /// Zoom the PDF page view out by one step.
+    DocZoomOut,
+    /// Cycle PDF page zoom between Fit Width and Fit Page.
+    DocZoomFit,
+    /// Rotate PDF pages 90 degrees clockwise.
+    DocRotate,
     /// Close the active document tab.
     CloseTab,
     /// Open the find bar of a document window.
@@ -166,6 +174,16 @@ pub enum Action {
     PanelShrink,
     /// Open the web address on the output panel's cursor line in the browser.
     OpenInBrowser,
+    /// Stage the focused Explorer entry for moving.
+    ClipboardCut,
+    /// Stage the focused Explorer entry for copying.
+    ClipboardCopy,
+    /// Paste staged or OS clipboard files into the current folder.
+    ClipboardPaste,
+    /// Move the focused Explorer entry to the OS trash via engine `rm`.
+    TrashSelected,
+    /// Print the current or selected PDF document.
+    PrintDocument,
 }
 
 impl Action {
@@ -216,6 +234,10 @@ impl Action {
         Self::ToggleView,
         Self::NextPage,
         Self::PrevPage,
+        Self::DocZoomIn,
+        Self::DocZoomOut,
+        Self::DocZoomFit,
+        Self::DocRotate,
         Self::CloseTab,
         Self::OpenFind,
         Self::ReloadDoc,
@@ -235,6 +257,11 @@ impl Action {
         Self::PanelGrow,
         Self::PanelShrink,
         Self::OpenInBrowser,
+        Self::ClipboardCut,
+        Self::ClipboardCopy,
+        Self::ClipboardPaste,
+        Self::TrashSelected,
+        Self::PrintDocument,
     ];
 
     /// CLI command equivalent for this action (FR-1.4).
@@ -273,6 +300,10 @@ impl Action {
             Self::ToggleView => ":view toggle",
             Self::NextPage => ":page +1",
             Self::PrevPage => ":page -1",
+            Self::DocZoomIn => ":zoom in",
+            Self::DocZoomOut => ":zoom out",
+            Self::DocZoomFit => ":zoom fit",
+            Self::DocRotate => ":rotate",
             Self::CloseTab => ":tabclose",
             Self::OpenFind => "/",
             Self::ReloadDoc => ":reload",
@@ -292,6 +323,11 @@ impl Action {
             Self::PanelGrow => ":output grow",
             Self::PanelShrink => ":output shrink",
             Self::OpenInBrowser => ":output browse",
+            Self::ClipboardCut => ":cut",
+            Self::ClipboardCopy => ":copy",
+            Self::ClipboardPaste => ":paste",
+            Self::TrashSelected => ":trash",
+            Self::PrintDocument => ":print",
         }
     }
 }
@@ -812,6 +848,31 @@ pub const DOCUMENT_TAB_BINDINGS: &[KeyBinding] = &[
         action: Action::PrevPage,
     },
     KeyBinding {
+        code: KeyCode::Char('+'),
+        modifiers: NONE,
+        action: Action::DocZoomIn,
+    },
+    KeyBinding {
+        code: KeyCode::Char('='),
+        modifiers: NONE,
+        action: Action::DocZoomIn,
+    },
+    KeyBinding {
+        code: KeyCode::Char('-'),
+        modifiers: NONE,
+        action: Action::DocZoomOut,
+    },
+    KeyBinding {
+        code: KeyCode::Char('0'),
+        modifiers: NONE,
+        action: Action::DocZoomFit,
+    },
+    KeyBinding {
+        code: KeyCode::Char('R'),
+        modifiers: NONE,
+        action: Action::DocRotate,
+    },
+    KeyBinding {
         code: KeyCode::Char('q'),
         modifiers: NONE,
         action: Action::CloseTab,
@@ -914,6 +975,36 @@ pub const DOCUMENT_WINDOW_BINDINGS: &[KeyBinding] = &[
         code: KeyCode::Char('['),
         modifiers: NONE,
         action: Action::PrevPage,
+    },
+    KeyBinding {
+        code: KeyCode::Char('+'),
+        modifiers: NONE,
+        action: Action::DocZoomIn,
+    },
+    KeyBinding {
+        code: KeyCode::Char('='),
+        modifiers: NONE,
+        action: Action::DocZoomIn,
+    },
+    KeyBinding {
+        code: KeyCode::Char('-'),
+        modifiers: NONE,
+        action: Action::DocZoomOut,
+    },
+    KeyBinding {
+        code: KeyCode::Char('0'),
+        modifiers: NONE,
+        action: Action::DocZoomFit,
+    },
+    KeyBinding {
+        code: KeyCode::Char('R'),
+        modifiers: NONE,
+        action: Action::DocRotate,
+    },
+    KeyBinding {
+        code: KeyCode::Char('p'),
+        modifiers: CTRL,
+        action: Action::PrintDocument,
     },
     KeyBinding {
         code: KeyCode::Char('r'),
