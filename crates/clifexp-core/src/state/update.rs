@@ -6928,7 +6928,14 @@ mod tests {
         assert_eq!(doc.view.mode, ViewMode::Text);
 
         let texts: Vec<PageText> = (1..=4)
-            .map(|n| PageText::Text(format!("Page {n} body with needle-{n}.")))
+            .map(|n| {
+                let mut body = (1..=15)
+                    .map(|p| format!("Page {n} paragraph {p}."))
+                    .collect::<Vec<_>>()
+                    .join("\n\n");
+                body.push_str(&format!("\n\nPage {n} body with needle-{n}."));
+                PageText::Text(body)
+            })
             .collect();
         let _ = update(
             &mut state,
@@ -7042,7 +7049,8 @@ mod tests {
             panic!("expected document tab");
         };
         assert_eq!(doc.view.pdf.as_ref().map(|p| p.zoom), Some(PdfZoom::Percent(150)));
-        assert_eq!(doc.view.pdf.as_ref().map(|p| p.scroll_y_centipt), Some(0));
+        let initial_y = doc.view.pdf.as_ref().map_or(0, |p| p.scroll_y_centipt);
+        assert!(initial_y > 0);
 
         let _ = update(
             &mut state,
@@ -7052,7 +7060,7 @@ mod tests {
             panic!("expected document tab");
         };
         let scrolled_y = doc.view.pdf.as_ref().map_or(0, |p| p.scroll_y_centipt);
-        assert!(scrolled_y > 0);
+        assert!(scrolled_y > initial_y);
         assert_eq!(doc.view.page_position(), Some((2, 4)));
 
         let _ = update(
@@ -7062,7 +7070,7 @@ mod tests {
         let TabKind::Document(doc) = &state.tabs.active_tab().kind else {
             panic!("expected document tab");
         };
-        assert_eq!(doc.view.pdf.as_ref().map(|p| p.scroll_y_centipt), Some(0));
+        assert_eq!(doc.view.pdf.as_ref().map(|p| p.scroll_y_centipt), Some(initial_y));
 
         let fit_effects = update(
             &mut state,

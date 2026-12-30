@@ -1,0 +1,220 @@
+---
+source: crates/clifexp-tui/src/ui/tests.rs
+expression: "format_snapshot(&buffer, cursor)"
+---
+┌────────────────────────────────────────────────────────────────────────────────────────────────────┐
+│1: Explorer ~/projects/clifexp [2: report.pdf]                                                      │
+│                             *%%####################################%%*                             │
+│                             #@+::::::::::::::::::::::::::::::::::::+@#                             │
+│                             #@%####################################%@#                             │
+│                             #@#**********************************@@@@#                             │
+│                             #@%##################################@@@@#                             │
+│                             #@*==================================%@@@#                             │
+│                             #@%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%@@@@#                             │
+│                             #@#++++++++++++++++++++++++++++++++++%@@@#                             │
+│                             #@@%%%%%%%%%%%%%%%%%%@@@@@@@@@@@@@@@@@@@@#                             │
+│                             #@*-----------------=@@@@@@@@@@@@@@@@@@@@#                             │
+│                             #@*-----------------=@@@@@@@@@@@@@@@@@@@@#                             │
+│                             #@*=================+@@@@@@@@@@@@@@@@@@@@#                             │
+│                             #@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@#                             │
+│                             #@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@#                             │
+│                             #@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@#                             │
+│                             #@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@#                             │
+│                             #@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@#                             │
+│                             #@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@#                             │
+│                             #@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@#                             │
+│                             #@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@#                             │
+│                             #@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@#                             │
+│                             #@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@#                             │
+│                             #@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@#                             │
+│                             #@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@#                             │
+│                             #@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@#                             │
+│                             #@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@#                             │
+│                             *%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%%*                             │
+│TAB 2/2 | PDF | Page 1/3 | Fit Page (68%) | ascii | Ctrl+Tab: Next Tab  :q Close Tab                │
+│Press : for commands, v for Text view, ]/[ page, +/-/0 zoom, R rotate                               │
+└────────────────────────────────────────────────────────────────────────────────────────────────────┘
+styles:
+  row 0 [0..30]: fg=Gray bg=DarkGray
+  row 0 [30..31]: fg=White bg=DarkGray
+  row 0 [31..46]: fg=Cyan bg=DarkGray mod=BOLD|REVERSED
+  row 0 [46..100]: fg=White bg=DarkGray
+  row 1 [0..29]: default
+  row 1 [29..71]: fg=Gray
+  row 1 [71..100]: default
+  row 2 [0..29]: default
+  row 2 [29..30]: fg=Gray
+  row 2 [30..31]: fg=White
+  row 2 [31..69]: fg=DarkGray
+  row 2 [69..70]: fg=White
+  row 2 [70..71]: fg=Gray
+  row 2 [71..100]: default
+  row 3 [0..29]: default
+  row 3 [29..30]: fg=Gray
+  row 3 [30..31]: fg=White
+  row 3 [31..69]: fg=Gray
+  row 3 [69..70]: fg=White
+  row 3 [70..71]: fg=Gray
+  row 3 [71..100]: default
+  row 4 [0..29]: default
+  row 4 [29..30]: fg=Gray
+  row 4 [30..31]: fg=White
+  row 4 [31..32]: fg=Gray
+  row 4 [32..66]: fg=DarkGray
+  row 4 [66..67]: fg=Gray
+  row 4 [67..70]: fg=White
+  row 4 [70..71]: fg=Gray
+  row 4 [71..100]: default
+  row 5 [0..29]: default
+  row 5 [29..30]: fg=Gray
+  row 5 [30..31]: fg=White
+  row 5 [31..67]: fg=Gray
+  row 5 [67..70]: fg=White
+  row 5 [70..71]: fg=Gray
+  row 5 [71..100]: default
+  row 6 [0..29]: default
+  row 6 [29..30]: fg=Gray
+  row 6 [30..31]: fg=White
+  row 6 [31..66]: fg=DarkGray
+  row 6 [66..67]: fg=Gray
+  row 6 [67..70]: fg=White
+  row 6 [70..71]: fg=Gray
+  row 6 [71..100]: default
+  row 7 [0..29]: default
+  row 7 [29..30]: fg=Gray
+  row 7 [30..31]: fg=White
+  row 7 [31..66]: fg=Gray
+  row 7 [66..70]: fg=White
+  row 7 [70..71]: fg=Gray
+  row 7 [71..100]: default
+  row 8 [0..29]: default
+  row 8 [29..30]: fg=Gray
+  row 8 [30..31]: fg=White
+  row 8 [31..32]: fg=Gray
+  row 8 [32..66]: fg=DarkGray
+  row 8 [66..67]: fg=Gray
+  row 8 [67..70]: fg=White
+  row 8 [70..71]: fg=Gray
+  row 8 [71..100]: default
+  row 9 [0..29]: default
+  row 9 [29..30]: fg=Gray
+  row 9 [30..31]: fg=White
+  row 9 [31..50]: fg=Gray
+  row 9 [50..70]: fg=White
+  row 9 [70..71]: fg=Gray
+  row 9 [71..100]: default
+  row 10 [0..29]: default
+  row 10 [29..30]: fg=Gray
+  row 10 [30..31]: fg=White
+  row 10 [31..32]: fg=DarkGray
+  row 10 [32..49]: fg=Red
+  row 10 [49..50]: fg=DarkGray
+  row 10 [50..51]: fg=Gray
+  row 10 [51..70]: fg=White
+  row 10 [70..71]: fg=Gray
+  row 10 [71..100]: default
+  row 11 [0..29]: default
+  row 11 [29..30]: fg=Gray
+  row 11 [30..31]: fg=White
+  row 11 [31..32]: fg=DarkGray
+  row 11 [32..49]: fg=Red
+  row 11 [49..50]: fg=DarkGray
+  row 11 [50..51]: fg=Gray
+  row 11 [51..70]: fg=White
+  row 11 [70..71]: fg=Gray
+  row 11 [71..100]: default
+  row 12 [0..29]: default
+  row 12 [29..30]: fg=Gray
+  row 12 [30..31]: fg=White
+  row 12 [31..32]: fg=Gray
+  row 12 [32..50]: fg=DarkGray
+  row 12 [50..51]: fg=Gray
+  row 12 [51..70]: fg=White
+  row 12 [70..71]: fg=Gray
+  row 12 [71..100]: default
+  row 13 [0..29]: default
+  row 13 [29..30]: fg=Gray
+  row 13 [30..70]: fg=White
+  row 13 [70..71]: fg=Gray
+  row 13 [71..100]: default
+  row 14 [0..29]: default
+  row 14 [29..30]: fg=Gray
+  row 14 [30..70]: fg=White
+  row 14 [70..71]: fg=Gray
+  row 14 [71..100]: default
+  row 15 [0..29]: default
+  row 15 [29..30]: fg=Gray
+  row 15 [30..70]: fg=White
+  row 15 [70..71]: fg=Gray
+  row 15 [71..100]: default
+  row 16 [0..29]: default
+  row 16 [29..30]: fg=Gray
+  row 16 [30..70]: fg=White
+  row 16 [70..71]: fg=Gray
+  row 16 [71..100]: default
+  row 17 [0..29]: default
+  row 17 [29..30]: fg=Gray
+  row 17 [30..70]: fg=White
+  row 17 [70..71]: fg=Gray
+  row 17 [71..100]: default
+  row 18 [0..29]: default
+  row 18 [29..30]: fg=Gray
+  row 18 [30..70]: fg=White
+  row 18 [70..71]: fg=Gray
+  row 18 [71..100]: default
+  row 19 [0..29]: default
+  row 19 [29..30]: fg=Gray
+  row 19 [30..70]: fg=White
+  row 19 [70..71]: fg=Gray
+  row 19 [71..100]: default
+  row 20 [0..29]: default
+  row 20 [29..30]: fg=Gray
+  row 20 [30..70]: fg=White
+  row 20 [70..71]: fg=Gray
+  row 20 [71..100]: default
+  row 21 [0..29]: default
+  row 21 [29..30]: fg=Gray
+  row 21 [30..70]: fg=White
+  row 21 [70..71]: fg=Gray
+  row 21 [71..100]: default
+  row 22 [0..29]: default
+  row 22 [29..30]: fg=Gray
+  row 22 [30..70]: fg=White
+  row 22 [70..71]: fg=Gray
+  row 22 [71..100]: default
+  row 23 [0..29]: default
+  row 23 [29..30]: fg=Gray
+  row 23 [30..70]: fg=White
+  row 23 [70..71]: fg=Gray
+  row 23 [71..100]: default
+  row 24 [0..29]: default
+  row 24 [29..30]: fg=Gray
+  row 24 [30..70]: fg=White
+  row 24 [70..71]: fg=Gray
+  row 24 [71..100]: default
+  row 25 [0..29]: default
+  row 25 [29..30]: fg=Gray
+  row 25 [30..70]: fg=White
+  row 25 [70..71]: fg=Gray
+  row 25 [71..100]: default
+  row 26 [0..29]: default
+  row 26 [29..30]: fg=Gray
+  row 26 [30..70]: fg=White
+  row 26 [70..71]: fg=Gray
+  row 26 [71..100]: default
+  row 27 [0..29]: default
+  row 27 [29..71]: fg=Gray
+  row 27 [71..100]: default
+  row 28 [0..7]: fg=White bg=DarkGray
+  row 28 [7..10]: fg=Gray bg=DarkGray
+  row 28 [10..13]: fg=White bg=DarkGray
+  row 28 [13..16]: fg=Gray bg=DarkGray
+  row 28 [16..24]: fg=White bg=DarkGray
+  row 28 [24..27]: fg=Gray bg=DarkGray
+  row 28 [27..41]: fg=White bg=DarkGray
+  row 28 [41..44]: fg=Gray bg=DarkGray
+  row 28 [44..49]: fg=White bg=DarkGray
+  row 28 [49..52]: fg=Gray bg=DarkGray
+  row 28 [52..100]: fg=White bg=DarkGray
+  row 29 [0..69]: fg=DarkGray
+  row 29 [69..100]: default

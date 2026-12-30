@@ -54,8 +54,13 @@ fn scanned_pages_have_no_text_layer() {
 #[test]
 fn encrypted_and_broken_files_are_errors() {
     assert_eq!(extract("encrypted"), Err(ENCRYPTED.to_owned()));
-    let broken = extract("broken-xref").expect_err("broken xref");
-    assert!(broken.starts_with("cannot read the PDF"), "{broken}");
+    let recovered = extract("broken-xref").expect("broken xref recovered via hayro fallback");
+    assert_eq!(recovered.len(), 2);
+    assert!(recovered[0].contains("Field Notes on File Explorers"));
+    let Err(invalid) = PdfExtract.open(b"not a pdf") else {
+        panic!("expected invalid PDF bytes to fail");
+    };
+    assert!(invalid.starts_with("cannot read the PDF"), "{invalid}");
 }
 
 #[test]
