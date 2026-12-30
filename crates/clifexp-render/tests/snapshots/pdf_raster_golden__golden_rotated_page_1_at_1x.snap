@@ -1,0 +1,19 @@
+---
+source: crates/clifexp-render/tests/pdf_raster_golden.rs
+expression: "fingerprint(\"rotated\", 1.0)"
+---
+fixture: rotated.pdf
+scale: 1.00
+pages: 1
+dimensions: 612x792
+non_white_pixels: 4524
+rgba_fnv1a64: aab1bab382b87da8
+png_bytes: 29544
+png_fnv1a64: 0a1c86f4f2d94c02
+thumbnail_48x32:
+                                                
+                                                
+                                                
+       ..... ...                                
+       ...... ..::                              
+       .............    . .            .

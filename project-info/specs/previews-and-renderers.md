@@ -209,6 +209,53 @@ PDF renderer as built (T056, `clifexp_render::pdf`, adr/0010):
 - **Quality corpus:** `crates/clifexp-render/tests/fixtures/pdf/README.md` lists 10 files with a pass or limitation note each
   (scanned pages, broken cross-reference tables, form field values and rotated-page line breaks are the known limits).
 
+PDF page rasterizer as built (T128, `clifexp_render::pdf_raster`, adr/0027):
+- **Backend:** `PdfRaster` / `PdfRasterDoc` traits beside `PdfBackend`; `HayroRaster` uses `hayro` 0.10.0 (`hayro-syntax`,
+  `hayro-interpret`, `vello_cpu` CPU rasterizer, default `embed-fonts` + `embed-cmaps` features). Opening runs inside
+  `catch_unwind` (`LoadPdfError::Decryption` maps to `ENCRYPTED`, keeping the v1.0 error). Each document runs page rendering on a
+  dedicated worker thread reusing `RenderCache` (reset on panic), guarded by `catch_unwind` and a per-page timeout (default 10 s),
+  capping dimensions at 8192 px per side and rotating RGBA pixels losslessly (`PageRotation`). A failed, out-of-range, or timed-out
+  page returns `PageRenderResult::Placeholder(PagePlaceholder)` with `"page N could not be drawn"`, hint `"Text view may still work"`,
+  and a grey RGBA fallback helper (`to_grey_rgba`).
+- **Golden test:** `crates/clifexp-render/tests/pdf_raster_golden.rs` snapshots page 1 at 1× (`text-heavy.pdf`, `cjk.pdf`,
+  `rotated.pdf`) via `insta` (dimensions, non-white pixel count, FNV-1a 64-bit hashes of RGBA and PNG bytes, and a 48-column
+  grayscale thumbnail).
+- **Corpus results (T128, 2026-12-30, release build, `cargo run --release --locked -p clifexp-render --example pdf_corpus_measure`):**
+  - **ADR 0027 §1 Gate: PASS.** Unencrypted failures: `0 / 9` at 1× and `0 / 9` at 2× (limit `≤ 2`); `encrypted.pdf` kept its v1.0
+    error at both scales; 1× median first page `1.95 ms` render-only / `2.03 ms` open+render (limit `< 500 ms`); 2× median first
+    page `3.10 ms` render-only / `3.16 ms` open+render; peak RSS (`VmHWM`) `14.8 MiB` across the 1× pass and `38.5 MiB` overall
+    through the 2× pass. `hayro` stays the Phase 6.6 renderer (no swap to `pdfium-render`).
+
+  **1× scale:**
+
+  | Fixture | Pages | Failures | Open (ms) | First page (ms) | First+Open (ms) | Median page (ms) | Total (ms) | Page 1 px | Content | Peak RSS (MiB) | Notes |
+  |---|---:|---:|---:|---:|---:|---:|---:|---|---|---:|---|
+  | `text-heavy.pdf` | 2 | 0 | 0.06 | 3.91 | 3.97 | 2.65 | 5.55 | 612×792 | non-blank | 9.3 | ok |
+  | `multi-column.pdf` | 1 | 0 | 0.04 | 2.79 | 2.83 | 2.79 | 2.92 | 612×792 | non-blank | 9.6 | ok |
+  | `cjk.pdf` | 1 | 0 | 0.07 | 5.42 | 5.49 | 5.42 | 5.52 | 612×792 | non-blank | 10.5 | ok |
+  | `scanned.pdf` | 1 | 0 | 0.02 | 9.56 | 9.58 | 9.56 | 9.60 | 595×841 | non-blank | 14.8 | ok |
+  | `encrypted.pdf` | 0 | open error | 0.04 | — | — | — | 0.04 | — | — | 14.8 | the PDF is encrypted with a password |
+  | `broken-xref.pdf` | 2 | 0 | 0.08 | 1.95 | 2.03 | 1.25 | 2.62 | 612×792 | non-blank | 14.8 | ok (fallback xref recovery) |
+  | `large.pdf` | 320 | 0 | 0.95 | 0.94 | 1.89 | 0.40 | 130.56 | 612×792 | non-blank | 14.8 | ok |
+  | `form.pdf` | 1 | 0 | 0.05 | 1.12 | 1.17 | 1.12 | 1.20 | 612×792 | non-blank | 14.8 | ok |
+  | `ligatures.pdf` | 1 | 0 | 0.02 | 1.27 | 1.29 | 1.27 | 1.32 | 612×792 | non-blank | 14.8 | ok |
+  | `rotated.pdf` | 1 | 0 | 0.05 | 1.46 | 1.51 | 1.46 | 1.55 | 612×792 | non-blank | 14.8 | ok |
+
+  **2× scale:**
+
+  | Fixture | Pages | Failures | Open (ms) | First page (ms) | First+Open (ms) | Median page (ms) | Total (ms) | Page 1 px | Content | Peak RSS (MiB) | Notes |
+  |---|---:|---:|---:|---:|---:|---:|---:|---|---|---:|---|
+  | `text-heavy.pdf` | 2 | 0 | 0.05 | 7.88 | 7.93 | 5.51 | 11.86 | 1224×1584 | non-blank | 20.4 | ok |
+  | `multi-column.pdf` | 1 | 0 | 0.06 | 3.10 | 3.16 | 3.10 | 3.25 | 1224×1584 | non-blank | 20.4 | ok |
+  | `cjk.pdf` | 1 | 0 | 0.09 | 7.57 | 7.66 | 7.57 | 7.78 | 1224×1584 | non-blank | 20.4 | ok |
+  | `scanned.pdf` | 1 | 0 | 0.04 | 23.38 | 23.42 | 23.38 | 24.11 | 1190×1683 | non-blank | 38.5 | ok |
+  | `encrypted.pdf` | 0 | open error | 0.10 | — | — | — | 0.10 | — | — | 38.5 | the PDF is encrypted with a password |
+  | `broken-xref.pdf` | 2 | 0 | 0.13 | 6.15 | 6.28 | 3.75 | 7.75 | 1224×1584 | non-blank | 38.5 | ok (fallback xref recovery) |
+  | `large.pdf` | 320 | 0 | 0.73 | 1.99 | 2.72 | 1.34 | 445.53 | 1224×1584 | non-blank | 38.5 | ok |
+  | `form.pdf` | 1 | 0 | 0.15 | 1.83 | 1.98 | 1.83 | 2.05 | 1224×1584 | non-blank | 38.5 | ok |
+  | `ligatures.pdf` | 1 | 0 | 0.04 | 1.83 | 1.88 | 1.83 | 1.98 | 1224×1584 | non-blank | 38.5 | ok |
+  | `rotated.pdf` | 1 | 0 | 0.05 | 2.28 | 2.33 | 2.28 | 2.44 | 1224×1584 | non-blank | 38.5 | ok |
+
 Markdown renderer as built (T054, `clifexp_render::markdown::render(text, width, code_style)`): one pass over the `pulldown-cmark`
 offset iterator, so every display line keeps the source line it came from (monotonic, for T069). Blocks are separated by one blank
 line. Word wrap breaks at spaces and splits a word only when it is wider than the line; the wrap width never goes below 8 cells.

@@ -79,7 +79,7 @@ Coverage target: engine and platform crates ≥ 80% line coverage (`cargo llvm-c
 
 ## 4. Distribution (NFR-4)
 
-- `[profile.release]`: `lto = "fat"`, `codegen-units = 1`, `strip = true`, `panic = "unwind"` (keeps the panic hook restore reliable), `opt-level = 3`.
+- `[profile.release]`: `lto = "fat"`, `codegen-units = 1`, `strip = true`, `panic = "unwind"` (keeps the panic hook restore reliable), `opt-level = 3`. In T128, `[profile.release.package."*"]` was set to `opt-level = "z"` (with hot decoders/searchers `memchr`, `nucleo-matcher`, `zune-jpeg`, `image`, `syntect`, `grep-searcher`, `grep-regex` and all workspace crates kept at `opt-level = 3`) so the static TUI with `hayro` stays under 15 MiB.
 - Build matrix of six targets (filesystem-platform.md §1). Linux musl via `cargo zigbuild` (zig provides the musl C compiler for vendored libgit2/zlib). Windows MSVC with `+crt-static` on both arches, from windows-latest runners or `cargo xwin`. All six were proven in the T005 spike except macOS (adr/0019).
 - Release automation (adr/0018, Q5):
   - GitHub Releases (primary) via `.github/workflows/release.yml` (T063), a hand-written matrix rather than `cargo-dist`, so that
@@ -104,9 +104,14 @@ Coverage target: engine and platform crates ≥ 80% line coverage (`cargo llvm-c
   platform, distinct license texts once, plus libgit2's COPYING, zlib, the egui fonts and the Boost text) and ships in every
   release archive. CI checks that it is current and runs `scripts/check-links.py`.
 - Binary size target: < 15 MB stripped for `clifexp-tui` (syntect's bundled dumps are the largest contributor); the release job fails
-  at 15 MiB. Measured in T063: x86_64-musl 10.4 MiB, aarch64-musl 9.4 MiB. **Exception:** the desktop `clifexp` is 23.8 MiB
-  (x86_64 Linux glibc: egui/eframe with glow, winit, the embedded fonts and icon font, and the image codecs); it has no size
-  limit in the release job.
+  at 15 MiB (`scripts/check-static.sh --max-mb 15` uses ceiling MiB, so `<= 14.00 MiB` is required to pass).
+  - Measured in T063 (before `hayro`): `x86_64-musl` `10.44 MiB` (`10,950,768` bytes), `aarch64-musl` `9.32 MiB` (`9,771,888` bytes).
+  - Measured in T128 (with `hayro` 0.10.0 `HayroRaster::open` + `render` live-linked so LTO cannot strip it):
+    - at uniform `opt-level = 3`: `x86_64-musl` `15.81 MiB` (`16,577,640` bytes — exceeded 15 MiB), `aarch64-musl` `13.71 MiB` (`14,374,288` bytes);
+    - with `[profile.release.package."*"] opt-level = "z"` (workspace crates + hot decoders/searchers at `opt-level = 3`): `x86_64-musl` **`13.50 MiB`** (`14,151,392` bytes, `+3.06 MiB`, static ELF), `aarch64-musl` **`11.75 MiB`** (`12,315,840` bytes, `+2.43 MiB`, static ELF) — both pass `scripts/check-static.sh --max-mb 15`.
+  - **Exception:** the desktop `clifexp` is 23.8 MiB
+    (x86_64 Linux glibc: egui/eframe with glow, winit, the embedded fonts and icon font, and the image codecs); it has no size
+    limit in the release job.
 - Verification: on Linux, `ldd clifexp` → "not a dynamic executable". On Windows, `dumpbin /dependents` shows only system DLLs. On macOS, `otool -L` shows only `/usr/lib` and `/System`.
   `scripts/check-static.sh` (T005, promoted in T063; `--gui` lets the Linux desktop binary link the glibc family only, since
   the GUI libraries are loaded at run time; `--max-mb N` adds the size limit) automates all three from any host: ELF without `PT_INTERP`/`NEEDED`, PE imports limited to OS DLLs with no CRT DLL (`llvm-readobj --coff-imports`), Mach-O dylibs under `/usr/lib` and `/System`.

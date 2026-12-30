@@ -11,6 +11,10 @@ use unicode_normalization::UnicodeNormalization;
 use unicode_width::{UnicodeWidthChar, UnicodeWidthStr};
 
 use crate::doc::{DocKind, DocMeta, SLine, SStyle, StyledDoc};
+pub use crate::pdf_raster::{
+    DEFAULT_PAGE_TIMEOUT, HayroRaster, MAX_RASTER_DIM, PLACEHOLDER_HINT, PagePlaceholder, PageRenderResult,
+    PageRotation, PageSize, PdfRaster, PdfRasterDoc, RenderedPage,
+};
 
 pub const ENCRYPTED: &str = "the PDF is encrypted with a password";
 pub const NO_TEXT: &str = "(no text on this page)";
