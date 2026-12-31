@@ -1,4 +1,5 @@
 use std::any::Any;
+use std::borrow::Cow;
 use std::fmt;
 use std::panic::{self, AssertUnwindSafe};
 use std::sync::Arc;
@@ -95,6 +96,66 @@ impl RenderedPage {
     #[must_use]
     pub const fn byte_len(&self) -> usize {
         self.rgba.len()
+    }
+
+    #[must_use]
+    pub fn is_well_formed(&self) -> bool {
+        let pixels = u64::from(self.width) * u64::from(self.height);
+        self.width > 0
+            && self.height > 0
+            && u64::try_from(self.rgba.len()).is_ok_and(|len| len == pixels.saturating_mul(4))
+    }
+
+    #[must_use]
+    pub fn fitted(&self, max_side: u32) -> Option<Cow<'_, Self>> {
+        if max_side == 0 || !self.is_well_formed() {
+            return None;
+        }
+        if self.width <= max_side && self.height <= max_side {
+            return Some(Cow::Borrowed(self));
+        }
+        let longest = u64::from(self.width.max(self.height));
+        let reduce = |side: u32| {
+            u32::try_from((u64::from(side) * u64::from(max_side) / longest).max(1)).unwrap_or(max_side)
+        };
+        Some(Cow::Owned(
+            self.box_resized(reduce(self.width), reduce(self.height)),
+        ))
+    }
+
+    fn box_resized(&self, target_w: u32, target_h: u32) -> Self {
+        let src_w = self.width as usize;
+        let src_h = self.height as usize;
+        let dst_w = target_w as usize;
+        let dst_h = target_h as usize;
+        let mut rgba = Vec::with_capacity(dst_w * dst_h * 4);
+        for y in 0..dst_h {
+            let y0 = y * src_h / dst_h;
+            let y1 = ((y + 1) * src_h / dst_h).clamp(y0 + 1, src_h);
+            for x in 0..dst_w {
+                let x0 = x * src_w / dst_w;
+                let x1 = ((x + 1) * src_w / dst_w).clamp(x0 + 1, src_w);
+                let mut sum = [0u32; 4];
+                for row in y0..y1 {
+                    let base = row * src_w * 4;
+                    for col in x0..x1 {
+                        let at = base + col * 4;
+                        for (channel, total) in sum.iter_mut().enumerate() {
+                            *total += u32::from(self.rgba[at + channel]);
+                        }
+                    }
+                }
+                let count = u32::try_from((y1 - y0) * (x1 - x0)).unwrap_or(u32::MAX);
+                for total in sum {
+                    rgba.push(u8::try_from(total / count).unwrap_or(u8::MAX));
+                }
+            }
+        }
+        Self {
+            width: target_w,
+            height: target_h,
+            rgba,
+        }
     }
 }
 
@@ -570,6 +631,57 @@ mod tests {
             ],
             [3, 6, 2, 5, 1, 4]
         );
+    }
+
+    fn gradient(width: u32, height: u32) -> RenderedPage {
+        let mut rgba = Vec::new();
+        for y in 0..height {
+            for x in 0..width {
+                rgba.extend_from_slice(&[
+                    u8::try_from(x % 256).unwrap(),
+                    u8::try_from(y % 256).unwrap(),
+                    7,
+                    255,
+                ]);
+            }
+        }
+        RenderedPage { width, height, rgba }
+    }
+
+    #[test]
+    fn fitted_keeps_a_small_page_and_reduces_an_oversized_one_with_its_aspect() {
+        let small = gradient(40, 30);
+        assert!(matches!(small.fitted(64), Some(Cow::Borrowed(_))));
+
+        let wide = gradient(300, 100);
+        let reduced = wide.fitted(100).expect("fits");
+        assert!(matches!(reduced, Cow::Owned(_)));
+        assert_eq!((reduced.width, reduced.height), (100, 33));
+        assert!(reduced.is_well_formed());
+        assert!(reduced.rgba.chunks(4).all(|px| px[3] == 255 && px[2] == 7));
+
+        let tall = gradient(10, 1000);
+        let reduced = tall.fitted(256).expect("fits");
+        assert_eq!((reduced.width, reduced.height), (2, 256));
+    }
+
+    #[test]
+    fn fitted_averages_a_flat_colour_exactly_and_refuses_malformed_input() {
+        let flat = RenderedPage {
+            width: 90,
+            height: 90,
+            rgba: [10, 20, 30, 255].repeat(90 * 90),
+        };
+        let reduced = flat.fitted(30).expect("fits");
+        assert!(reduced.rgba.chunks(4).all(|px| px == [10, 20, 30, 255]));
+
+        let broken = RenderedPage {
+            width: 10,
+            height: 10,
+            rgba: vec![0; 12],
+        };
+        assert!(broken.fitted(5).is_none());
+        assert!(gradient(4, 4).fitted(0).is_none());
     }
 
     #[test]

@@ -134,6 +134,7 @@ pub struct UiState {
     pub image_windows: image_window::ImageWindowsUi,
     pub preview_cols: Option<usize>,
     pub preview_pixel_width: Option<u32>,
+    pub preview_texture_side: Option<u32>,
     pub preview_pdf_texture: pdf_page_view::PreviewPdfTexture,
     pub panel_rows: Option<usize>,
 }
@@ -166,6 +167,7 @@ impl Default for UiState {
             image_windows: image_window::ImageWindowsUi::default(),
             preview_cols: None,
             preview_pixel_width: None,
+            preview_texture_side: None,
             preview_pdf_texture: pdf_page_view::PreviewPdfTexture::default(),
             panel_rows: None,
         }

@@ -599,12 +599,7 @@ pub(super) fn pdf_opened(
             .pdf
             .as_ref()
             .is_some_and(|pdf| pdf.effective_contents_mode() == PdfContentsMode::Thumbnails))
-    .then(|| {
-        view.pdf
-            .as_ref()
-            .and_then(|pdf| pdf.thumb_range)
-            .unwrap_or((0, 10))
-    });
+    .then(|| view.pdf.as_ref().map_or((0, 0), |pdf| pdf.thumb_window()));
     if let Some((start, end)) = thumbs {
         effects.extend(request_pdf_thumbnails(view, host, path, start, end));
     }
@@ -635,15 +630,20 @@ pub(super) fn pdf_page_rendered(
     let Some(pdf) = view.pdf.as_mut() else {
         return Vec::new();
     };
-    if pdf.accept_page(
+    let accepted = pdf.accept_page(
         req,
         delivery.page,
         delivery.scale_milli,
         delivery.rotation,
         delivery.thumbnail,
         delivery.result,
-    ) {
+    );
+    let released = pdf.take_released();
+    if accepted {
         state.dirty = true;
+    }
+    if released {
+        return vec![Effect::TrimPdfCache];
     }
     Vec::new()
 }
@@ -658,6 +658,7 @@ fn request_pdf_pages(view: &mut DocView, host: DocHost, path: VPath, clear_cache
     if pdf.page_sizes.is_empty() {
         return Vec::new();
     }
+    pdf.prune_rendered();
     let requests = pdf.missing_page_requests();
     if requests.is_empty() {
         return Vec::new();
@@ -697,6 +698,7 @@ fn request_pdf_thumbnails(
         pages,
         width_px: PDF_THUMBNAIL_WIDTH_PX,
         rotation: pdf.rotation,
+        max_side: pdf.max_texture_side,
     }]
 }
 
@@ -1102,9 +1104,8 @@ pub(super) fn window_find(state: &mut AppState, id: DocWindowId, query: &str) ->
 pub(super) fn window_pdf_viewport(
     state: &mut AppState,
     id: DocWindowId,
-    width_centipt: u32,
-    height_centipt: u32,
-    pixels_per_point_milli: u32,
+    (width_centipt, height_centipt, pixels_per_point_milli): (u32, u32, u32),
+    max_texture_side: u32,
 ) -> Vec<Effect> {
     let Some(window) = state.windows.get_mut(id) else {
         return Vec::new();
@@ -1112,7 +1113,9 @@ pub(super) fn window_pdf_viewport(
     let Some(pdf) = window.view.pdf.as_mut() else {
         return Vec::new();
     };
-    if !pdf.set_viewport(width_centipt, height_centipt, pixels_per_point_milli) {
+    let resized = pdf.set_viewport(width_centipt, height_centipt, pixels_per_point_milli);
+    let limited = pdf.set_texture_limit(max_texture_side);
+    if !resized && !limited {
         return Vec::new();
     }
     let path = window.source.clone();
@@ -1187,9 +1190,10 @@ pub(super) fn window_pdf_contents_mode(
     pdf.contents_mode = mode;
     let path = window.source.clone();
     let effects = if pdf.effective_contents_mode() == PdfContentsMode::Thumbnails {
-        let (start, end) = pdf.thumb_range.unwrap_or((0, 10));
+        let (start, end) = pdf.thumb_window();
         request_pdf_thumbnails(&mut window.view, DocHost::Window(id), path, start, end)
     } else {
+        pdf.thumbnails.clear();
         Vec::new()
     };
     state.dirty = true;
@@ -1211,7 +1215,7 @@ pub(super) fn window_pdf_thumbs_visible(
     if pdf.thumb_range == Some((start, end)) && pdf.missing_thumbnails(start, end).is_empty() {
         return Vec::new();
     }
-    pdf.thumb_range = Some((start, end));
+    pdf.set_thumb_range(start, end);
     let path = window.source.clone();
     request_pdf_thumbnails(&mut window.view, DocHost::Window(id), path, start, end)
 }
@@ -1338,7 +1342,7 @@ pub(super) fn window_action(state: &mut AppState, id: DocWindowId, action: Actio
             pdf.rotate_cw();
             let thumbs = (window.view.toc_visible
                 && pdf.effective_contents_mode() == PdfContentsMode::Thumbnails)
-                .then(|| pdf.thumb_range.unwrap_or((0, 10)));
+                .then(|| pdf.thumb_window());
             let path = window.source.clone();
             let mut effects = request_pdf_pages(&mut window.view, DocHost::Window(id), path.clone(), false);
             if let Some((start, end)) = thumbs {
@@ -1433,12 +1437,7 @@ pub(super) fn window_action(state: &mut AppState, id: DocWindowId, action: Actio
             ));
         }
         if request_thumbs {
-            let (start, end) = window
-                .view
-                .pdf
-                .as_ref()
-                .and_then(|p| p.thumb_range)
-                .unwrap_or((0, 10));
+            let (start, end) = window.view.pdf.as_ref().map_or((0, 0), |p| p.thumb_window());
             effects.extend(request_pdf_thumbnails(
                 &mut window.view,
                 DocHost::Window(id),

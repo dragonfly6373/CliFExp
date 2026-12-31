@@ -9,12 +9,12 @@ use clifexp_render::doc::StyledDoc;
 use clifexp_render::pdf::RenderedPage;
 use egui::{
     Align, Color32, CornerRadius, Grid, Layout, Rect, RichText, ScrollArea, Sense, Spinner, Stroke,
-    StrokeKind, Ui, pos2, vec2,
+    StrokeKind, TextureHandle, Ui, pos2, vec2,
 };
 use egui_material_icons::icons::ICON_OPEN_IN_NEW;
 
 use super::header::{flat_icon, icon};
-use super::{UiState, doc_viewer};
+use super::{UiState, doc_viewer, pdf_page_view};
 use crate::explorer::{self, FileIcon};
 use crate::theme;
 use crate::view;
@@ -119,14 +119,23 @@ pub fn show(ui: &mut Ui, state: &AppState, ui_state: &mut UiState, intents: &mut
         ui_state.preview_pixel_width = Some(width_px);
         intents.push(AppEvent::PreviewPixelWidth(width_px));
     }
+    let texture_side = pdf_page_view::max_texture_side(ui.ctx());
+    if ui_state.preview_texture_side != Some(texture_side) {
+        ui_state.preview_texture_side = Some(texture_side);
+        intents.push(AppEvent::PreviewTextureLimit(texture_side));
+    }
     let current = preview.path.as_ref().is_some_and(|p| p.path == target);
     match preview.content.as_ref().filter(|_| current) {
         Some(PreviewContent::Document { doc, truncated }) => document_peek(ui, doc, *truncated, intents),
         Some(PreviewContent::PdfPage { page, total_pages }) => {
             pdf_page_peek(ui, page, *total_pages, ui_state, intents);
         }
-        Some(content) => body(ui, content, ui_state, kind.icon),
+        Some(content) => {
+            ui_state.preview_pdf_texture.clear();
+            body(ui, content, ui_state, kind.icon);
+        }
         None => {
+            ui_state.preview_pdf_texture.clear();
             ui.add_space(16.0);
             ui.vertical_centered(|ui| {
                 ui.add(Spinner::new());
@@ -143,7 +152,10 @@ fn pdf_page_peek(
     ui_state: &mut UiState,
     intents: &mut Vec<AppEvent>,
 ) {
-    let tex_id = ui_state.preview_pdf_texture.get_or_upload(ui.ctx(), page).id();
+    let tex_id = ui_state
+        .preview_pdf_texture
+        .get_or_upload(ui.ctx(), page)
+        .map(TextureHandle::id);
     let palette = theme::palette(ui.visuals());
     ScrollArea::vertical()
         .id_salt("preview-pdf-page")
@@ -157,7 +169,9 @@ fn pdf_page_peek(
             let (rect, _) = ui.allocate_exact_size(vec2(width, height), Sense::hover());
             ui.painter().rect_filled(rect, CornerRadius::ZERO, Color32::WHITE);
             let uv = Rect::from_min_max(pos2(0.0, 0.0), pos2(1.0, 1.0));
-            ui.painter().image(tex_id, rect, uv, Color32::WHITE);
+            if let Some(tex_id) = tex_id {
+                ui.painter().image(tex_id, rect, uv, Color32::WHITE);
+            }
             ui.painter().rect_stroke(
                 rect,
                 CornerRadius::ZERO,

@@ -184,6 +184,7 @@ pub enum AppEvent {
         cols: usize,
     },
     PreviewPixelWidth(u32),
+    PreviewTextureLimit(u32),
     SetDocView {
         host: Option<DocHost>,
         mode: ViewMode,
@@ -207,6 +208,7 @@ pub enum AppEvent {
         width_centipt: u32,
         height_centipt: u32,
         pixels_per_point_milli: u32,
+        max_texture_side: u32,
     },
     DocTabPdfViewport {
         id: TabId,
@@ -417,6 +419,7 @@ pub enum Effect {
         width: usize,
         mode: ViewMode,
         pdf_preview_px: Option<u32>,
+        pdf_max_side: u32,
     },
     ClassifyOpen {
         req: ReqId,
@@ -478,6 +481,7 @@ pub enum Effect {
         requests: Vec<PdfPageRequest>,
         clear_cache: bool,
     },
+    TrimPdfCache,
     RenderPdfThumbnails {
         host: DocHost,
         req: ReqId,
@@ -485,6 +489,7 @@ pub enum Effect {
         pages: Vec<usize>,
         width_px: u32,
         rotation: PageRotation,
+        max_side: u32,
     },
     ExportText {
         path: VPath,

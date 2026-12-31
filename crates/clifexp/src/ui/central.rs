@@ -14,9 +14,14 @@ pub fn show(ui: &mut Ui, ctx: &mut DrawCtx<'_>) -> (u16, u16) {
         cells(rect.height() - LIST_HEADER_HEIGHT, ROW_HEIGHT).saturating_add(EXPLORER_CHROME_ROWS),
     );
     let state = ctx.state;
+    let preview_shown =
+        matches!(state.tabs.active_tab().kind, TabKind::Explorer) && state.is_preview_visible();
+    if !preview_shown {
+        ctx.ui_state.preview_pdf_texture.clear();
+    }
     match &state.tabs.active_tab().kind {
         TabKind::Explorer => {
-            if state.is_preview_visible() {
+            if preview_shown {
                 let max = (rect.width() * 0.7).max(PREVIEW_MIN_WIDTH);
                 let _ = Panel::right("preview")
                     .resizable(true)

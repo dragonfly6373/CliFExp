@@ -10,6 +10,7 @@ use clifexp_platform::print::{
 };
 use clifexp_platform::vfs::VPath;
 use clifexp_render::classify::{OpenTarget, check_image_size_guard, classify_by_extension};
+use clifexp_render::pdf::MAX_RASTER_DIM;
 
 use crate::event::{AppEvent, Effect, OpenAs};
 use crate::preview::PreviewContent;
@@ -323,6 +324,19 @@ fn update_event(state: &mut AppState, event: AppEvent) -> Vec<Effect> {
             }
             Vec::new()
         }
+        AppEvent::PreviewTextureLimit(side) => {
+            let side = side.clamp(256, MAX_RASTER_DIM);
+            if state.explorer.preview.max_texture_side != side {
+                state.explorer.preview.max_texture_side = side;
+                if matches!(
+                    state.explorer.preview.content,
+                    Some(PreviewContent::PdfPage { .. })
+                ) {
+                    schedule_preview(state, true);
+                }
+            }
+            Vec::new()
+        }
         AppEvent::SetDocView { host, mode } => {
             doc_hosts::set_view(state, host, doc_hosts::ViewRequest::Set(mode))
         }
@@ -339,7 +353,13 @@ fn update_event(state: &mut AppState, event: AppEvent) -> Vec<Effect> {
             width_centipt,
             height_centipt,
             pixels_per_point_milli,
-        } => doc_hosts::window_pdf_viewport(state, id, width_centipt, height_centipt, pixels_per_point_milli),
+            max_texture_side,
+        } => doc_hosts::window_pdf_viewport(
+            state,
+            id,
+            (width_centipt, height_centipt, pixels_per_point_milli),
+            max_texture_side,
+        ),
         AppEvent::DocTabPdfViewport {
             id,
             width_centipt,
@@ -583,6 +603,7 @@ fn handle_tick(state: &mut AppState) -> Vec<Effect> {
                 pdf_preview_px: state
                     .windows_supported
                     .then(|| state.explorer.preview.pixel_width.max(320)),
+                pdf_max_side: state.explorer.preview.max_texture_side,
             });
         }
     }
@@ -6659,6 +6680,79 @@ mod tests {
             Some(Effect::LoadDir { path, .. }) if path.path == Path::new("/home/alice/docs")
         ));
         assert_eq!(state.explorer.pending_select.as_deref(), Some("architecture.pdf"));
+    }
+
+    #[test]
+    fn preview_texture_limit_is_kept_within_sane_bounds() {
+        let mut state = new_state();
+        assert_eq!(
+            state.explorer.preview.max_texture_side,
+            crate::pdf_raster::PDF_DEFAULT_TEXTURE_SIDE
+        );
+        for (reported, kept) in [(100, 256), (4096, 4096), (99_999, 8192)] {
+            let _ = update(&mut state, AppEvent::PreviewTextureLimit(reported));
+            assert_eq!(state.explorer.preview.max_texture_side, kept);
+        }
+    }
+
+    #[test]
+    fn desktop_window_viewport_event_carries_the_texture_limit_into_the_raster_scale() {
+        use crate::pdf_raster::{PageSizePt, PdfDocumentInfo};
+        use crate::state::PdfZoom;
+
+        let mut state = desktop_state();
+        state.explorer.entries.push(dummy_entry("big.pdf"));
+        let open_effects = open_window_at(&mut state, 10);
+        let (id, req) = open_effects
+            .iter()
+            .find_map(|eff| match eff {
+                Effect::OpenPdfRaster {
+                    host: DocHost::Window(id),
+                    req,
+                    ..
+                } => Some((*id, *req)),
+                _ => None,
+            })
+            .expect("OpenPdfRaster emitted");
+        let _ = update(
+            &mut state,
+            AppEvent::PdfOpened {
+                host: DocHost::Window(id),
+                req,
+                result: Ok(PdfDocumentInfo {
+                    page_sizes: vec![PageSizePt::from_pt(1000.0, 1000.0)],
+                    outline: Vec::new(),
+                }),
+            },
+        );
+        let _ = update(
+            &mut state,
+            AppEvent::DocWindowPdfZoom {
+                id,
+                zoom: PdfZoom::Percent(400),
+            },
+        );
+        let mut scale_for = |side: u32| {
+            let effects = update(
+                &mut state,
+                AppEvent::DocWindowPdfViewport {
+                    id,
+                    width_centipt: 120_000,
+                    height_centipt: 90_000,
+                    pixels_per_point_milli: 2000,
+                    max_texture_side: side,
+                },
+            );
+            effects.iter().find_map(|eff| match eff {
+                Effect::RenderPdfPages { requests, .. } => requests.first().map(|r| r.scale_milli),
+                _ => None,
+            })
+        };
+        let small = scale_for(2048).expect("a render request for the first limit");
+        let large = scale_for(4096).expect("a render request after the limit grows");
+        assert!(small <= 2048, "{small}");
+        assert!(large > small && large <= 4096, "{small} {large}");
+        assert_eq!(scale_for(4096), None);
     }
 
     #[test]

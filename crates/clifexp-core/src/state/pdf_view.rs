@@ -1,9 +1,12 @@
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
-use clifexp_render::pdf::{PageRenderResult, PageRotation, PdfOutlineItem};
+use clifexp_render::pdf::{MAX_RASTER_DIM, PageRenderResult, PageRotation, PdfOutlineItem};
 
-use crate::pdf_raster::{PageSizePt, PdfDocumentInfo, PdfPageRequest, clamped_scale_milli};
+use crate::pdf_raster::{
+    DESKTOP_PDF_CACHE_BYTES, PDF_DEFAULT_TEXTURE_SIDE, PDF_PAGE_BUDGET_DIVISOR, PageSizePt, PdfDocumentInfo,
+    PdfPageRequest, RasterLimits, TUI_PDF_CACHE_BYTES, clamped_scale_milli,
+};
 use crate::state::req::{ReqId, ReqSlot};
 
 /// Minimum explicit PDF zoom percentage.
@@ -27,7 +30,14 @@ pub const PDF_SCROLL_STEP: f32 = 48.0;
 /// Default canvas viewport size in centipoints before the window reports its real size.
 pub const DEFAULT_PDF_VIEWPORT_CENTIPT: (u32, u32) = (86_000, 62_000);
 
-const KEEP_PAGE_MARGIN: usize = 4;
+/// Pages kept beside the visible ones, equal to the prefetch distance.
+pub const PDF_PREFETCH_PAGES: usize = 1;
+
+/// Thumbnails kept beside the visible thumbnail range.
+pub const PDF_THUMB_KEEP_MARGIN: usize = 4;
+
+const DEFAULT_THUMB_RANGE: (usize, usize) = (0, 10);
+const MIN_TEXTURE_SIDE: u32 = 256;
 
 /// Zoom mode of a PDF document in Page view.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
@@ -201,6 +211,12 @@ pub struct PdfViewState {
     pub scroll_revision: u64,
     #[doc = "Whether this host shows one page at a time (TUI) instead of continuous scroll."]
     pub single_page: bool,
+    #[doc = "Largest raster side in pixels the renderer accepts as a texture, as reported by the UI."]
+    pub max_texture_side: u32,
+    #[doc = "Largest raster of one page in bytes: a quarter of the worker cache budget."]
+    pub max_page_bytes: usize,
+    #[doc = "Set when a bitmap left this view since the last [`PdfViewState::take_released`]."]
+    released: bool,
 }
 
 impl Default for PdfViewState {
@@ -233,6 +249,9 @@ impl PdfViewState {
             thumb_range: None,
             scroll_revision: 0,
             single_page: false,
+            max_texture_side: PDF_DEFAULT_TEXTURE_SIDE,
+            max_page_bytes: DESKTOP_PDF_CACHE_BYTES / PDF_PAGE_BUDGET_DIVISOR,
+            released: false,
         }
     }
 
@@ -242,6 +261,8 @@ impl PdfViewState {
         Self {
             zoom: PdfZoom::FitPage,
             single_page: true,
+            max_texture_side: MAX_RASTER_DIM,
+            max_page_bytes: TUI_PDF_CACHE_BYTES / PDF_PAGE_BUDGET_DIVISOR,
             ..Self::new()
         }
     }
@@ -390,22 +411,31 @@ impl PdfViewState {
             if !self.thumb_req.is_current(req) || rotation != self.rotation {
                 return false;
             }
-            let _ = self.thumbnails.insert(page, result);
+            self.released |= self.thumbnails.insert(page, result).is_some();
+            self.prune_thumbnails();
             return true;
         }
         if !self.page_req.is_current(req) || rotation != self.rotation {
             return false;
         }
-        let _ = self.rendered_pages.insert(
-            page,
-            CachedPdfPage {
-                scale_milli,
-                rotation,
-                result,
-            },
-        );
+        self.released |= self
+            .rendered_pages
+            .insert(
+                page,
+                CachedPdfPage {
+                    scale_milli,
+                    rotation,
+                    result,
+                },
+            )
+            .is_some();
         self.prune_rendered();
         true
+    }
+
+    #[doc = "Whether a bitmap was dropped or replaced since the last call; clears the flag."]
+    pub fn take_released(&mut self) -> bool {
+        std::mem::take(&mut self.released)
     }
 
     /// Computes vertical page positions, total document height and widest line width in logical points.
@@ -515,7 +545,45 @@ impl PdfViewState {
         let rotated = size.rotated(self.rotation);
         let logical = self.page_scale(rotated);
         let raster = logical * self.pixels_per_point().max(0.5);
-        Some(clamped_scale_milli(rotated, raster))
+        Some(clamped_scale_milli(rotated, raster, self.raster_limits()))
+    }
+
+    #[doc = "Pixel side and byte limits every raster of this view must stay within."]
+    #[must_use]
+    pub fn raster_limits(&self) -> RasterLimits {
+        RasterLimits::new(self.max_texture_side, self.max_page_bytes)
+    }
+
+    #[doc = "Sets the largest texture side the renderer accepts; returns true when the raster scale may change."]
+    pub fn set_texture_limit(&mut self, side: u32) -> bool {
+        let side = side.clamp(MIN_TEXTURE_SIDE, MAX_RASTER_DIM);
+        if side == self.max_texture_side {
+            return false;
+        }
+        self.max_texture_side = side;
+        true
+    }
+
+    #[doc = "Thumbnail range the list last reported, or the first screenful before it reports."]
+    #[must_use]
+    pub fn thumb_window(&self) -> (usize, usize) {
+        self.thumb_range.unwrap_or(DEFAULT_THUMB_RANGE)
+    }
+
+    #[doc = "Records the visible thumbnail range and drops thumbnails far outside it."]
+    pub fn set_thumb_range(&mut self, start: usize, end: usize) {
+        self.thumb_range = Some((start, end));
+        self.prune_thumbnails();
+    }
+
+    #[doc = "Drops thumbnail bitmaps further than the keep margin from the visible thumbnail range."]
+    pub fn prune_thumbnails(&mut self) {
+        let (start, end) = self.thumb_window();
+        let low = start.saturating_sub(PDF_THUMB_KEEP_MARGIN);
+        let high = end.saturating_add(PDF_THUMB_KEEP_MARGIN);
+        let before = self.thumbnails.len();
+        self.thumbnails.retain(|&page, _| page >= low && page < high);
+        self.released |= self.thumbnails.len() != before;
     }
 
     /// Visible pages ±1 that are missing or stale at the current zoom and rotation, visible pages first.
@@ -528,11 +596,13 @@ impl PdfViewState {
         for page in first..=last {
             ordered.push(page);
         }
-        if last + 1 < self.page_sizes.len() {
-            ordered.push(last + 1);
-        }
-        if let Some(prev) = first.checked_sub(1) {
-            ordered.push(prev);
+        for distance in 1..=PDF_PREFETCH_PAGES {
+            if last + distance < self.page_sizes.len() {
+                ordered.push(last + distance);
+            }
+            if let Some(prev) = first.checked_sub(distance) {
+                ordered.push(prev);
+            }
         }
         let mut requests = Vec::new();
         for page in ordered {
@@ -554,14 +624,16 @@ impl PdfViewState {
         requests
     }
 
-    /// Drops rendered page bitmaps far outside the visible viewport to bound per-window memory.
+    /// Drops rendered page bitmaps outside the visible pages and the prefetch band to bound per-window memory.
     pub fn prune_rendered(&mut self) {
         let Some((first, last)) = self.visible_range() else {
             return;
         };
-        let low = first.saturating_sub(KEEP_PAGE_MARGIN);
-        let high = last.saturating_add(KEEP_PAGE_MARGIN);
+        let low = first.saturating_sub(PDF_PREFETCH_PAGES);
+        let high = last.saturating_add(PDF_PREFETCH_PAGES);
+        let before = self.rendered_pages.len();
         self.rendered_pages.retain(|&page, _| page >= low && page <= high);
+        self.released |= self.rendered_pages.len() != before;
     }
 
     fn center_anchor(&self) -> Option<(usize, f32)> {

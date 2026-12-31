@@ -1031,6 +1031,8 @@ pub struct PreviewState {
     pub cols: usize,
     /// Pixel width of the pane reported by the desktop for PDF first-page raster previews.
     pub pixel_width: u32,
+    /// Largest texture side the desktop renderer accepts for the pane's PDF first-page raster.
+    pub max_texture_side: u32,
 }
 
 /// Columns of the TUI preview pane in a viewport `width` cells wide (40%).
@@ -1224,6 +1226,7 @@ impl ExplorerState {
                 doc: DocView::new(ViewMode::Formatted),
                 cols: 0,
                 pixel_width: 0,
+                max_texture_side: crate::pdf_raster::PDF_DEFAULT_TEXTURE_SIDE,
             },
             row_cache: RefCell::new(None),
             matcher: RefCell::new(None),

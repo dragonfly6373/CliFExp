@@ -108,14 +108,18 @@ impl EffectRuntime {
         let mut registry = EffectRegistry::<Effect, AppEvent>::new();
         registry.register(LoadDirHandler::new(Arc::clone(vfs)));
         registry.register(git_handler);
-        registry.register(LoadPreviewHandler::new(Arc::clone(vfs)));
+        let pdf_handler = PdfRasterHandler::new(Arc::clone(vfs), pdf_cache_bytes);
+        registry.register(LoadPreviewHandler::with_pdf_cache(
+            Arc::clone(vfs),
+            pdf_handler.cache(),
+        ));
         registry.register(ClassifyOpenHandler::new(Arc::clone(vfs)));
         registry.register(ListCompletionsHandler::new(Arc::clone(vfs)));
         registry.register(CountChildrenHandler::new(Arc::clone(vfs)));
         registry.register(RunCommandHandler::new(Arc::clone(vfs)));
         registry.register(SearchHomeHandler::new(Arc::clone(vfs)));
         registry.register(RenderDocHandler::new(Arc::clone(vfs)));
-        registry.register(PdfRasterHandler::new(Arc::clone(vfs), pdf_cache_bytes));
+        registry.register(pdf_handler);
         registry.register(ExportTextHandler::new(Arc::clone(vfs)));
         registry.register(SaveSettingsHandler);
         registry.register(OpenUrlHandler);
@@ -213,6 +217,7 @@ impl EffectRuntime {
             | Effect::ExportText { .. }
             | Effect::SaveSettings { .. }
             | Effect::OpenUrl(_)
+            | Effect::TrimPdfCache
             | Effect::ProbePrintService
             | Effect::PrintViaPortal { .. }
             | Effect::ListPrinters { .. }
