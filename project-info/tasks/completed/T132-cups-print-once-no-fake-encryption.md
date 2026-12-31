@@ -8,7 +8,7 @@
 - **Local Specs & ADRs:** project-info/adr/0027 §4 (amended), project-info/adr/0028, project-info/specs/command-language.md,
   project-info/specs/ui-layout-and-state.md, project-info/INSTRUCTIONS.md
 - **Depends on:** T130
-- **Status:** Done, awaiting user review
+- **Status:** Completed (2026-12-31, user approved)
 - **Touches:** `crates/clifexp-platform/src/print.rs`, `crates/clifexp-platform/src/print_stub.rs`,
   `crates/clifexp-core/src/{print.rs,state/types.rs,state/update.rs}`, `crates/clifexp/src/os/print.rs`,
   `crates/clifexp/src/ui/dialogs.rs`, `project-info/{adr,specs,plans,tasks}/**`
@@ -113,4 +113,5 @@ refuses encrypted-looking configurations instead of sending plain text.
     print unavailable until restart (the portal itself is not retried).
   - `127.0.0.0/8` and `::1` count as loopback.
   - THIRD-PARTY-NOTICES.md is out of date; known and out of scope.
-- **Next:** user review; on approval move this file to `project-info/tasks/completed/` and tick T132 in the plan.
+- **Closed (2026-12-31):** the user approved T132; moved to `project-info/tasks/completed/` and ticked in
+  `project-info/plans/v1.1-desktop-shell.md`.
