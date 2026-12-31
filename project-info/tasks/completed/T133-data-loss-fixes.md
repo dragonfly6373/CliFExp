@@ -9,7 +9,7 @@
   project-info/specs/filesystem-platform.md §8, project-info/specs/command-language.md,
   project-info/specs/configuration.md §3, project-info/specs/ui-layout-and-state.md
 - **Depends on:** T132
-- **Status:** Done, awaiting user review
+- **Status:** Completed (2026-12-31, user approved)
 - **Touches:** `crates/clifexp-engine/src/builtins/fileops.rs`, `crates/clifexp-engine/tests/fileops.rs`,
   `crates/clifexp-core/src/state/{update.rs,types.rs}`, `crates/clifexp-core/tests/trash_command.rs`,
   `crates/clifexp-platform/src/bookmarks.rs`, `crates/clifexp/src/app.rs`, `project-info/{specs,plans,tasks}/**`
@@ -88,3 +88,5 @@ saving over an unreadable `bookmarks.toml`.
     message in `AppState::report_bookmarks_error`, both tested.
   - A sidebar list loaded empty at startup because of an unreadable file stays empty until a change succeeds.
   - A dangling symlink at the bookmarks path still counts as missing (out of scope, as are locking and symlinked files).
+- **Closed (2026-12-31):** the user approved T133; moved to `project-info/tasks/completed/` and ticked in
+  `project-info/plans/v1.1-desktop-shell.md`.
