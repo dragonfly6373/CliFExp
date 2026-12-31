@@ -74,7 +74,7 @@ in `crates/clifexp/src/shell.rs`.
   - **Document windows as built (T074, `crates/clifexp/src/ui/doc_window.rs`; PDF Page view T129, `crates/clifexp/src/ui/pdf_page_view.rs`):** one immediate viewport per document, 960×720
     logical px by default (minimum 360×240), titled `<file> — clifexp`. Opening a document that already has a window focuses it;
     at most 8 windows, counted together with image windows (the 9th gives `too many windows`). Regions: a header (title, parent folder, find button, `⋮`
-    menu with Reload `r`, Print… `Ctrl+P` (PDF documents, T130; disabled with `no print service (portal or CUPS)` when neither portal nor CUPS is available), Export as Text… (PDF documents, T056), Copy Path, Show in Explorer, Close `q`; for PDFs a left-aligned
+    menu with Reload `r`, Print… `Ctrl+P` (PDF documents, T130; disabled with `no print service (portal or CUPS)` when neither portal nor CUPS is available, or with the real reason when the CUPS configuration is refused or CUPS answers an HTTP error; the CUPS fallback dialog shows the host and `not encrypted` for a remote TCP server, adr/0028), Export as Text… (PDF documents, T056), Copy Path, Show in Explorer, Close `q`; for PDFs a left-aligned
     `Page | Text` switch plus `-` / zoom menu / `+` / rotate controls in Page mode), the find bar under it
     (`/`; `Enter`/`Shift+Enter` next/previous, `Esc` closes; in PDF Page view shows `match i/n · Page p` and jumps to the match's page),
     the `CONTENTS` panel on the right (`t`, only when the window is at least 720 px wide; for PDFs shows `/Outlines` with an `Outline | Pages`
@@ -173,7 +173,7 @@ drop columns in this order: perms, mtime, size.
   1. **Open** (`Enter`) · **Open in New Window** (images) · **Open With…** (files only; XDG Portal `OpenURI` on Linux, disabled with `needs xdg-desktop-portal` when unavailable)
   2. **Cut** (`Ctrl+X`) · **Copy** (`Ctrl+C`) — staged on the OS file clipboard (`x-special/gnome-copied-files`, `text/uri-list`, `text/plain` on Linux)
   3. **Move to Trash** (`Delete`, via engine `rm` keeping `trash_fallback`)
-  4. **Set as Background** (supported images only: png/jpg/bmp everywhere, webp on Linux/macOS; Linux portal preview or confirmation prompt elsewhere) · **Print…** (`Ctrl+P`, PDFs only, T130; XDG Portal `Print` with CUPS IPP fallback dialog, disabled with `no print service (portal or CUPS)` when neither is available) · **Add to Bookmarks** (folders only)
+  4. **Set as Background** (supported images only: png/jpg/bmp everywhere, webp on Linux/macOS; Linux portal preview or confirmation prompt elsewhere) · **Print…** (`Ctrl+P`, PDFs only, T130; XDG Portal `Print` with CUPS IPP fallback dialog, disabled with `no print service (portal or CUPS)` when neither is available, or with the real reason when the CUPS configuration is refused, adr/0028) · **Add to Bookmarks** (folders only)
   5. **Properties** (`Alt+Enter`, the pinned pane)
   `Esc` or a click outside closes it; keys go to the menu while it is open. The wheel scrolls without moving the cursor. Mouse back/forward buttons (X1/X2) step through directory history.
 - **Grid view:** a virtualized tile grid with the same click, double-click and Git badge behaviour, rounded tile selection with the same tokens and focus ring, and icons sized by density. The cursor is still a flat index.

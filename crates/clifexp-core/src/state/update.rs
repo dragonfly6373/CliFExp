@@ -821,6 +821,7 @@ fn printers_listed(
             title,
             printers: list.printers,
             host: list.host,
+            endpoint: list.endpoint,
             selected_printer: 0,
             copies: 1,
             page_range: String::new(),
@@ -831,12 +832,16 @@ fn printers_listed(
     }
     let printer = list.printers[0].name.clone();
     let host = list.host;
+    let endpoint = list.endpoint;
     state.overlay = Overlay::Confirm(ConfirmState {
         prompt: format!("Print {title} on {printer} ({host})? (y/n)"),
         action: ConfirmAction::Print {
             path,
             title,
-            options: PrintJobOptions::single_copy(printer),
+            options: PrintJobOptions {
+                endpoint,
+                ..PrintJobOptions::single_copy(printer)
+            },
             host,
         },
     });
@@ -889,6 +894,7 @@ fn print_finished(
             state.print_availability = Some(Err(msg.clone()));
             print_error(state, msg)
         }
+        Err(err @ PrintError::Uncertain { .. }) => print_error(state, err.message().to_owned()),
         Err(err) => print_error(state, format!("print: {}", err.message())),
     }
 }
@@ -7212,6 +7218,7 @@ mod tests {
                 result: Ok(PrinterList {
                     printers: printers.clone(),
                     host: "workstation".to_owned(),
+                    endpoint: None,
                 }),
             },
         );
@@ -7257,6 +7264,7 @@ mod tests {
                 result: Ok(PrinterList {
                     printers,
                     host: "prod-box".to_owned(),
+                    endpoint: None,
                 }),
             },
         );
@@ -7282,6 +7290,149 @@ mod tests {
             unavail.status.message.as_ref().map(|m| m.text.as_str()),
             Some(NO_PRINT_SERVICE)
         );
+    }
+
+    #[test]
+    fn uncertain_and_failed_prints_keep_print_available_and_show_the_message() {
+        let pdf = PathBuf::from("/docs/report.pdf");
+        for (error, expected) in [
+            (
+                PrintError::uncertain(42),
+                "Job 42 may have printed. Check the queue before retrying",
+            ),
+            (
+                PrintError::Failed("Not printed: CUPS answered HTTP 403 Forbidden".to_owned()),
+                "print: Not printed: CUPS answered HTTP 403 Forbidden",
+            ),
+        ] {
+            let mut state = AppState::new(PathBuf::from("/docs"));
+            state.windows_supported = true;
+            state.print_availability = Some(Ok(PrintBackendKind::Cups));
+            let effects = update(
+                &mut state,
+                AppEvent::PrintFinished {
+                    path: pdf.clone(),
+                    title: "report.pdf".to_owned(),
+                    via_portal: false,
+                    result: Err(error),
+                },
+            );
+            assert!(effects.is_empty());
+            assert_eq!(state.print_availability, Some(Ok(PrintBackendKind::Cups)));
+            assert_eq!(
+                state.status.message.as_ref().map(|m| m.text.as_str()),
+                Some(expected)
+            );
+        }
+
+        let mut state = AppState::new(PathBuf::from("/docs"));
+        state.windows_supported = true;
+        state.print_availability = Some(Ok(PrintBackendKind::Cups));
+        let _ = update(
+            &mut state,
+            AppEvent::PrintersListed {
+                path: pdf,
+                title: "report.pdf".to_owned(),
+                result: Err(PrintError::Failed("CUPS answered HTTP 403 Forbidden".to_owned())),
+            },
+        );
+        assert_eq!(state.print_availability, Some(Ok(PrintBackendKind::Cups)));
+        assert_eq!(
+            state.status.message.as_ref().map(|m| m.text.as_str()),
+            Some("print: CUPS answered HTTP 403 Forbidden")
+        );
+    }
+
+    #[test]
+    fn refused_cups_configuration_reaches_the_user_instead_of_no_print_service() {
+        use clifexp_platform::print::ENCRYPTION_UNSUPPORTED;
+
+        let pdf = PathBuf::from("/docs/report.pdf");
+        let mut state = AppState::new(PathBuf::from("/docs"));
+        state.windows_supported = true;
+        let _ = update(
+            &mut state,
+            AppEvent::PrintAvailability(Err(ENCRYPTION_UNSUPPORTED.to_owned())),
+        );
+        let _ = update(&mut state, AppEvent::PrintFile(pdf.clone()));
+        assert_eq!(
+            state.status.message.as_ref().map(|m| m.text.as_str()),
+            Some(ENCRYPTION_UNSUPPORTED)
+        );
+
+        let mut state = AppState::new(PathBuf::from("/docs"));
+        state.windows_supported = true;
+        state.print_availability = Some(Ok(PrintBackendKind::Cups));
+        let _ = update(
+            &mut state,
+            AppEvent::PrintersListed {
+                path: pdf,
+                title: "report.pdf".to_owned(),
+                result: Err(PrintError::Unavailable(ENCRYPTION_UNSUPPORTED.to_owned())),
+            },
+        );
+        assert_eq!(
+            state.status.message.as_ref().map(|m| m.text.as_str()),
+            Some(ENCRYPTION_UNSUPPORTED)
+        );
+        assert_eq!(
+            state.print_availability,
+            Some(Err(ENCRYPTION_UNSUPPORTED.to_owned()))
+        );
+    }
+
+    #[test]
+    fn tui_confirmation_and_desktop_dialog_say_not_encrypted_and_carry_the_endpoint() {
+        use clifexp_platform::print::{CupsEndpoint, PrinterInfo, PrinterState};
+
+        let endpoint = CupsEndpoint::Tcp {
+            host: "print.example".to_owned(),
+            port: 631,
+        };
+        let listed = || AppEvent::PrintersListed {
+            path: PathBuf::from("/docs/report.pdf"),
+            title: "report.pdf".to_owned(),
+            result: Ok(PrinterList {
+                printers: vec![PrinterInfo {
+                    name: "Office_Laser".to_owned(),
+                    info: String::new(),
+                    is_default: true,
+                    accepting_jobs: true,
+                    state: PrinterState::Idle,
+                }],
+                host: "print.example, not encrypted".to_owned(),
+                endpoint: Some(CupsEndpoint::Tcp {
+                    host: "print.example".to_owned(),
+                    port: 631,
+                }),
+            }),
+        };
+
+        let mut tui = AppState::new(PathBuf::from("/docs"));
+        tui.windows_supported = false;
+        let _ = update(&mut tui, listed());
+        let Overlay::Confirm(confirm) = &tui.overlay else {
+            panic!("expected TUI print confirm overlay");
+        };
+        assert_eq!(
+            confirm.prompt,
+            "Print report.pdf on Office_Laser (print.example, not encrypted)? (y/n)"
+        );
+        let confirmed = update(
+            &mut tui,
+            AppEvent::Key(KeyInput::new(KeyCode::Char('y'), KeyModifiers::NONE)),
+        );
+        let [Effect::PrintViaCups { options, .. }] = confirmed.as_slice() else {
+            panic!("expected one PrintViaCups effect");
+        };
+        assert_eq!(options.endpoint, Some(endpoint.clone()));
+
+        let mut desktop = AppState::new(PathBuf::from("/docs"));
+        desktop.windows_supported = true;
+        let _ = update(&mut desktop, listed());
+        let dialog = desktop.print_dialog.as_ref().expect("dialog");
+        assert_eq!(dialog.host, "print.example, not encrypted");
+        assert_eq!(dialog.endpoint, Some(endpoint));
     }
 
     #[test]

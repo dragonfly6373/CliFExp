@@ -11,7 +11,7 @@ use clifexp_platform::git::{GitBadge, GitRepoStatus};
 use clifexp_platform::listing::{ListOptions, is_dir_like};
 use clifexp_platform::meta::Entry;
 use clifexp_platform::path::normalize_user_path;
-use clifexp_platform::print::{PrintBackendKind, PrintJobOptions, PrinterInfo};
+use clifexp_platform::print::{CupsEndpoint, PrintBackendKind, PrintJobOptions, PrinterInfo};
 use clifexp_platform::vfs::VPath;
 use clifexp_render::doc::StyledDoc;
 use clifexp_render::text;
@@ -306,6 +306,8 @@ pub struct PrintDialogState {
     pub printers: Vec<PrinterInfo>,
     /// Target CUPS host name.
     pub host: String,
+    /// CUPS endpoint that supplied the printer list.
+    pub endpoint: Option<CupsEndpoint>,
     /// Index of the selected printer in `printers`.
     pub selected_printer: usize,
     /// Number of copies to print.
