@@ -36,7 +36,7 @@ check it against `SHA256SUMS` (`sha256sum -c SHA256SUMS --ignore-missing`).
 Unpack the archive and put the binaries on your `PATH`. Every archive includes this README, both license files and
 `THIRD-PARTY-NOTICES.md`. The desktop app loads X11 or Wayland and OpenGL at run time; no other package is needed.
 
-macOS and Windows have no release archives in v1.1. The code builds and its tests run on both in CI, but the apps have not
+macOS and Windows have no release archives in v1.1. CI does not pass on either of them yet, and the apps have not
 been checked there; building from source on them is at your own risk. The desktop features that talk to the operating system
 (file clipboard shared with other apps, Open With…, Set as Background, PDF printing) are implemented for Linux only.
 

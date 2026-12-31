@@ -72,3 +72,10 @@ Close v1.1:
   2. The first run of `release.yml` (four Linux targets), `ci.yml` and the user's approval of the v1.1.0 tag are open. Nothing was tagged or pushed.
   3. I did not re-run `smoke-tui.py` and the desktop checks; the user may want them run on a machine with tmux and Xvfb before tagging.
 - **Next:** user review; then the orchestrator's release builds and the tag.
+### 2026-12-31 (orchestrator acceptance)
+- **Verified:** 955 tests passed, 0 failed, 1 ignored; clippy, fmt, dependency direction, links, notices, traceability (81 cited, 0 missing)
+  and cargo-deny (bans, licenses, sources) ok. Release builds of 1.1.0: static `clifexp-tui` x86_64 13.80 MiB and aarch64 11.99 MiB,
+  desktop x86_64 glibc only; `check-static.sh` ok on all three; `cargo publish --workspace --dry-run` packages all six crates.
+  `scripts/smoke-tui.py` on the x86_64 musl release binary, on the host with tmux: 32/32.
+- **Changed:** the README no longer says that CI builds and tests macOS and Windows; both fail at clippy on the last `main` run.
+- **Not run:** the desktop app in a real window (no Xvfb) and the aarch64 desktop build (built by `release.yml`).
