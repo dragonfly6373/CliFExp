@@ -20,6 +20,11 @@ use clifexp_platform::vfs::{
 struct Hooks {
     exdev: bool,
     cancel_after_read: Option<Arc<AtomicBool>>,
+    fail_read_of: Option<String>,
+    size_skew_of: Option<String>,
+    fail_final_rename: bool,
+    fail_rename_into_missing: bool,
+    dir_over_dir_denied: bool,
 }
 
 struct HookFs {
@@ -60,9 +65,26 @@ impl VirtualFs for HookFs {
         self.inner.metadata(p)
     }
     fn symlink_metadata(&self, p: &Path) -> io::Result<VMetadata> {
-        self.inner.symlink_metadata(p)
+        let mut meta = self.inner.symlink_metadata(p)?;
+        if self
+            .hooks
+            .size_skew_of
+            .as_deref()
+            .is_some_and(|name| p.ends_with(name))
+        {
+            meta.size += 1;
+        }
+        Ok(meta)
     }
     fn open_read(&self, p: &Path) -> io::Result<Box<dyn ReadSeek + Send>> {
+        if self
+            .hooks
+            .fail_read_of
+            .as_deref()
+            .is_some_and(|name| p.ends_with(name))
+        {
+            return Err(io::Error::other("injected read failure"));
+        }
         let inner = self.inner.open_read(p)?;
         Ok(match &self.hooks.cancel_after_read {
             Some(flag) => Box::new(CancellingReader {
@@ -76,9 +98,25 @@ impl VirtualFs for HookFs {
         self.inner.create_write(p, opts)
     }
     fn rename(&self, from: &Path, to: &Path) -> io::Result<()> {
-        let is_part = from.to_string_lossy().ends_with(".clifexp-part");
-        if self.hooks.exdev && !is_part {
+        let own = from.to_string_lossy().contains(".clifexp-");
+        if self.hooks.exdev && !own {
             return Err(io::Error::from(io::ErrorKind::CrossesDevices));
+        }
+        if own && from.to_string_lossy().contains(".clifexp-tmp-") {
+            if self.hooks.fail_final_rename {
+                return Err(io::Error::other("injected rename failure"));
+            }
+            if self.hooks.fail_rename_into_missing && self.inner.symlink_metadata(to).is_err() {
+                return Err(io::Error::other("injected rename failure"));
+            }
+            if self.hooks.dir_over_dir_denied
+                && self
+                    .inner
+                    .symlink_metadata(to)
+                    .is_ok_and(|meta| matches!(meta.kind, EntryKind::Dir))
+            {
+                return Err(io::Error::from(io::ErrorKind::PermissionDenied));
+            }
         }
         self.inner.rename(from, to)
     }
@@ -407,6 +445,390 @@ fn mv_falls_back_to_copy_and_delete_across_devices() {
             },
         ]
     );
+}
+
+fn exdev_ctx(root: &Path, hooks: Hooks) -> ExecContext {
+    let fs = HookFs {
+        inner: LocalFs,
+        hooks: Hooks { exdev: true, ..hooks },
+    };
+    ctx_with(root, Arc::new(fs), &[Choice::Yes]).0
+}
+
+fn remove_all(path: &Path) {
+    let children: Vec<VDirEntry> = LocalFs.read_dir(path).unwrap().map(Result::unwrap).collect();
+    for child in children {
+        if matches!(
+            LocalFs.symlink_metadata(&child.path).unwrap().kind,
+            EntryKind::Dir
+        ) {
+            remove_all(&child.path);
+        } else {
+            LocalFs.remove_file(&child.path).unwrap();
+        }
+    }
+    LocalFs.remove_dir(path).unwrap();
+}
+
+fn leftovers(dir: &Path) -> Vec<String> {
+    let mut found = Vec::new();
+    let mut stack = vec![dir.to_path_buf()];
+    while let Some(next) = stack.pop() {
+        for entry in LocalFs.read_dir(&next).unwrap() {
+            let entry = entry.unwrap();
+            if entry.name.contains(".clifexp-") {
+                found.push(entry.path.display().to_string());
+            }
+            if matches!(
+                LocalFs.symlink_metadata(&entry.path).unwrap().kind,
+                EntryKind::Dir
+            ) {
+                stack.push(entry.path);
+            }
+        }
+    }
+    found
+}
+
+fn assert_no_temp_leak(outcome: &CommandOutcome) {
+    let all: Vec<&String> = outcome
+        .stdout
+        .iter()
+        .chain(&outcome.stderr)
+        .chain(&outcome.warnings)
+        .collect();
+    assert!(all.iter().all(|line| !line.contains(".clifexp-")), "{all:?}");
+    for op in ops(outcome) {
+        let text = format!("{op:?}");
+        assert!(!text.contains(".clifexp-"), "{text}");
+    }
+}
+
+fn dest_tree() -> TempDir {
+    let dir = tree();
+    dir.child("dst/keep.txt").write_str("keep").unwrap();
+    dir.child("dst/a.txt").write_str("old-a").unwrap();
+    dir.child("dst/src/old.txt").write_str("old").unwrap();
+    dir
+}
+
+#[test]
+fn cross_device_copy_failure_midway_keeps_source_and_destination() {
+    let dir = dest_tree();
+    let root = dir.path();
+    dir.child("src2/first.txt").write_str("f").unwrap();
+    dir.child("src2/second.txt").write_str("s").unwrap();
+    dir.child("dst/src2").create_dir_all().unwrap();
+    let ctx = exdev_ctx(
+        root,
+        Hooks {
+            fail_read_of: Some("second.txt".into()),
+            ..Hooks::default()
+        },
+    );
+    let outcome = execute("mv -f src2 dst", &ctx);
+    assert!(matches!(outcome.status, Status::Err(_)), "{:?}", outcome.stderr);
+    assert_eq!(read(&root.join("src2/first.txt")), "f");
+    assert_eq!(read(&root.join("src2/second.txt")), "s");
+    assert!(matches!(
+        LocalFs.symlink_metadata(&root.join("dst/src2")).unwrap().kind,
+        EntryKind::Dir
+    ));
+    assert_eq!(LocalFs.read_dir(&root.join("dst/src2")).unwrap().count(), 0);
+    assert!(leftovers(root).is_empty(), "{:?}", leftovers(root));
+    assert!(ops(&outcome).is_empty());
+    assert_no_temp_leak(&outcome);
+}
+
+#[test]
+fn cross_device_file_copy_failure_keeps_existing_destination_file() {
+    let dir = dest_tree();
+    let root = dir.path();
+    let ctx = exdev_ctx(
+        root,
+        Hooks {
+            fail_read_of: Some("a.txt".into()),
+            ..Hooks::default()
+        },
+    );
+    let outcome = execute("mv -f a.txt dst", &ctx);
+    assert!(matches!(outcome.status, Status::Err(_)));
+    assert_eq!(read(&root.join("a.txt")), "alpha");
+    assert_eq!(read(&root.join("dst/a.txt")), "old-a");
+    assert!(leftovers(root).is_empty());
+    assert_no_temp_leak(&outcome);
+}
+
+#[test]
+fn cross_device_cancel_midway_keeps_source_and_destination() {
+    let dir = dest_tree();
+    let root = dir.path();
+    let flag = Arc::new(AtomicBool::new(false));
+    let fs = HookFs {
+        inner: LocalFs,
+        hooks: Hooks {
+            exdev: true,
+            cancel_after_read: Some(Arc::clone(&flag)),
+            ..Hooks::default()
+        },
+    };
+    let (mut ctx, _) = ctx_with(root, Arc::new(fs), &[Choice::Yes]);
+    ctx.cancel = flag;
+    let outcome = execute("mv -f a.txt dst", &ctx);
+    assert_eq!(outcome.stderr, vec!["mv: cancelled"]);
+    assert_eq!(read(&root.join("a.txt")), "alpha");
+    assert_eq!(read(&root.join("dst/a.txt")), "old-a");
+    assert!(leftovers(root).is_empty());
+    assert_no_temp_leak(&outcome);
+}
+
+#[test]
+fn cross_device_size_mismatch_keeps_source_and_destination() {
+    let dir = dest_tree();
+    let root = dir.path();
+    let ctx = exdev_ctx(
+        root,
+        Hooks {
+            size_skew_of: Some("a.txt".into()),
+            ..Hooks::default()
+        },
+    );
+    let outcome = execute("mv -f a.txt dst", &ctx);
+    assert!(matches!(outcome.status, Status::Err(_)));
+    assert!(
+        outcome
+            .stderr
+            .iter()
+            .any(|line| line.contains("could not be verified")),
+        "{:?}",
+        outcome.stderr
+    );
+    assert_eq!(read(&root.join("a.txt")), "alpha");
+    assert_eq!(read(&root.join("dst/a.txt")), "old-a");
+    assert!(leftovers(root).is_empty());
+    assert!(ops(&outcome).is_empty());
+    assert_no_temp_leak(&outcome);
+}
+
+#[test]
+fn cross_device_failing_final_rename_keeps_source_and_destination() {
+    let dir = dest_tree();
+    let root = dir.path();
+    let ctx = exdev_ctx(
+        root,
+        Hooks {
+            fail_final_rename: true,
+            ..Hooks::default()
+        },
+    );
+    let outcome = execute("mv -f a.txt dst", &ctx);
+    assert!(matches!(outcome.status, Status::Err(_)));
+    assert_eq!(read(&root.join("a.txt")), "alpha");
+    assert_eq!(read(&root.join("dst/a.txt")), "old-a");
+    assert!(leftovers(root).is_empty());
+    assert!(ops(&outcome).is_empty());
+    assert_no_temp_leak(&outcome);
+}
+
+#[test]
+fn cross_device_directory_onto_non_empty_directory_fails_untouched() {
+    let dir = dest_tree();
+    let root = dir.path();
+    let ctx = exdev_ctx(root, Hooks::default());
+    let outcome = execute("mv -f src dst", &ctx);
+    assert!(matches!(outcome.status, Status::Err(_)));
+    assert!(
+        outcome.stderr[0].contains("directory not empty"),
+        "{:?}",
+        outcome.stderr
+    );
+    assert_eq!(read(&root.join("src/one.txt")), "1");
+    assert_eq!(read(&root.join("src/nested/two.txt")), "22");
+    assert_eq!(read(&root.join("dst/src/old.txt")), "old");
+    assert_eq!(read(&root.join("dst/keep.txt")), "keep");
+    assert!(leftovers(root).is_empty());
+    assert!(ops(&outcome).is_empty());
+}
+
+#[test]
+fn cross_device_directory_onto_a_file_fails_untouched() {
+    let dir = dest_tree();
+    let root = dir.path();
+    remove_all(&root.join("dst/src"));
+    dir.child("dst/src").write_str("i am a file").unwrap();
+    let ctx = exdev_ctx(root, Hooks::default());
+    let outcome = execute("mv -f src dst", &ctx);
+    assert!(matches!(outcome.status, Status::Err(_)));
+    assert!(
+        outcome.stderr[0].contains("not a directory"),
+        "{:?}",
+        outcome.stderr
+    );
+    assert_eq!(read(&root.join("src/one.txt")), "1");
+    assert_eq!(read(&root.join("dst/src")), "i am a file");
+    assert!(leftovers(root).is_empty());
+}
+
+#[test]
+fn cross_device_success_replaces_existing_file_and_journals_the_move() {
+    let dir = dest_tree();
+    let root = dir.path();
+    let ctx = exdev_ctx(root, Hooks::default());
+    let outcome = execute("mv -vf a.txt dst", &ctx);
+    assert_eq!(outcome.status, Status::Ok, "{:?}", outcome.stderr);
+    assert_eq!(read(&root.join("dst/a.txt")), "alpha");
+    assert!(!exists(&root.join("a.txt")));
+    assert!(leftovers(root).is_empty());
+    assert_eq!(
+        ops(&outcome),
+        vec![FsOp::Move {
+            from: root.join("a.txt"),
+            to: root.join("dst/a.txt")
+        }]
+    );
+    assert_no_temp_leak(&outcome);
+}
+
+#[cfg(unix)]
+#[test]
+fn cross_device_success_over_a_symlink_replaces_the_link_not_its_target() {
+    let dir = dest_tree();
+    let root = dir.path();
+    dir.child("victim.txt").write_str("victim").unwrap();
+    LocalFs.remove_file(&root.join("dst/a.txt")).unwrap();
+    LocalFs
+        .symlink(&root.join("victim.txt"), &root.join("dst/a.txt"))
+        .unwrap();
+    let ctx = exdev_ctx(root, Hooks::default());
+    let outcome = execute("mv -f a.txt dst", &ctx);
+    assert_eq!(outcome.status, Status::Ok, "{:?}", outcome.stderr);
+    assert_eq!(read(&root.join("victim.txt")), "victim");
+    assert_eq!(read(&root.join("dst/a.txt")), "alpha");
+    assert!(matches!(
+        LocalFs.symlink_metadata(&root.join("dst/a.txt")).unwrap().kind,
+        EntryKind::File
+    ));
+    assert!(!exists(&root.join("a.txt")));
+    assert!(leftovers(root).is_empty());
+}
+
+#[test]
+fn cross_device_success_over_an_empty_directory() {
+    let dir = dest_tree();
+    let root = dir.path();
+    remove_all(&root.join("dst/src"));
+    dir.child("dst/src").create_dir_all().unwrap();
+    let ctx = exdev_ctx(root, Hooks::default());
+    let outcome = execute("mv -f src dst", &ctx);
+    assert_eq!(outcome.status, Status::Ok, "{:?}", outcome.stderr);
+    assert_eq!(read(&root.join("dst/src/nested/two.txt")), "22");
+    assert_eq!(read(&root.join("dst/src/one.txt")), "1");
+    assert!(!exists(&root.join("src")));
+    assert!(leftovers(root).is_empty());
+    assert_no_temp_leak(&outcome);
+}
+
+#[test]
+fn cross_device_empty_directory_replacement_where_rename_refuses_existing_directories() {
+    let dir = dest_tree();
+    let root = dir.path();
+    remove_all(&root.join("dst/src"));
+    dir.child("dst/src").create_dir_all().unwrap();
+    let ctx = exdev_ctx(
+        root,
+        Hooks {
+            dir_over_dir_denied: true,
+            ..Hooks::default()
+        },
+    );
+    let outcome = execute("mv -f src dst", &ctx);
+    assert_eq!(outcome.status, Status::Ok, "{:?}", outcome.stderr);
+    assert_eq!(read(&root.join("dst/src/nested/two.txt")), "22");
+    assert!(!exists(&root.join("src")));
+    assert!(leftovers(root).is_empty());
+}
+
+#[test]
+fn cross_device_failed_rename_restores_the_empty_destination_directory() {
+    let dir = dest_tree();
+    let root = dir.path();
+    remove_all(&root.join("dst/src"));
+    dir.child("dst/src").create_dir_all().unwrap();
+    let fs = HookFs {
+        inner: LocalFs,
+        hooks: Hooks {
+            exdev: true,
+            dir_over_dir_denied: true,
+            fail_rename_into_missing: true,
+            ..Hooks::default()
+        },
+    };
+    let ctx = ctx_with(root, Arc::new(fs), &[Choice::Yes]).0;
+    let outcome = execute("mv -f src dst", &ctx);
+    assert!(matches!(outcome.status, Status::Err(_)));
+    assert_eq!(read(&root.join("src/one.txt")), "1");
+    assert!(matches!(
+        LocalFs.symlink_metadata(&root.join("dst/src")).unwrap().kind,
+        EntryKind::Dir
+    ));
+    assert_eq!(LocalFs.read_dir(&root.join("dst/src")).unwrap().count(), 0);
+    assert!(leftovers(root).is_empty());
+}
+
+#[test]
+fn cross_device_moves_files_and_folders_with_255_byte_names() {
+    let dir = dest_tree();
+    let root = dir.path();
+    let file_name = "f".repeat(255);
+    let dir_name = "d".repeat(255);
+    dir.child(&file_name).write_str("long file").unwrap();
+    dir.child(&dir_name)
+        .child("inner.txt")
+        .write_str("long dir")
+        .unwrap();
+    let ctx = exdev_ctx(root, Hooks::default());
+    let outcome = execute(&format!("mv -f {file_name} {dir_name} dst"), &ctx);
+    assert_eq!(outcome.status, Status::Ok, "{:?}", outcome.stderr);
+    assert_eq!(read(&root.join("dst").join(&file_name)), "long file");
+    assert_eq!(
+        read(&root.join("dst").join(&dir_name).join("inner.txt")),
+        "long dir"
+    );
+    assert!(!exists(&root.join(&file_name)));
+    assert!(!exists(&root.join(&dir_name)));
+    assert!(leftovers(root).is_empty(), "{:?}", leftovers(root));
+    assert_no_temp_leak(&outcome);
+}
+
+#[test]
+fn cross_device_never_touches_a_pre_existing_file_with_a_similar_temporary_name() {
+    let dir = dest_tree();
+    let root = dir.path();
+    let pid = std::process::id();
+    let mut guarded = Vec::new();
+    for n in 0..6 {
+        for name in [
+            format!(".clifexp-tmp-{pid}-{n}"),
+            format!(".clifexp-tmp-{n}"),
+            format!("..clifexp-tmp-{pid}-{n}.clifexp-part"),
+            format!(".clifexp-tmp-{pid}-{n}.clifexp-part"),
+        ] {
+            let file = root.join("dst").join(&name);
+            LocalFs
+                .create_write(&file, WriteOpts::default())
+                .unwrap()
+                .write_all(format!("precious {name}").as_bytes())
+                .unwrap();
+            guarded.push((file, format!("precious {name}")));
+        }
+    }
+    let ctx = exdev_ctx(root, Hooks::default());
+    let outcome = execute("mv -f a.txt dst", &ctx);
+    assert_eq!(outcome.status, Status::Ok, "{:?}", outcome.stderr);
+    assert_eq!(read(&root.join("dst/a.txt")), "alpha");
+    for (file, content) in guarded {
+        assert_eq!(read(&file), content);
+    }
 }
 
 #[cfg(any(windows, target_os = "macos"))]

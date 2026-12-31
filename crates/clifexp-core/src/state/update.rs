@@ -717,9 +717,9 @@ fn trash_selected(state: &mut AppState) -> Vec<Effect> {
     };
     let path = quote(&entry.path.to_string_lossy());
     let line = if matches!(entry.kind, EntryKind::Dir) {
-        format!("rm -r -- {path}")
+        format!("rm --trash -r -- {path}")
     } else {
-        format!("rm -- {path}")
+        format!("rm --trash -- {path}")
     };
     command_flow::start_command(state, line)
 }
@@ -6516,14 +6516,14 @@ mod tests {
         let trash_file_effects = update(&mut state, key(KeyCode::Delete));
         assert!(matches!(
             trash_file_effects.first(),
-            Some(Effect::RunCommand(req)) if req.line == "rm -- /tmp/report.pdf"
+            Some(Effect::RunCommand(req)) if req.line == "rm --trash -- /tmp/report.pdf"
         ));
 
         state.explorer.cursor = 1;
         let trash_dir_effects = update(&mut state, key(KeyCode::Delete));
         assert!(matches!(
             trash_dir_effects.first(),
-            Some(Effect::RunCommand(req)) if req.line == "rm -r -- /tmp/photos"
+            Some(Effect::RunCommand(req)) if req.line == "rm --trash -r -- /tmp/photos"
         ));
     }
 

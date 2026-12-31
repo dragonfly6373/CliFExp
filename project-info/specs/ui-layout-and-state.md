@@ -172,7 +172,7 @@ drop columns in this order: perms, mtime, size.
   five-group entry menu (list and grid, T074/T125, adr/0026):
   1. **Open** (`Enter`) · **Open in New Window** (images) · **Open With…** (files only; XDG Portal `OpenURI` on Linux, disabled with `needs xdg-desktop-portal` when unavailable)
   2. **Cut** (`Ctrl+X`) · **Copy** (`Ctrl+C`) — staged on the OS file clipboard (`x-special/gnome-copied-files`, `text/uri-list`, `text/plain` on Linux)
-  3. **Move to Trash** (`Delete`, via engine `rm` keeping `trash_fallback`)
+  3. **Move to Trash** (`Delete`, via engine `rm --trash`: always the trash, also when `delete_mode = "permanent"`; `trash_fallback` applies when the trash is unavailable, T133)
   4. **Set as Background** (supported images only: png/jpg/bmp everywhere, webp on Linux/macOS; Linux portal preview or confirmation prompt elsewhere) · **Print…** (`Ctrl+P`, PDFs only, T130; XDG Portal `Print` with CUPS IPP fallback dialog, disabled with `no print service (portal or CUPS)` when neither is available, or with the real reason when the CUPS configuration is refused, adr/0028) · **Add to Bookmarks** (folders only)
   5. **Properties** (`Alt+Enter`, the pinned pane)
   `Esc` or a click outside closes it; keys go to the menu while it is open. The wheel scrolls without moving the cursor. Mouse back/forward buttons (X1/X2) step through directory history.
@@ -220,7 +220,7 @@ drop columns in this order: perms, mtime, size.
 
 ## 6. Keymap (v1.0 defaults; remapping is out of scope until a config ADR adds it)
 
-> **adr/0022 §9–10 & adr/0026 §4:** the bindings below stay as they are; the GNOME Files defaults are not adopted. Desktop shell chords (`crates/clifexp/src/input.rs` `SHELL_SHORTCUTS`; a test checks they collide with no binding in any `KeyContext`): `Ctrl+L` edit location, `Ctrl+Shift+F` Search Home (T125), `F9` sidebar, `Shift+Ctrl+N` new folder, `Alt+Return` properties (T066), `Ctrl+,` Preferences, and `Ctrl+?` Keyboard Shortcuts dialog (T068). Explorer desktop file keys (T125): `Ctrl+X` Cut, `Ctrl+C` Copy (when idle in the focused Explorer list; cancels running jobs otherwise; `Esc` clears messages), `Ctrl+V` Paste, `Delete` Move to Trash (`Shift+Delete` is not bound). The dialog (T068) and the Help tab (T057) are generated from the same shortcut catalogue (`clifexp-core` `state/shortcuts.rs`, `shortcut_catalogue()`).
+> **adr/0022 §9–10 & adr/0026 §4:** the bindings below stay as they are; the GNOME Files defaults are not adopted. Desktop shell chords (`crates/clifexp/src/input.rs` `SHELL_SHORTCUTS`; a test checks they collide with no binding in any `KeyContext`): `Ctrl+L` edit location, `Ctrl+Shift+F` Search Home (T125), `F9` sidebar, `Shift+Ctrl+N` new folder, `Alt+Return` properties (T066), `Ctrl+,` Preferences, and `Ctrl+?` Keyboard Shortcuts dialog (T068). Explorer desktop file keys (T125): `Ctrl+X` Cut, `Ctrl+C` Copy (when idle in the focused Explorer list; cancels running jobs otherwise; `Esc` clears messages), `Ctrl+V` Paste, `Delete` Move to Trash (runs `rm --trash`, never a permanent delete; `Shift+Delete` is not bound). The dialog (T068) and the Help tab (T057) are generated from the same shortcut catalogue (`clifexp-core` `state/shortcuts.rs`, `shortcut_catalogue()`).
 
 ### Global (any viewport mode)
 | Key | Action |

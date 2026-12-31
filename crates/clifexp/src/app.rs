@@ -32,7 +32,6 @@ pub struct CliFExpApp {
     runtime: Option<EffectRuntime>,
     bridge: Option<RepaintBridge<AppEvent>>,
     os: OsServices,
-    bookmarks_store: BookmarkStore,
     probe_rx: Option<Receiver<PortalProbe>>,
     keys: KeyTranslator,
     key_events: Vec<AppEvent>,
@@ -82,10 +81,14 @@ impl CliFExpApp {
         )?;
 
         let bookmarks_path = default_bookmarks_path();
-        let bookmarks_store = bookmarks_path
-            .as_deref()
-            .and_then(|path| BookmarkStore::load(path).ok())
-            .unwrap_or_default();
+        let bookmarks_store = match bookmarks_path.as_deref().map(BookmarkStore::load) {
+            Some(Ok(store)) => store,
+            Some(Err(error)) => {
+                state.report_bookmarks_error(error.to_string());
+                BookmarkStore::default()
+            }
+            None => BookmarkStore::default(),
+        };
         state.bookmarks =
             bookmarks_store.resolved_entries(OsKind::current(), state.config.home_dir.as_deref());
         state.bookmarks_path = bookmarks_path;
@@ -118,7 +121,6 @@ impl CliFExpApp {
             runtime: Some(runtime),
             bridge: Some(bridge),
             os,
-            bookmarks_store,
             probe_rx: Some(probe_rx),
             keys: KeyTranslator::default(),
             key_events: Vec::new(),
@@ -308,36 +310,31 @@ impl CliFExpApp {
             });
     }
 
-    fn load_latest_bookmarks(&self) -> BookmarkStore {
-        self.state
-            .bookmarks_path
-            .as_deref()
-            .and_then(|path| BookmarkStore::load(path).ok())
-            .unwrap_or_else(|| self.bookmarks_store.clone())
-    }
-
-    fn commit_bookmarks(&mut self, store: BookmarkStore, info: String) {
+    fn change_bookmarks<F>(&mut self, change: F, info: String) -> Result<(), BookmarkError>
+    where
+        F: FnOnce(&mut BookmarkStore) -> Result<(), BookmarkError>,
+    {
         let Some(path) = self.state.bookmarks_path.clone() else {
             self.apply(AppEvent::StatusError(
                 "bookmarks.toml path unavailable".to_owned(),
             ));
-            return;
+            return Ok(());
         };
-        if let Err(err) = store.save(&path) {
-            self.apply(AppEvent::StatusError(err.to_string()));
-            return;
-        }
+        let store = BookmarkStore::update_file(&path, change)?;
         let resolved = store.resolved_entries(OsKind::current(), self.state.config.home_dir.as_deref());
-        self.bookmarks_store = store;
         self.apply(AppEvent::BookmarksLoaded(resolved));
         self.apply(AppEvent::StatusInfo(info));
+        Ok(())
     }
 
     fn add_bookmark(&mut self, path: PathBuf, name: Option<String>) {
-        let mut store = self.load_latest_bookmarks();
         let candidate = name.unwrap_or_else(|| BookmarkStore::suggest_name(&path));
-        match store.add(&candidate, &path) {
-            Ok(()) => self.commit_bookmarks(store, format!("Bookmarked as '{candidate}'")),
+        let result = self.change_bookmarks(
+            |store| store.add(&candidate, &path),
+            format!("Bookmarked as '{candidate}'"),
+        );
+        match result {
+            Ok(()) => {}
             Err(BookmarkError::AlreadyExists(_)) => {
                 self.ui_state.bookmark_dialog = Some(BookmarkPrompt::add_clash(path, &candidate));
             }
@@ -346,9 +343,12 @@ impl CliFExpApp {
     }
 
     fn rename_bookmark(&mut self, old_name: &str, new_name: &str) {
-        let mut store = self.load_latest_bookmarks();
-        match store.rename(old_name, new_name) {
-            Ok(()) => self.commit_bookmarks(store, format!("Renamed bookmark to '{new_name}'")),
+        let result = self.change_bookmarks(
+            |store| store.rename(old_name, new_name),
+            format!("Renamed bookmark to '{new_name}'"),
+        );
+        match result {
+            Ok(()) => {}
             Err(BookmarkError::AlreadyExists(_)) => {
                 let mut prompt = BookmarkPrompt::rename(old_name.to_owned());
                 prompt.name = new_name.to_owned();
@@ -362,9 +362,19 @@ impl CliFExpApp {
     }
 
     fn remove_bookmark(&mut self, name: &str) {
-        let mut store = self.load_latest_bookmarks();
-        if store.remove(name) {
-            self.commit_bookmarks(store, format!("Removed bookmark '{name}'"));
+        let result = self.change_bookmarks(
+            |store| {
+                if store.remove(name) {
+                    Ok(())
+                } else {
+                    Err(BookmarkError::NotFound(name.to_owned()))
+                }
+            },
+            format!("Removed bookmark '{name}'"),
+        );
+        match result {
+            Ok(()) | Err(BookmarkError::NotFound(_)) => {}
+            Err(err) => self.apply(AppEvent::StatusError(err.to_string())),
         }
     }
 
