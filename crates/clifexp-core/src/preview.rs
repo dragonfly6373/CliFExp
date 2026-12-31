@@ -1,6 +1,6 @@
 use std::io::Read as _;
 use std::path::PathBuf;
-use std::sync::Arc;
+use std::sync::{Arc, PoisonError};
 use std::time::{Duration, Instant, SystemTime};
 
 use clifexp_platform::listing::{self, ListOptions, is_dir_like};
@@ -17,6 +17,9 @@ use clifexp_render::{html, markdown, pdf};
 use crossbeam_channel::Sender;
 
 use crate::event::{AppEvent, CancelToken, Effect, EffectHandler};
+use crate::pdf_raster::{
+    DESKTOP_PDF_CACHE_BYTES, PageSizePt, RasterLimits, SharedPdfPageCache, clamped_scale_milli,
+};
 use crate::state::ViewMode;
 
 pub const PREVIEW_MAX_BYTES: usize = 64 * 1024;
@@ -74,12 +77,36 @@ pub enum PreviewContent {
 
 pub struct LoadPreviewHandler {
     vfs: Arc<VfsRegistry>,
+    pdf_cache: Option<SharedPdfPageCache>,
 }
 
 impl LoadPreviewHandler {
     #[must_use]
     pub const fn new(vfs: Arc<VfsRegistry>) -> Self {
-        Self { vfs }
+        Self { vfs, pdf_cache: None }
+    }
+
+    #[must_use]
+    pub const fn with_pdf_cache(vfs: Arc<VfsRegistry>, pdf_cache: SharedPdfPageCache) -> Self {
+        Self {
+            vfs,
+            pdf_cache: Some(pdf_cache),
+        }
+    }
+
+    fn pdf_budget(&self) -> usize {
+        self.pdf_cache.as_ref().map_or(DESKTOP_PDF_CACHE_BYTES, |cache| {
+            cache.lock().unwrap_or_else(PoisonError::into_inner).max_bytes()
+        })
+    }
+
+    fn track_pdf_page(&self, content: &PreviewContent) {
+        if let (Some(cache), PreviewContent::PdfPage { page, .. }) = (&self.pdf_cache, content) {
+            cache
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .track_page(page);
+        }
     }
 }
 
@@ -93,6 +120,7 @@ impl EffectHandler<Effect, AppEvent> for LoadPreviewHandler {
             width,
             mode,
             pdf_preview_px,
+            pdf_max_side,
         } = effect
         else {
             return false;
@@ -101,10 +129,13 @@ impl EffectHandler<Effect, AppEvent> for LoadPreviewHandler {
             return true;
         }
         let style = CodeStyle::named(theme);
+        let limits = RasterLimits::for_budget(*pdf_max_side, self.pdf_budget());
         if let Some(width_px) = pdf_preview_px
-            && let Some(content) = peek_pdf_page(&self.vfs, path, *width_px, PREVIEW_PDF_BUDGET, cancel)
+            && let Some(content) =
+                peek_pdf_page(&self.vfs, path, *width_px, limits, PREVIEW_PDF_BUDGET, cancel)
         {
             if !cancel.is_cancelled() {
+                self.track_pdf_page(&content);
                 let _ = tx.send(AppEvent::PreviewLoaded {
                     req: *req,
                     path: path.clone(),
@@ -149,6 +180,7 @@ pub fn peek_pdf_page(
     registry: &VfsRegistry,
     path: &VPath,
     width_px: u32,
+    limits: RasterLimits,
     budget: Duration,
     cancel: &CancelToken,
 ) -> Option<PreviewContent> {
@@ -165,11 +197,16 @@ pub fn peek_pdf_page(
         return None;
     }
     let raster = HayroRaster::with_timeout(budget);
-    Some(pdf_page_peek(&raster, bytes, width_px))
+    Some(pdf_page_peek(&raster, bytes, width_px, limits))
 }
 
 #[must_use]
-pub fn pdf_page_peek(backend: &dyn PdfRaster, bytes: Vec<u8>, width_px: u32) -> PreviewContent {
+pub fn pdf_page_peek(
+    backend: &dyn PdfRaster,
+    bytes: Vec<u8>,
+    width_px: u32,
+    limits: RasterLimits,
+) -> PreviewContent {
     let mut doc = match backend.open(Arc::new(bytes)) {
         Ok(doc) => doc,
         Err(message) => return PreviewContent::Error(message),
@@ -180,7 +217,10 @@ pub fn pdf_page_peek(backend: &dyn PdfRaster, bytes: Vec<u8>, width_px: u32) -> 
     };
     #[allow(clippy::cast_precision_loss)]
     let target_w = width_px.clamp(120, 2048) as f32;
-    let scale = (target_w / first_size.width_pt.max(1.0)).clamp(0.1, 4.0);
+    let wanted = (target_w / first_size.width_pt.max(1.0)).clamp(0.1, 4.0);
+    let scale_milli = clamped_scale_milli(PageSizePt::from_page_size(first_size), wanted, limits);
+    #[allow(clippy::cast_precision_loss)]
+    let scale = scale_milli as f32 / 1000.0;
     match doc.render(0, scale, PageRotation::Deg0) {
         PageRenderResult::Rendered(page) => PreviewContent::PdfPage {
             page: Arc::new(page),
@@ -518,9 +558,108 @@ mod tests {
 
     use clifexp_platform::vfs::{BackendId, MemFs, ReadSeek, VDirEntry, VMetadata, VfsCaps, WriteOpts};
 
+    use clifexp_render::pdf::{PageSize, PdfRasterDoc};
+
     use super::*;
     use crate::event::{EffectRegistry, WorkerPool};
     use crate::state::ReqSlot;
+
+    struct SizedDoc {
+        sizes: Vec<PageSize>,
+    }
+
+    impl PdfRasterDoc for SizedDoc {
+        fn page_count(&self) -> usize {
+            self.sizes.len()
+        }
+
+        fn page_sizes(&self) -> &[PageSize] {
+            &self.sizes
+        }
+
+        fn render(&mut self, page: usize, scale: f32, _rotation: PageRotation) -> PageRenderResult {
+            let size = self.sizes[page];
+            #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+            let (width, height) = (
+                (size.width_pt * scale).ceil() as u32,
+                (size.height_pt * scale).ceil() as u32,
+            );
+            PageRenderResult::Rendered(RenderedPage {
+                width,
+                height,
+                rgba: vec![255; width as usize * height as usize * 4],
+            })
+        }
+    }
+
+    struct SizedRaster(PageSize);
+
+    impl PdfRaster for SizedRaster {
+        fn open(&self, _bytes: Arc<Vec<u8>>) -> Result<Box<dyn PdfRasterDoc>, String> {
+            Ok(Box::new(SizedDoc {
+                sizes: vec![self.0; 3],
+            }))
+        }
+    }
+
+    fn preview_page(content: &PreviewContent) -> &Arc<RenderedPage> {
+        match content {
+            PreviewContent::PdfPage { page, .. } => page,
+            other => panic!("not a PDF page: {other:?}"),
+        }
+    }
+
+    #[test]
+    fn pdf_first_page_peek_fits_the_texture_limit_and_the_page_byte_cap() {
+        let letter = SizedRaster(PageSize {
+            width_pt: 612.0,
+            height_pt: 792.0,
+        });
+        for side in [2048_u32, 4096] {
+            let limits = RasterLimits::new(side, 8 << 20);
+            let content = pdf_page_peek(&letter, Vec::new(), 2048, limits);
+            let page = preview_page(&content);
+            assert!(
+                page.width <= side && page.height <= side,
+                "{}x{}",
+                page.width,
+                page.height
+            );
+            assert!(page.byte_len() <= 8 << 20, "{}", page.byte_len());
+        }
+        let strip = SizedRaster(PageSize {
+            width_pt: 50.0,
+            height_pt: 20_000.0,
+        });
+        let content = pdf_page_peek(&strip, Vec::new(), 400, RasterLimits::new(2048, usize::MAX));
+        let page = preview_page(&content);
+        assert!(
+            page.width <= 2048 && page.height <= 2048,
+            "{}x{}",
+            page.width,
+            page.height
+        );
+    }
+
+    #[test]
+    fn the_preview_handler_counts_its_page_in_the_shared_pdf_cache() {
+        let cache: SharedPdfPageCache = Arc::new(std::sync::Mutex::new(
+            crate::pdf_raster::PdfPageCache::new(1 << 20),
+        ));
+        let handler = LoadPreviewHandler::with_pdf_cache(Arc::new(VfsRegistry::new()), Arc::clone(&cache));
+        let raster = SizedRaster(PageSize {
+            width_pt: 100.0,
+            height_pt: 100.0,
+        });
+        let content = pdf_page_peek(&raster, Vec::new(), 200, RasterLimits::for_budget(2048, 1 << 20));
+        handler.track_pdf_page(&content);
+        let bytes = preview_page(&content).byte_len();
+        assert!(bytes > 0);
+        assert_eq!(cache.lock().unwrap().live_bytes(), bytes);
+        assert_eq!(handler.pdf_budget(), 1 << 20);
+        drop(content);
+        assert_eq!(cache.lock().unwrap().live_bytes(), 0);
+    }
 
     struct CountingReader {
         inner: Box<dyn ReadSeek + Send>,
@@ -861,6 +1000,7 @@ mod tests {
             width: 40,
             mode: ViewMode::Formatted,
             pdf_preview_px: None,
+            pdf_max_side: crate::pdf_raster::PDF_DEFAULT_TEXTURE_SIDE,
         });
 
         let ev = rx.recv_timeout(Duration::from_secs(1)).unwrap();

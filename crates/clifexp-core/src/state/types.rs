@@ -11,7 +11,7 @@ use clifexp_platform::git::{GitBadge, GitRepoStatus};
 use clifexp_platform::listing::{ListOptions, is_dir_like};
 use clifexp_platform::meta::Entry;
 use clifexp_platform::path::normalize_user_path;
-use clifexp_platform::print::{PrintBackendKind, PrintJobOptions, PrinterInfo};
+use clifexp_platform::print::{CupsEndpoint, PrintBackendKind, PrintJobOptions, PrinterInfo};
 use clifexp_platform::vfs::VPath;
 use clifexp_render::doc::StyledDoc;
 use clifexp_render::text;
@@ -306,6 +306,8 @@ pub struct PrintDialogState {
     pub printers: Vec<PrinterInfo>,
     /// Target CUPS host name.
     pub host: String,
+    /// CUPS endpoint that supplied the printer list.
+    pub endpoint: Option<CupsEndpoint>,
     /// Index of the selected printer in `printers`.
     pub selected_printer: usize,
     /// Number of copies to print.
@@ -1029,6 +1031,8 @@ pub struct PreviewState {
     pub cols: usize,
     /// Pixel width of the pane reported by the desktop for PDF first-page raster previews.
     pub pixel_width: u32,
+    /// Largest texture side the desktop renderer accepts for the pane's PDF first-page raster.
+    pub max_texture_side: u32,
 }
 
 /// Columns of the TUI preview pane in a viewport `width` cells wide (40%).
@@ -1222,6 +1226,7 @@ impl ExplorerState {
                 doc: DocView::new(ViewMode::Formatted),
                 cols: 0,
                 pixel_width: 0,
+                max_texture_side: crate::pdf_raster::PDF_DEFAULT_TEXTURE_SIDE,
             },
             row_cache: RefCell::new(None),
             matcher: RefCell::new(None),
@@ -1698,6 +1703,14 @@ impl AppState {
         }
     }
 
+    /// Records an unreadable `bookmarks.toml` for `:messages` and shows it unless the status line already holds a message.
+    pub fn report_bookmarks_error(&mut self, error: String) {
+        self.messages.push((MessageLevel::Error, error.clone()));
+        if self.status.message.is_none() {
+            self.status.set_error(error);
+        }
+    }
+
     /// Sets an informational status message expiring 4 s from the state's clock.
     pub fn set_info(&mut self, text: impl Into<String>) {
         self.status.set_info_at(text, self.clock.now());
@@ -1821,6 +1834,35 @@ mod tests {
         assert!(status.text.contains("parse error"));
         assert_eq!(app.messages.len(), 1);
         assert_eq!(app.messages[0].0, MessageLevel::Error);
+    }
+
+    #[test]
+    fn a_bookmarks_error_is_shown_once_and_never_hides_a_config_error() {
+        let mut app = AppState::new(PathBuf::from("/tmp"));
+        app.report_bookmarks_error("failed to parse bookmarks.toml: bad".to_owned());
+        let status = app.status.message.as_ref().expect("status error");
+        assert_eq!(status.level, MessageLevel::Error);
+        assert_eq!(status.text, "failed to parse bookmarks.toml: bad");
+        assert_eq!(app.messages.len(), 1);
+
+        let mut app = AppState::new(PathBuf::from("/tmp"));
+        app.apply_loaded_config(LoadOutcome {
+            error: Some("config /tmp/config.toml: parse error".to_owned()),
+            ..LoadOutcome::default()
+        });
+        app.report_bookmarks_error("bookmarks.toml I/O error: x".to_owned());
+        let status = app.status.message.as_ref().expect("status error");
+        assert_eq!(status.text, "config /tmp/config.toml: parse error");
+        assert_eq!(
+            app.messages
+                .iter()
+                .map(|(_, text)| text.as_str())
+                .collect::<Vec<_>>(),
+            vec![
+                "config /tmp/config.toml: parse error",
+                "bookmarks.toml I/O error: x"
+            ]
+        );
     }
 
     #[test]

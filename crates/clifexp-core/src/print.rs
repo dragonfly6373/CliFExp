@@ -23,7 +23,7 @@ impl EffectHandler<Effect, AppEvent> for PrintHandler {
                 if cancel.is_cancelled() {
                     return true;
                 }
-                let result = self.service.availability().map_err(str::to_owned);
+                let result = self.service.availability();
                 let _ = tx.send(AppEvent::PrintAvailability(result));
                 true
             }

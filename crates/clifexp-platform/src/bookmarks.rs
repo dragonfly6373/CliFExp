@@ -121,6 +121,7 @@ impl From<io::Error> for BookmarkError {
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct BookmarkStore {
     #[serde(default)]
     pub bookmarks: BTreeMap<String, BookmarkTarget>,
@@ -164,6 +165,16 @@ impl BookmarkStore {
             Err(err) if err.kind() == io::ErrorKind::NotFound => Ok(Self::default()),
             Err(err) => Err(BookmarkError::Io(err)),
         }
+    }
+
+    pub fn update_file<F>(path: &Path, change: F) -> Result<Self, BookmarkError>
+    where
+        F: FnOnce(&mut Self) -> Result<(), BookmarkError>,
+    {
+        let mut store = Self::load(path)?;
+        change(&mut store)?;
+        store.save(path)?;
+        Ok(store)
     }
 
     pub fn save(&self, path: &Path) -> Result<(), BookmarkError> {
@@ -364,5 +375,123 @@ win_only = { windows = 'C:\Work' }
             "My-Project-v1"
         );
         assert_eq!(BookmarkStore::suggest_name(Path::new("/")), "bookmark");
+    }
+
+    #[test]
+    fn a_misspelled_top_level_table_is_a_parse_error() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let file = dir.path().join("bookmarks.toml");
+        fs::write(&file, "[bookmark]\ndl = \"/tmp\"\n").expect("write");
+        assert!(matches!(BookmarkStore::load(&file), Err(BookmarkError::Parse(_))));
+        assert!(matches!(
+            BookmarkStore::parse("[bookmarks]\na = \"/x\"\n[extra]\nb = 1\n"),
+            Err(BookmarkError::Parse(_))
+        ));
+    }
+
+    fn broken_files(dir: &Path) -> Vec<(&'static str, PathBuf)> {
+        let malformed = dir.join("malformed.toml");
+        fs::write(&malformed, "[bookmarks\ndl = ").expect("write");
+        let binary = dir.join("binary.toml");
+        fs::write(&binary, [0x5b, 0xff, 0xfe, 0x00, 0x80]).expect("write");
+        let misspelled = dir.join("misspelled.toml");
+        fs::write(&misspelled, "[bookmark]\nkeep = \"/keep\"\n").expect("write");
+        let folder = dir.join("folder.toml");
+        fs::create_dir(&folder).expect("mkdir");
+        vec![
+            ("malformed", malformed),
+            ("non-utf8", binary),
+            ("misspelled", misspelled),
+            ("directory", folder),
+        ]
+    }
+
+    fn snapshot(path: &Path) -> Option<Vec<u8>> {
+        fs::read(path).ok()
+    }
+
+    #[test]
+    fn unreadable_files_are_never_overwritten_by_add_rename_or_remove() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        for (label, file) in broken_files(dir.path()) {
+            let before = snapshot(&file);
+            let added = BookmarkStore::update_file(&file, |store| store.add("new", Path::new("/tmp")));
+            assert!(
+                matches!(added, Err(BookmarkError::Parse(_) | BookmarkError::Io(_))),
+                "{label}: {added:?}"
+            );
+            let renamed = BookmarkStore::update_file(&file, |store| store.rename("keep", "other"));
+            assert!(
+                matches!(renamed, Err(BookmarkError::Parse(_) | BookmarkError::Io(_))),
+                "{label}: {renamed:?}"
+            );
+            let removed = BookmarkStore::update_file(&file, |store| {
+                if store.remove("keep") {
+                    Ok(())
+                } else {
+                    Err(BookmarkError::NotFound("keep".to_owned()))
+                }
+            });
+            assert!(
+                matches!(removed, Err(BookmarkError::Parse(_) | BookmarkError::Io(_))),
+                "{label}: {removed:?}"
+            );
+            assert_eq!(snapshot(&file), before, "{label}");
+            assert_eq!(file.is_dir(), label == "directory", "{label}");
+        }
+        assert_eq!(fs::read_dir(dir.path()).expect("read_dir").count(), 4);
+    }
+
+    #[test]
+    fn the_error_text_is_the_bookmark_error() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let files = broken_files(dir.path());
+        let parse = BookmarkStore::load(&files[0].1).expect_err("malformed");
+        assert!(parse.to_string().starts_with("failed to parse bookmarks.toml: "));
+        let io = BookmarkStore::load(&files[3].1).expect_err("directory");
+        assert!(io.to_string().starts_with("bookmarks.toml I/O error: "));
+    }
+
+    #[test]
+    fn repairing_the_file_makes_changes_work_again() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let file = dir.path().join("bookmarks.toml");
+        fs::write(&file, "[bookmark]\nold = \"/old\"\n").expect("write");
+        assert!(BookmarkStore::update_file(&file, |s| s.add("a", Path::new("/a"))).is_err());
+        fs::write(&file, "[bookmarks]\nold = \"/old\"\n").expect("repair");
+        let store = BookmarkStore::update_file(&file, |s| s.add("a", Path::new("/a"))).expect("add");
+        assert_eq!(store.bookmarks.len(), 2);
+        let store = BookmarkStore::update_file(&file, |s| s.rename("a", "b")).expect("rename");
+        assert!(store.bookmarks.contains_key("b"));
+        let store = BookmarkStore::update_file(&file, |s| {
+            s.remove("old");
+            Ok(())
+        })
+        .expect("remove");
+        assert_eq!(BookmarkStore::load(&file).expect("reload"), store);
+        assert_eq!(store.bookmarks.keys().collect::<Vec<_>>(), vec!["b"]);
+    }
+
+    #[test]
+    fn a_missing_file_is_an_empty_list_and_is_created_by_the_first_change() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let file = dir.path().join("nested/bookmarks.toml");
+        assert_eq!(
+            BookmarkStore::load(&file).expect("load"),
+            BookmarkStore::default()
+        );
+        let store = BookmarkStore::update_file(&file, |s| s.add("a", Path::new("/a"))).expect("add");
+        assert_eq!(BookmarkStore::load(&file).expect("reload"), store);
+    }
+
+    #[test]
+    fn a_rejected_change_leaves_a_valid_file_untouched() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let file = dir.path().join("bookmarks.toml");
+        fs::write(&file, "# mine\n[bookmarks]\na = \"/a\"\n").expect("write");
+        let before = snapshot(&file);
+        let clash = BookmarkStore::update_file(&file, |s| s.add("a", Path::new("/b")));
+        assert!(matches!(clash, Err(BookmarkError::AlreadyExists(_))));
+        assert_eq!(snapshot(&file), before);
     }
 }

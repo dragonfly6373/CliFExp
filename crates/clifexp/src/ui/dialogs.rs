@@ -193,6 +193,10 @@ fn printer_label(printer: &PrinterInfo) -> String {
     label
 }
 
+fn print_dialog_subtitle(title: &str, host: &str) -> String {
+    format!("{title} · CUPS ({host})")
+}
+
 pub fn print(ui: &Ui, ctx: &mut DrawCtx<'_>) {
     let Some(prompt) = ctx.ui_state.print_dialog.as_mut() else {
         return;
@@ -214,7 +218,7 @@ pub fn print(ui: &Ui, ctx: &mut DrawCtx<'_>) {
         ui.heading("Print PDF");
         ui.add_space(4.0);
         ui.label(
-            RichText::new(format!("{} · CUPS ({})", prompt.title, prompt.host))
+            RichText::new(print_dialog_subtitle(&prompt.title, &prompt.host))
                 .weak()
                 .small(),
         );
@@ -306,6 +310,7 @@ pub fn print(ui: &Ui, ctx: &mut DrawCtx<'_>) {
                         printer,
                         copies: prompt.copies.clamp(1, MAX_COPIES),
                         page_ranges,
+                        endpoint: prompt.endpoint.clone(),
                     },
                 });
                 ctx.ui_state.print_dialog = None;
@@ -315,5 +320,22 @@ pub fn print(ui: &Ui, ctx: &mut DrawCtx<'_>) {
     } else if cancel {
         ctx.intents.push(AppEvent::ClosePrintDialog);
         ctx.ui_state.print_dialog = None;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::print_dialog_subtitle;
+
+    #[test]
+    fn print_dialog_subtitle_shows_not_encrypted_next_to_a_remote_host() {
+        assert_eq!(
+            print_dialog_subtitle("report.pdf", "print.example, not encrypted"),
+            "report.pdf · CUPS (print.example, not encrypted)"
+        );
+        assert_eq!(
+            print_dialog_subtitle("report.pdf", "workstation"),
+            "report.pdf · CUPS (workstation)"
+        );
     }
 }

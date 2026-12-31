@@ -83,7 +83,12 @@ Paths are fixed by the PO (Q1) and built as `directories::BaseDirs::{config_dir,
 
 ## 8. Cross-Device & Special Files
 
-- `mv` across devices (`ErrorKind::CrossesDevices` / EXDEV / `ERROR_NOT_SAME_DEVICE`) → copy, then delete the source after the copy is verified (size match).
+- `mv` across devices (`ErrorKind::CrossesDevices` / EXDEV / `ERROR_NOT_SAME_DEVICE`) never changes the destination before the copy is verified (T133):
+  1. The rules of a same-device rename apply first, with nothing touched on failure: a directory onto a non-empty directory fails with `directory not empty`; a directory onto a non-directory (a file or a symlink) fails with `not a directory`. The `-n`/`-i`/`-f` handling before this point is unchanged.
+  2. The source is copied to a new, uniquely named temporary sibling (`.clifexp-tmp-<pid>-<n>`, short and independent of the source name so that names of up to 255 bytes still work) in the target's parent folder. The name is reserved with an exclusive create, so a path the command did not create is never reused, overwritten or deleted.
+  3. After the copy is verified (no copy error, not cancelled, size match), the temporary copy is renamed over the target: a file replaces a file or a symlink itself (the link is never followed); a directory replaces an empty directory. Where a rename onto an existing directory is refused (Windows), the empty directory is removed first and recreated, with its permissions, if the rename then fails.
+  4. The source is deleted only after that final rename succeeded.
+  5. On any failure only the temporary copy is removed; source and destination stay as they were and the error is reported. If the temporary copy cannot be removed, the message names its path. The temporary path never appears in the journal (`FsOp::Move` records source and target), in `-v` output or in the normal messages.
 - FIFOs, sockets and devices are listed but never read for preview, and `cp` skips them with a warning.
 - Case-only rename on case-insensitive filesystems (`mv a.txt A.txt`) is done via a temporary intermediate name.
 

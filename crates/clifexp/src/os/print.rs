@@ -27,7 +27,7 @@ mod platform {
     use std::sync::atomic::{AtomicU64, Ordering};
 
     use clifexp_platform::print::{
-        CupsPrintClient, NO_PRINT_SERVICE, PrintBackendKind, PrintError, PrintOutcome, PrintService as _,
+        CupsPrintClient, PrintBackendKind, PrintError, PrintOutcome, PrintService as _,
     };
     use zbus::MatchRule;
     use zbus::blocking::{Connection, MessageIterator};
@@ -71,14 +71,11 @@ mod platform {
         .is_ok()
     }
 
-    pub fn availability(cups: &CupsPrintClient) -> Result<PrintBackendKind, &'static str> {
+    pub fn availability(cups: &CupsPrintClient) -> Result<PrintBackendKind, String> {
         if portal_available() {
             return Ok(PrintBackendKind::Portal);
         }
-        if cups.availability().is_ok() {
-            return Ok(PrintBackendKind::Cups);
-        }
-        Err(NO_PRINT_SERVICE)
+        cups.availability()
     }
 
     fn subscribe_response(conn: &Connection, path: &str) -> Result<MessageIterator, PrintError> {
@@ -204,8 +201,8 @@ mod platform {
 
     use clifexp_platform::print::{CupsPrintClient, PrintBackendKind, PrintError, PrintOutcome};
 
-    pub fn availability(_cups: &CupsPrintClient) -> Result<PrintBackendKind, &'static str> {
-        Err("not yet available on this OS")
+    pub fn availability(_cups: &CupsPrintClient) -> Result<PrintBackendKind, String> {
+        Err("not yet available on this OS".to_owned())
     }
 
     pub fn print_via_portal(_path: &Path, _title: &str) -> Result<PrintOutcome, PrintError> {
@@ -214,7 +211,7 @@ mod platform {
 }
 
 impl PrintService for DesktopPrintService {
-    fn availability(&self) -> Result<PrintBackendKind, &'static str> {
+    fn availability(&self) -> Result<PrintBackendKind, String> {
         platform::availability(&self.cups)
     }
 

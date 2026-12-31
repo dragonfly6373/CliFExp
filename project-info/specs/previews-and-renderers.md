@@ -227,15 +227,16 @@ PDF page rasterizer as built (T128, `clifexp_render::pdf_raster`, adr/0027):
 - **Desktop Page view as built (T129, `clifexp_core::{pdf_raster, state::pdf_view}`, `crates/clifexp/src/ui/pdf_page_view.rs`):**
   - **View modes:** PDF document windows open in `ViewMode::Page` by default on the desktop (`Page | Text` switch in the header,
     `v` / `:view page|text|toggle`), preserving page position when switching between Page and Text views.
-  - **Lazy rendering & cache:** `PdfRasterHandler` keeps an LRU cache (`PdfPageCache`) strictly bounded in bytes (256 MB desktop,
-    64 MB TUI) keyed by `(path, mtime, page, scale_milli, rotation)` plus an 8-document open handle LRU. Only visible pages ±1
+  - **Lazy rendering & cache:** `PdfRasterHandler` keeps an LRU cache (`PdfPageCache`) keyed by
+    `(path, mtime, page, scale_milli, rotation)` plus an 8-document open handle LRU; its byte budget (256 MB desktop, 64 MB TUI)
+    counts every live bitmap, not only its own entries (see *Texture limit and memory bound*). Only visible pages ±1
     (prioritized visible-first) are requested on the worker (`Effect::RenderPdfPages`), never blocking the UI thread; unloaded
     pages show a static loading card and failed pages show the grey placeholder (`page N could not be drawn` + `Text view may
     still work` + a button to switch to Text view). Encrypted PDFs keep the v1.0 error (`the PDF is encrypted with a password`).
   - **Layout, zoom, rotate & navigation:** continuous vertical scroll with 16 pt gaps on a neutral canvas. Zoom modes: Fit Width
     (default), Fit Page, and 25–400% steps (`+`/`=`, `-`, `0` cycles Fit Width / Fit Page, `Ctrl`+wheel, header dropdown,
     `:zoom in|out|fit|width|page|<n>%`), keeping the same page point centered across zoom and capping raster dimensions at
-    8192 px per side. `R` / `:rotate` rotates pages 90° clockwise (`r` stays Reload). Footer shows an editable `Page [ n ] / N`
+    8192 px per side, at the texture limit and at a quarter of the budget (see *Texture limit and memory bound*). `R` / `:rotate` rotates pages 90° clockwise (`r` stays Reload). Footer shows an editable `Page [ n ] / N`
     box and zoom summary; `]`/`[`, `:page N`, `Home`/`End`, and scroll keys navigate pages.
   - **Outline & thumbnails (`CONTENTS`, `t`):** `clifexp_render::pdf::extract_outline` reads `/Outlines` via `lopdf` (direct
     `/Dest`, `/GoTo` actions, UTF-16BE/UTF-8/Latin-1 titles, named destinations, cycle guards). When present, `CONTENTS` defaults
@@ -243,15 +244,59 @@ PDF page rasterizer as built (T128, `clifexp_render::pdf_raster`, adr/0027):
     Click or `Enter` jumps to the page.
   - **Search (`/`):** runs on the extracted text layer (`StyledDoc`) in parallel and jumps Page view to each match's page, showing
     `match i/n · Page p` in the find bar. Text view behaves as in v1.0.
-  - **Preview pane:** desktop `LoadPreview` renders page 1 at pane pixel width (`PreviewContent::PdfPage`) with `Open to read the rest`.
+  - **Preview pane:** desktop `LoadPreview` renders page 1 at pane pixel width (`PreviewContent::PdfPage`) with `Open to read the rest`;
+    the raster obeys the same texture limit and page cap, and the pane's bitmap is counted in the cache's live bytes.
+  - **Texture limit and memory bound (T134, `clifexp_core::pdf_raster`, `state::pdf_view`, `ui/pdf_page_view.rs`):**
+    - **Texture limit.** No PDF raster (window page, thumbnail, preview-pane page) is uploaded larger than the limit of the viewport
+      that shows it. The limit is `ctx.input(|i| i.max_texture_side)` (egui 0.38.1; eframe gives each viewport, root and child,
+      the glow painter's `GL_MAX_TEXTURE_SIZE` in its first `RawInput`, so a separate document window reports the real value on
+      its first frame; egui assumes 2048 only where no backend reports one, and core uses 2048 until the first report).
+      The UI sends it with `DocWindowPdfViewport.max_texture_side` (per window) and `PreviewTextureLimit` (preview pane; the
+      effect carries it as `LoadPreview.pdf_max_side`, thumbnails as `RenderPdfThumbnails.max_side`). `clamped_scale_milli(size,
+      scale, RasterLimits)` lowers the raster scale to the largest `scale_milli` whose `ceil(side)` stays within the limit (2 px of
+      rounding slack) and within the byte cap, so the page is drawn at the largest size that fits and shown at the same on-screen
+      size (layout is in logical points). The request key is that capped scale, so a capped page is up to date and is never
+      requested again; a changed limit changes the key once and re-renders once. The last guard is `upload_rendered`: a bitmap
+      above the limit (rounding, an old cached page, a changed limit) is reduced with `RenderedPage::fitted` (box filter, aspect
+      kept) and a malformed bitmap shows `Page N is too large to show`; it never reaches `load_texture`'s assertion.
+    - **Budget and page cap.** `B` = 256 MB desktop, 64 MB TUI (`DESKTOP_PDF_CACHE_BYTES`, `TUI_PDF_CACHE_BYTES`). One page or
+      thumbnail is at most `B / 4` (64 MB = 4096 × 4096 px desktop, 16 MB TUI), by lowering the scale; the view computes it
+      (`PdfViewState::max_page_bytes`) and the worker enforces it again when rendering, without changing the request key.
+    - **What is counted.** `PdfPageCache::live_bytes()` = the bytes of every distinct RGBA bitmap that is alive and was handed
+      out by the cache or registered by the preview handler: its own LRU entries plus bitmaps that a window, tab, thumbnail list,
+      the preview pane or an undelivered event still holds (tracked through `Weak`, so each allocation is counted once).
+      Placeholders count 0.
+    - **Retention in views.** A view keeps only the visible pages and the ±1 prefetch band (`PDF_PREFETCH_PAGES`), dropped when
+      the scroll position changes, before the next request, and only the thumbnails within `PDF_THUMB_KEEP_MARGIN` (4) of the
+      visible thumbnail range (all dropped when `CONTENTS` leaves Pages). A page re-rendered at a new zoom keeps showing its old
+      bitmap until the new one arrives. Scrolling inside the band neither re-renders nor blanks a page.
+    - **Eviction.** On insert, at the start of every render request and on `Effect::TrimPdfCache`, the cache evicts the oldest entries that nobody else holds (`Arc::strong_count == 1`) until
+      `live_bytes() ≤ B`. An entry held elsewhere is never evicted and never counted as freed.
+    - **The exact bound.** After a trim, `live_bytes() ≤ max(B, P)`, where `P` is the bytes held by views, the preview pane and
+      undelivered events. Pages on screen and the prefetch band are never dropped to meet the budget, so when the visible pages
+      of several windows exceed `B` the live total is `P` and nothing else. One window holds the visible pages + 2: with at
+      most two pages visible that is ≤ 4 pages of `B / 4`, so one window or tab stays within `B`; with more visible pages at the
+      cap, or with several windows of large pages, `P` can exceed `B`. During a zoom change a page's old bitmap (still shown) and its new one are both
+      in `P`. `update()` sends `Effect::TrimPdfCache` whenever an event
+      released a bitmap that a window or tab held (compared before and after the event, so window and tab close, `:tabclose`,
+      pruning on scroll without a new request, thumbnails dropped, reload and replacement are all covered and a new path cannot
+      forget it), and when a rendered page arrives for a view that is closed or no longer wants it. Nothing is sent when nothing
+      was released. After that trim `live_bytes() ≤ max(B, P)` holds with the `P` of that moment, so closing every large window
+      returns the total to the budget without another PDF request. A bitmap the preview pane held is counted through a
+      weak reference and frees itself when the pane drops it. Not counted: render buffers in flight (about 3 × one page cap per concurrent render: pixmap, RGBA, rotated copy), the
+      encoded PDF bytes and open documents, and, in the TUI, the terminal-image encoders' copies.
+    - **GPU copies.** The budget does not include GPU textures. Each bitmap a view holds has at most one texture of the same or
+      a smaller size (≤ limit² × 4 bytes), plus a short-lived CPU copy during the upload, so GPU memory is bounded by `P` too.
+      Textures are released with the bitmap: `PdfWindowTextures::prune` runs every frame, the preview texture is cleared when the
+      pane shows anything but a PDF page or is hidden, and a window's textures go when the window closes.
 - **TUI Page view as built (T131, `clifexp_core::state::{pdf_view, doc_hosts}`, `crates/clifexp-tui/src/{image.rs, ui/doc.rs, ui/status.rs}`):**
   - **Default & view toggle:** TUI PDF tabs open in `ViewMode::Text` by default (deferring `OpenPdfRaster` until Page view is
     requested) and toggle `Page | Text` with `v` or `:view page|text|toggle`, preserving the current page across switches.
   - **Single-page fitting & image protocols:** `PdfViewState::new_single_page()` shows one page at a time defaulting to `FitPage`
     with zero desktop canvas padding, rendered through the `ImageView` pipeline of adr/0008 (Kitty, iTerm2, Sixel, half blocks,
     or ASCII per the existing startup detection; tmux forces half blocks; `image.protocol = none` shows a hint to use Text view).
-    The TUI wires `EffectRuntime::with_handlers(..., TUI_PDF_CACHE_BYTES)` for the 64 MB byte-bounded worker LRU cache,
-    prefetching `current_page ± 1`.
+    The TUI wires `EffectRuntime::with_handlers(..., TUI_PDF_CACHE_BYTES)` for the 64 MB worker LRU cache (live-byte budget and
+    16 MB page cap as in T134), prefetching and keeping `current_page ± 1`; it has no texture limit (8192 px).
   - **Navigation, zoom, scroll, rotate & resize:** `]`/`[` and `:page N` change pages (resetting vertical scroll to the top);
     `+`/`=`/`-`/`0` and `:zoom in|out|fit|width|page|<n>%` zoom (`0` toggles `FitPage` / `FitWidth` or returns from explicit zoom
     to `FitPage`); `j`/`k`/`Ctrl+d`/`Ctrl+u`/`PgDn`/`PgUp`/`gg`/`G` scroll a zoomed page vertically within the tab; `R` /

@@ -1,12 +1,12 @@
 use std::collections::VecDeque;
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::{Arc, Mutex, PoisonError, Weak};
 use std::time::SystemTime;
 
 use clifexp_platform::vfs::{VPath, VfsRegistry};
 use clifexp_render::pdf::{
     HayroRaster, MAX_RASTER_DIM, PageRenderResult, PageRotation, PageSize, PdfOutlineItem, PdfRaster,
-    PdfRasterDoc, extract_outline,
+    PdfRasterDoc, RenderedPage, extract_outline,
 };
 use crossbeam_channel::Sender;
 
@@ -17,6 +17,41 @@ pub const DESKTOP_PDF_CACHE_BYTES: usize = 256 * 1024 * 1024;
 pub const TUI_PDF_CACHE_BYTES: usize = 64 * 1024 * 1024;
 pub const PDF_THUMBNAIL_WIDTH_PX: u32 = 160;
 pub const PDF_OPEN_DOC_CACHE_CAPACITY: usize = 8;
+pub const PDF_DEFAULT_TEXTURE_SIDE: u32 = 2048;
+pub const PDF_PAGE_BUDGET_DIVISOR: usize = 4;
+
+const RASTER_SLACK_PX: f32 = 2.0;
+const MIN_REQUEST_MILLI: f32 = 50.0;
+const MAX_REQUEST_MILLI: f32 = 16_000.0;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct RasterLimits {
+    pub max_side: u32,
+    pub max_page_bytes: usize,
+}
+
+impl RasterLimits {
+    #[must_use]
+    pub const fn new(max_side: u32, max_page_bytes: usize) -> Self {
+        Self {
+            max_side,
+            max_page_bytes,
+        }
+    }
+
+    #[must_use]
+    pub const fn for_budget(max_side: u32, budget_bytes: usize) -> Self {
+        Self {
+            max_side,
+            max_page_bytes: budget_bytes / PDF_PAGE_BUDGET_DIVISOR,
+        }
+    }
+
+    #[must_use]
+    pub fn side(self) -> u32 {
+        self.max_side.clamp(1, MAX_RASTER_DIM)
+    }
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct PageSizePt {
@@ -101,8 +136,40 @@ pub struct PdfCacheStats {
 }
 
 #[derive(Debug)]
+enum HeldBitmap {
+    Result(Weak<PageRenderResult>),
+    Page(Weak<RenderedPage>),
+}
+
+impl HeldBitmap {
+    fn alive(&self) -> bool {
+        match self {
+            Self::Result(weak) => weak.strong_count() > 0,
+            Self::Page(weak) => weak.strong_count() > 0,
+        }
+    }
+
+    fn same(&self, other: &Self) -> bool {
+        match (self, other) {
+            (Self::Result(a), Self::Result(b)) => Weak::ptr_eq(a, b),
+            (Self::Page(a), Self::Page(b)) => Weak::ptr_eq(a, b),
+            _ => false,
+        }
+    }
+}
+
+#[derive(Debug)]
+struct HeldEntry {
+    bitmap: HeldBitmap,
+    bytes: usize,
+}
+
+type CacheEntry = (PdfPageKey, Arc<PageRenderResult>, usize);
+
+#[derive(Debug)]
 pub struct PdfPageCache {
-    entries: VecDeque<(PdfPageKey, Arc<PageRenderResult>, usize)>,
+    entries: VecDeque<CacheEntry>,
+    held: Vec<HeldEntry>,
     used_bytes: usize,
     max_bytes: usize,
     stats: PdfCacheStats,
@@ -119,6 +186,7 @@ impl PdfPageCache {
     pub fn new(max_bytes: usize) -> Self {
         Self {
             entries: VecDeque::new(),
+            held: Vec::new(),
             used_bytes: 0,
             max_bytes,
             stats: PdfCacheStats::default(),
@@ -140,35 +208,76 @@ impl PdfPageCache {
     pub fn insert(&mut self, key: PdfPageKey, result: Arc<PageRenderResult>) {
         let bytes = result.byte_len();
         if let Some(pos) = self.entries.iter().position(|(k, _, _)| *k == key)
-            && let Some((_, _, old_bytes)) = self.entries.remove(pos)
+            && let Some(old) = self.entries.remove(pos)
         {
-            self.used_bytes = self.used_bytes.saturating_sub(old_bytes);
+            self.used_bytes = self.used_bytes.saturating_sub(old.2);
+            self.release(&old);
         }
         if bytes > self.max_bytes {
+            self.hold(HeldBitmap::Result(Arc::downgrade(&result)), bytes);
             return;
         }
-        while self.used_bytes.saturating_add(bytes) > self.max_bytes {
-            let Some((_, _, evicted_bytes)) = self.entries.pop_front() else {
-                break;
-            };
-            self.used_bytes = self.used_bytes.saturating_sub(evicted_bytes);
-            self.stats.evictions += 1;
-        }
+        self.make_room(bytes);
         self.used_bytes = self.used_bytes.saturating_add(bytes);
         self.entries.push_back((key, result, bytes));
+    }
+
+    pub fn track_page(&mut self, page: &Arc<RenderedPage>) {
+        self.hold(HeldBitmap::Page(Arc::downgrade(page)), page.byte_len());
+        self.make_room(0);
+    }
+
+    pub fn trim(&mut self) {
+        self.make_room(0);
     }
 
     pub fn clear_path(&mut self, path: &Path) {
         let mut kept = VecDeque::with_capacity(self.entries.len());
         let mut used = 0usize;
-        for entry in self.entries.drain(..) {
-            if entry.0.path != path {
+        let drained: Vec<CacheEntry> = self.entries.drain(..).collect();
+        for entry in drained {
+            if entry.0.path == path {
+                self.release(&entry);
+            } else {
                 used = used.saturating_add(entry.2);
                 kept.push_back(entry);
             }
         }
         self.entries = kept;
         self.used_bytes = used;
+    }
+
+    fn hold(&mut self, bitmap: HeldBitmap, bytes: usize) {
+        self.held.retain(|held| held.bitmap.alive());
+        if !bitmap.alive() || self.held.iter().any(|held| held.bitmap.same(&bitmap)) {
+            return;
+        }
+        self.held.push(HeldEntry { bitmap, bytes });
+    }
+
+    fn release(&mut self, entry: &CacheEntry) {
+        if Arc::strong_count(&entry.1) > 1 {
+            self.hold(HeldBitmap::Result(Arc::downgrade(&entry.1)), entry.2);
+        }
+    }
+
+    fn make_room(&mut self, incoming: usize) {
+        self.held.retain(|held| held.bitmap.alive());
+        let held: usize = self.held.iter().map(|held| held.bytes).sum();
+        while self.used_bytes.saturating_add(held).saturating_add(incoming) > self.max_bytes {
+            let Some(pos) = self
+                .entries
+                .iter()
+                .position(|(_, result, _)| Arc::strong_count(result) == 1)
+            else {
+                break;
+            };
+            let Some((_, _, bytes)) = self.entries.remove(pos) else {
+                break;
+            };
+            self.used_bytes = self.used_bytes.saturating_sub(bytes);
+            self.stats.evictions += 1;
+        }
     }
 
     #[must_use]
@@ -189,6 +298,20 @@ impl PdfPageCache {
     #[must_use]
     pub const fn used_bytes(&self) -> usize {
         self.used_bytes
+    }
+
+    #[must_use]
+    pub fn live_bytes(&self) -> usize {
+        self.used_bytes.saturating_add(self.held_bytes())
+    }
+
+    #[must_use]
+    pub fn held_bytes(&self) -> usize {
+        self.held
+            .iter()
+            .filter(|held| held.bitmap.alive())
+            .map(|held| held.bytes)
+            .sum()
     }
 
     #[must_use]
@@ -222,6 +345,7 @@ pub struct PdfRasterHandler {
     backend: Arc<dyn PdfRaster>,
     cache: SharedPdfPageCache,
     docs: Mutex<VecDeque<OpenDocEntry>>,
+    page_limits: RasterLimits,
 }
 
 impl PdfRasterHandler {
@@ -237,6 +361,7 @@ impl PdfRasterHandler {
             backend,
             cache: Arc::new(Mutex::new(PdfPageCache::new(max_cache_bytes))),
             docs: Mutex::new(VecDeque::with_capacity(PDF_OPEN_DOC_CACHE_CAPACITY)),
+            page_limits: RasterLimits::for_budget(MAX_RASTER_DIM, max_cache_bytes),
         }
     }
 
@@ -353,7 +478,7 @@ impl PdfRasterHandler {
         if cancel.is_cancelled() {
             return None;
         }
-        let (doc, _) = match self.get_or_open_doc(vpath, mtime) {
+        let (doc, sizes) = match self.get_or_open_doc(vpath, mtime) {
             Ok(doc) => doc,
             Err(reason) => {
                 return Some(Arc::new(PageRenderResult::Placeholder(
@@ -364,8 +489,17 @@ impl PdfRasterHandler {
         if cancel.is_cancelled() {
             return None;
         }
+        let render_milli = sizes.get(page).map_or(scale_milli, |size| {
+            #[allow(clippy::cast_precision_loss)]
+            let requested = scale_milli as f32 / 1000.0;
+            scale_milli.min(clamped_scale_milli(
+                size.rotated(rotation),
+                requested,
+                self.page_limits,
+            ))
+        });
         #[allow(clippy::cast_precision_loss)]
-        let scale = scale_milli as f32 / 1000.0;
+        let scale = render_milli as f32 / 1000.0;
         let rendered = {
             let mut guard = doc.lock().unwrap_or_else(PoisonError::into_inner);
             guard.render(page, scale, rotation)
@@ -388,15 +522,30 @@ impl PdfRasterHandler {
     clippy::cast_sign_loss,
     clippy::cast_precision_loss
 )]
-pub fn clamped_scale_milli(size: PageSizePt, requested_scale: f32) -> u32 {
+pub fn clamped_scale_milli(size: PageSizePt, requested_scale: f32, limits: RasterLimits) -> u32 {
     let safe = if requested_scale.is_finite() && requested_scale > 0.0 {
         requested_scale
     } else {
         1.0
     };
-    let max_side = size.width_pt().max(size.height_pt()).max(1.0);
-    let capped = safe.min(MAX_RASTER_DIM as f32 / max_side);
-    (capped * 1000.0).round().clamp(50.0, 16_000.0) as u32
+    let requested = (safe * 1000.0)
+        .round()
+        .clamp(MIN_REQUEST_MILLI, MAX_REQUEST_MILLI);
+    let width = size.width_pt().max(1.0);
+    let height = size.height_pt().max(1.0);
+    let by_side = (limits.side() as f32 - RASTER_SLACK_PX).max(1.0) / width.max(height);
+    let pixels = (limits.max_page_bytes / 4) as f32;
+    let area = width * height;
+    let linear = RASTER_SLACK_PX * (width + height);
+    let constant = RASTER_SLACK_PX * RASTER_SLACK_PX - pixels;
+    let discriminant = linear * linear - 4.0 * area * constant;
+    let by_bytes = if discriminant > 0.0 {
+        (discriminant.sqrt() - linear) / (2.0 * area)
+    } else {
+        0.0
+    };
+    let capped = (by_side.min(by_bytes) * 1000.0).floor().max(1.0);
+    requested.min(capped) as u32
 }
 
 impl EffectHandler<Effect, AppEvent> for PdfRasterHandler {
@@ -433,6 +582,7 @@ impl EffectHandler<Effect, AppEvent> for PdfRasterHandler {
                 if *clear_cache {
                     self.lock_cache().clear_path(&path.path);
                 }
+                self.lock_cache().trim();
                 let mtime = self.file_mtime(path);
                 for item in requests {
                     if cancel.is_cancelled() {
@@ -467,7 +617,10 @@ impl EffectHandler<Effect, AppEvent> for PdfRasterHandler {
                 pages,
                 width_px,
                 rotation,
+                max_side,
             } => {
+                let limits = RasterLimits::new(*max_side, self.page_limits.max_page_bytes);
+                self.lock_cache().trim();
                 let mtime = self.file_mtime(path);
                 let Ok((_, sizes)) = self.get_or_open_doc(path, mtime) else {
                     return true;
@@ -482,7 +635,7 @@ impl EffectHandler<Effect, AppEvent> for PdfRasterHandler {
                     let rotated = size.rotated(*rotation);
                     #[allow(clippy::cast_precision_loss)]
                     let scale = (*width_px as f32 / rotated.width_pt().max(1.0)).clamp(0.05, 2.0);
-                    let scale_milli = clamped_scale_milli(rotated, scale);
+                    let scale_milli = clamped_scale_milli(rotated, scale, limits);
                     let Some(result) = self.render_page(path, mtime, page, scale_milli, *rotation, cancel)
                     else {
                         break;
@@ -502,6 +655,10 @@ impl EffectHandler<Effect, AppEvent> for PdfRasterHandler {
                         break;
                     }
                 }
+                true
+            }
+            Effect::TrimPdfCache => {
+                self.lock_cache().trim();
                 true
             }
             _ => false,
@@ -569,6 +726,130 @@ mod tests {
         assert!(!cache.contains(&key("/a.pdf", 0, 1000)));
         assert!(cache.contains(&key("/b.pdf", 0, 1000)));
         assert_eq!(cache.used_bytes(), 32);
+    }
+
+    #[test]
+    fn eviction_skips_bitmaps_a_view_still_holds_and_never_counts_them_as_freed() {
+        let mut cache = PdfPageCache::new(100);
+        let held_a = page_result(5, 2);
+        let held_b = page_result(5, 2);
+        cache.insert(key("/a.pdf", 0, 1000), Arc::clone(&held_a));
+        cache.insert(key("/a.pdf", 1, 1000), Arc::clone(&held_b));
+        cache.insert(key("/a.pdf", 2, 1000), page_result(5, 2));
+        assert_eq!(cache.stats().evictions, 0);
+        assert_eq!(cache.live_bytes(), 120);
+        assert!(cache.contains(&key("/a.pdf", 0, 1000)));
+        assert!(cache.contains(&key("/a.pdf", 1, 1000)));
+
+        drop(held_a);
+        cache.trim();
+        assert_eq!(cache.stats().evictions, 1);
+        assert_eq!(cache.live_bytes(), 80);
+        assert!(!cache.contains(&key("/a.pdf", 0, 1000)));
+        assert!(cache.contains(&key("/a.pdf", 1, 1000)));
+        drop(held_b);
+    }
+
+    #[test]
+    fn a_bitmap_dropped_from_the_cache_stays_counted_until_its_last_holder_lets_go() {
+        let mut cache = PdfPageCache::new(100);
+        let held = page_result(5, 2);
+        cache.insert(key("/a.pdf", 0, 1000), Arc::clone(&held));
+        cache.clear_path(Path::new("/a.pdf"));
+        assert_eq!(cache.used_bytes(), 0);
+        assert_eq!(cache.live_bytes(), 40);
+
+        cache.insert(key("/b.pdf", 0, 1000), page_result(5, 2));
+        cache.insert(key("/b.pdf", 1, 1000), page_result(5, 2));
+        assert_eq!(
+            cache.live_bytes(),
+            80,
+            "the held bitmap counts against the budget once"
+        );
+        assert_eq!(cache.stats().evictions, 1);
+
+        drop(held);
+        assert_eq!(cache.live_bytes(), 40);
+    }
+
+    #[test]
+    fn an_oversized_bitmap_is_not_cached_but_still_counted_while_a_view_holds_it() {
+        let mut cache = PdfPageCache::new(100);
+        let big = page_result(10, 10);
+        cache.insert(key("/a.pdf", 0, 1000), Arc::clone(&big));
+        assert!(!cache.contains(&key("/a.pdf", 0, 1000)));
+        assert_eq!(cache.live_bytes(), 400);
+        drop(big);
+        assert_eq!(cache.live_bytes(), 0);
+    }
+
+    #[test]
+    fn a_tracked_preview_page_is_counted_once_and_makes_the_cache_give_room() {
+        let mut cache = PdfPageCache::new(100);
+        cache.insert(key("/a.pdf", 0, 1000), page_result(5, 2));
+        cache.insert(key("/a.pdf", 1, 1000), page_result(5, 2));
+        let preview = Arc::new(RenderedPage {
+            width: 5,
+            height: 4,
+            rgba: vec![0; 80],
+        });
+        cache.track_page(&preview);
+        cache.track_page(&preview);
+        assert_eq!(cache.live_bytes(), 80);
+        assert_eq!(cache.held_bytes(), 80);
+        assert_eq!(cache.used_bytes(), 0);
+        assert_eq!(cache.stats().evictions, 2);
+        drop(preview);
+        assert_eq!(cache.live_bytes(), 0);
+    }
+
+    #[test]
+    #[allow(
+        clippy::cast_possible_truncation,
+        clippy::cast_sign_loss,
+        clippy::cast_precision_loss,
+        clippy::cast_lossless
+    )]
+    fn clamped_scale_stays_inside_the_side_and_byte_limits_and_close_to_them() {
+        let sizes = [
+            PageSizePt::from_pt(612.0, 792.0),
+            PageSizePt::from_pt(4000.0, 2000.0),
+            PageSizePt::from_pt(100.0, 14_400.0),
+            PageSizePt::from_pt(14_400.0, 14_400.0),
+        ];
+        for size in sizes {
+            for (side, bytes) in [
+                (2048_u32, usize::MAX),
+                (4096, usize::MAX),
+                (8192, 64 << 20),
+                (8192, 4 << 20),
+            ] {
+                let limits = RasterLimits::new(side, bytes);
+                let milli = clamped_scale_milli(size, 16.0, limits);
+                let scale = milli as f32 / 1000.0;
+                let w = (size.width_pt() * scale).ceil() as u32;
+                let h = (size.height_pt() * scale).ceil() as u32;
+                assert!(w <= side && h <= side, "{size:?} {side}: {w}x{h}");
+                assert!(
+                    (u64::from(w) * u64::from(h) * 4) as u128 <= bytes as u128,
+                    "{size:?} {bytes}: {w}x{h}"
+                );
+                let near_side = f64::from(w.max(h)) >= f64::from(side) * 0.95;
+                let near_bytes = (u64::from(w) * u64::from(h) * 4) as f64 >= bytes as f64 * 0.93;
+                assert!(
+                    near_side || near_bytes || milli == 16_000,
+                    "{size:?} {side} {bytes}: {w}x{h} is far below the limits"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn a_request_below_the_limits_is_kept_as_asked() {
+        let size = PageSizePt::from_pt(612.0, 792.0);
+        let limits = RasterLimits::new(4096, usize::MAX);
+        assert_eq!(clamped_scale_milli(size, 1.25, limits), 1250);
+        assert_eq!(clamped_scale_milli(size, f32::NAN, limits), 1000);
     }
 
     struct FakeDoc {
@@ -700,7 +981,7 @@ mod tests {
     #[test]
     fn clamped_scale_keeps_renders_within_texture_limit() {
         let huge = PageSizePt::from_pt(4000.0, 2000.0);
-        let scale = clamped_scale_milli(huge, 4.0);
+        let scale = clamped_scale_milli(huge, 4.0, RasterLimits::new(MAX_RASTER_DIM, usize::MAX));
         assert!(scale <= 2048);
     }
 }

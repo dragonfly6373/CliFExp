@@ -10,6 +10,7 @@ use clifexp_platform::print::{
 };
 use clifexp_platform::vfs::VPath;
 use clifexp_render::classify::{OpenTarget, check_image_size_guard, classify_by_extension};
+use clifexp_render::pdf::MAX_RASTER_DIM;
 
 use crate::event::{AppEvent, Effect, OpenAs};
 use crate::preview::PreviewContent;
@@ -42,8 +43,22 @@ use crate::state::ui_commands;
 
 /// Pure state transition function: consumes an `AppEvent`, mutates `AppState`, and returns `Effect`s.
 pub fn update(state: &mut AppState, event: AppEvent) -> Vec<Effect> {
+    let held_before = doc_hosts::held_pdf_bitmaps(state);
     let mut effects = update_event(state, event);
     effects.extend(sync_image_gallery(state));
+    if !held_before.is_empty()
+        && !effects
+            .iter()
+            .any(|effect| matches!(effect, Effect::TrimPdfCache))
+    {
+        let held_after = doc_hosts::held_pdf_bitmaps(state);
+        if held_before
+            .iter()
+            .any(|ptr| held_after.binary_search(ptr).is_err())
+        {
+            effects.push(Effect::TrimPdfCache);
+        }
+    }
     effects
 }
 
@@ -323,6 +338,19 @@ fn update_event(state: &mut AppState, event: AppEvent) -> Vec<Effect> {
             }
             Vec::new()
         }
+        AppEvent::PreviewTextureLimit(side) => {
+            let side = side.clamp(256, MAX_RASTER_DIM);
+            if state.explorer.preview.max_texture_side != side {
+                state.explorer.preview.max_texture_side = side;
+                if matches!(
+                    state.explorer.preview.content,
+                    Some(PreviewContent::PdfPage { .. })
+                ) {
+                    schedule_preview(state, true);
+                }
+            }
+            Vec::new()
+        }
         AppEvent::SetDocView { host, mode } => {
             doc_hosts::set_view(state, host, doc_hosts::ViewRequest::Set(mode))
         }
@@ -339,7 +367,13 @@ fn update_event(state: &mut AppState, event: AppEvent) -> Vec<Effect> {
             width_centipt,
             height_centipt,
             pixels_per_point_milli,
-        } => doc_hosts::window_pdf_viewport(state, id, width_centipt, height_centipt, pixels_per_point_milli),
+            max_texture_side,
+        } => doc_hosts::window_pdf_viewport(
+            state,
+            id,
+            (width_centipt, height_centipt, pixels_per_point_milli),
+            max_texture_side,
+        ),
         AppEvent::DocTabPdfViewport {
             id,
             width_centipt,
@@ -583,6 +617,7 @@ fn handle_tick(state: &mut AppState) -> Vec<Effect> {
                 pdf_preview_px: state
                     .windows_supported
                     .then(|| state.explorer.preview.pixel_width.max(320)),
+                pdf_max_side: state.explorer.preview.max_texture_side,
             });
         }
     }
@@ -717,9 +752,9 @@ fn trash_selected(state: &mut AppState) -> Vec<Effect> {
     };
     let path = quote(&entry.path.to_string_lossy());
     let line = if matches!(entry.kind, EntryKind::Dir) {
-        format!("rm -r -- {path}")
+        format!("rm --trash -r -- {path}")
     } else {
-        format!("rm -- {path}")
+        format!("rm --trash -- {path}")
     };
     command_flow::start_command(state, line)
 }
@@ -821,6 +856,7 @@ fn printers_listed(
             title,
             printers: list.printers,
             host: list.host,
+            endpoint: list.endpoint,
             selected_printer: 0,
             copies: 1,
             page_range: String::new(),
@@ -831,12 +867,16 @@ fn printers_listed(
     }
     let printer = list.printers[0].name.clone();
     let host = list.host;
+    let endpoint = list.endpoint;
     state.overlay = Overlay::Confirm(ConfirmState {
         prompt: format!("Print {title} on {printer} ({host})? (y/n)"),
         action: ConfirmAction::Print {
             path,
             title,
-            options: PrintJobOptions::single_copy(printer),
+            options: PrintJobOptions {
+                endpoint,
+                ..PrintJobOptions::single_copy(printer)
+            },
             host,
         },
     });
@@ -889,6 +929,7 @@ fn print_finished(
             state.print_availability = Some(Err(msg.clone()));
             print_error(state, msg)
         }
+        Err(err @ PrintError::Uncertain { .. }) => print_error(state, err.message().to_owned()),
         Err(err) => print_error(state, format!("print: {}", err.message())),
     }
 }
@@ -6510,14 +6551,14 @@ mod tests {
         let trash_file_effects = update(&mut state, key(KeyCode::Delete));
         assert!(matches!(
             trash_file_effects.first(),
-            Some(Effect::RunCommand(req)) if req.line == "rm -- /tmp/report.pdf"
+            Some(Effect::RunCommand(req)) if req.line == "rm --trash -- /tmp/report.pdf"
         ));
 
         state.explorer.cursor = 1;
         let trash_dir_effects = update(&mut state, key(KeyCode::Delete));
         assert!(matches!(
             trash_dir_effects.first(),
-            Some(Effect::RunCommand(req)) if req.line == "rm -r -- /tmp/photos"
+            Some(Effect::RunCommand(req)) if req.line == "rm --trash -r -- /tmp/photos"
         ));
     }
 
@@ -6653,6 +6694,126 @@ mod tests {
             Some(Effect::LoadDir { path, .. }) if path.path == Path::new("/home/alice/docs")
         ));
         assert_eq!(state.explorer.pending_select.as_deref(), Some("architecture.pdf"));
+    }
+
+    #[test]
+    fn leaving_the_thumbnails_list_and_closing_a_pdf_tab_ask_the_worker_to_trim_the_cache() {
+        use crate::pdf_raster::PageSizePt;
+        use crate::state::{PdfContentsMode, PdfViewState};
+        use clifexp_render::pdf::{PageRenderResult, PdfOutlineItem, RenderedPage};
+
+        let bitmap = || {
+            Arc::new(PageRenderResult::Rendered(RenderedPage {
+                width: 2,
+                height: 2,
+                rgba: vec![0; 16],
+            }))
+        };
+        let mut state = new_state();
+        state.windows_supported = true;
+        let path = PathBuf::from("/tmp/a.pdf");
+        let (id, _) = state
+            .windows
+            .open(VPath::local(&path), path.clone(), ViewMode::Page, 0)
+            .expect("window");
+        let mut pdf = PdfViewState::new();
+        pdf.page_sizes = vec![PageSizePt::from_pt(100.0, 100.0); 3];
+        pdf.loading = false;
+        pdf.outline = vec![PdfOutlineItem {
+            title: "One".to_owned(),
+            page: 0,
+            level: 1,
+        }];
+        pdf.contents_mode = PdfContentsMode::Thumbnails;
+        let _ = pdf.thumbnails.insert(0, bitmap());
+        state.windows.get_mut(id).expect("window").view.pdf = Some(Box::new(pdf));
+
+        let effects = update(
+            &mut state,
+            AppEvent::DocWindowPdfContentsMode {
+                id,
+                mode: PdfContentsMode::Outline,
+            },
+        );
+        assert!(effects.contains(&Effect::TrimPdfCache), "{effects:?}");
+        assert!(
+            update(&mut state, AppEvent::Tick)
+                .iter()
+                .all(|e| *e != Effect::TrimPdfCache)
+        );
+    }
+
+    #[test]
+    fn preview_texture_limit_is_kept_within_sane_bounds() {
+        let mut state = new_state();
+        assert_eq!(
+            state.explorer.preview.max_texture_side,
+            crate::pdf_raster::PDF_DEFAULT_TEXTURE_SIDE
+        );
+        for (reported, kept) in [(100, 256), (4096, 4096), (99_999, 8192)] {
+            let _ = update(&mut state, AppEvent::PreviewTextureLimit(reported));
+            assert_eq!(state.explorer.preview.max_texture_side, kept);
+        }
+    }
+
+    #[test]
+    fn desktop_window_viewport_event_carries_the_texture_limit_into_the_raster_scale() {
+        use crate::pdf_raster::{PageSizePt, PdfDocumentInfo};
+        use crate::state::PdfZoom;
+
+        let mut state = desktop_state();
+        state.explorer.entries.push(dummy_entry("big.pdf"));
+        let open_effects = open_window_at(&mut state, 10);
+        let (id, req) = open_effects
+            .iter()
+            .find_map(|eff| match eff {
+                Effect::OpenPdfRaster {
+                    host: DocHost::Window(id),
+                    req,
+                    ..
+                } => Some((*id, *req)),
+                _ => None,
+            })
+            .expect("OpenPdfRaster emitted");
+        let _ = update(
+            &mut state,
+            AppEvent::PdfOpened {
+                host: DocHost::Window(id),
+                req,
+                result: Ok(PdfDocumentInfo {
+                    page_sizes: vec![PageSizePt::from_pt(1000.0, 1000.0)],
+                    outline: Vec::new(),
+                }),
+            },
+        );
+        let _ = update(
+            &mut state,
+            AppEvent::DocWindowPdfZoom {
+                id,
+                zoom: PdfZoom::Percent(400),
+            },
+        );
+        let mut scale_for = |side: u32| {
+            let effects = update(
+                &mut state,
+                AppEvent::DocWindowPdfViewport {
+                    id,
+                    width_centipt: 120_000,
+                    height_centipt: 90_000,
+                    pixels_per_point_milli: 2000,
+                    max_texture_side: side,
+                },
+            );
+            effects.iter().find_map(|eff| match eff {
+                Effect::RenderPdfPages { requests, .. } => requests.first().map(|r| r.scale_milli),
+                _ => None,
+            })
+        };
+        let small = scale_for(2048).expect("a render request for the first limit");
+        let large = scale_for(4096).expect("a render request after the limit grows");
+        assert!(small <= 2048, "{small}");
+        assert!(large > small && large <= 4096, "{small} {large}");
+        assert_eq!(scale_for(4096), None);
     }
 
     #[test]
@@ -7212,6 +7373,7 @@ mod tests {
                 result: Ok(PrinterList {
                     printers: printers.clone(),
                     host: "workstation".to_owned(),
+                    endpoint: None,
                 }),
             },
         );
@@ -7257,6 +7419,7 @@ mod tests {
                 result: Ok(PrinterList {
                     printers,
                     host: "prod-box".to_owned(),
+                    endpoint: None,
                 }),
             },
         );
@@ -7282,6 +7445,149 @@ mod tests {
             unavail.status.message.as_ref().map(|m| m.text.as_str()),
             Some(NO_PRINT_SERVICE)
         );
+    }
+
+    #[test]
+    fn uncertain_and_failed_prints_keep_print_available_and_show_the_message() {
+        let pdf = PathBuf::from("/docs/report.pdf");
+        for (error, expected) in [
+            (
+                PrintError::uncertain(42),
+                "Job 42 may have printed. Check the queue before retrying",
+            ),
+            (
+                PrintError::Failed("Not printed: CUPS answered HTTP 403 Forbidden".to_owned()),
+                "print: Not printed: CUPS answered HTTP 403 Forbidden",
+            ),
+        ] {
+            let mut state = AppState::new(PathBuf::from("/docs"));
+            state.windows_supported = true;
+            state.print_availability = Some(Ok(PrintBackendKind::Cups));
+            let effects = update(
+                &mut state,
+                AppEvent::PrintFinished {
+                    path: pdf.clone(),
+                    title: "report.pdf".to_owned(),
+                    via_portal: false,
+                    result: Err(error),
+                },
+            );
+            assert!(effects.is_empty());
+            assert_eq!(state.print_availability, Some(Ok(PrintBackendKind::Cups)));
+            assert_eq!(
+                state.status.message.as_ref().map(|m| m.text.as_str()),
+                Some(expected)
+            );
+        }
+
+        let mut state = AppState::new(PathBuf::from("/docs"));
+        state.windows_supported = true;
+        state.print_availability = Some(Ok(PrintBackendKind::Cups));
+        let _ = update(
+            &mut state,
+            AppEvent::PrintersListed {
+                path: pdf,
+                title: "report.pdf".to_owned(),
+                result: Err(PrintError::Failed("CUPS answered HTTP 403 Forbidden".to_owned())),
+            },
+        );
+        assert_eq!(state.print_availability, Some(Ok(PrintBackendKind::Cups)));
+        assert_eq!(
+            state.status.message.as_ref().map(|m| m.text.as_str()),
+            Some("print: CUPS answered HTTP 403 Forbidden")
+        );
+    }
+
+    #[test]
+    fn refused_cups_configuration_reaches_the_user_instead_of_no_print_service() {
+        use clifexp_platform::print::ENCRYPTION_UNSUPPORTED;
+
+        let pdf = PathBuf::from("/docs/report.pdf");
+        let mut state = AppState::new(PathBuf::from("/docs"));
+        state.windows_supported = true;
+        let _ = update(
+            &mut state,
+            AppEvent::PrintAvailability(Err(ENCRYPTION_UNSUPPORTED.to_owned())),
+        );
+        let _ = update(&mut state, AppEvent::PrintFile(pdf.clone()));
+        assert_eq!(
+            state.status.message.as_ref().map(|m| m.text.as_str()),
+            Some(ENCRYPTION_UNSUPPORTED)
+        );
+
+        let mut state = AppState::new(PathBuf::from("/docs"));
+        state.windows_supported = true;
+        state.print_availability = Some(Ok(PrintBackendKind::Cups));
+        let _ = update(
+            &mut state,
+            AppEvent::PrintersListed {
+                path: pdf,
+                title: "report.pdf".to_owned(),
+                result: Err(PrintError::Unavailable(ENCRYPTION_UNSUPPORTED.to_owned())),
+            },
+        );
+        assert_eq!(
+            state.status.message.as_ref().map(|m| m.text.as_str()),
+            Some(ENCRYPTION_UNSUPPORTED)
+        );
+        assert_eq!(
+            state.print_availability,
+            Some(Err(ENCRYPTION_UNSUPPORTED.to_owned()))
+        );
+    }
+
+    #[test]
+    fn tui_confirmation_and_desktop_dialog_say_not_encrypted_and_carry_the_endpoint() {
+        use clifexp_platform::print::{CupsEndpoint, PrinterInfo, PrinterState};
+
+        let endpoint = CupsEndpoint::Tcp {
+            host: "print.example".to_owned(),
+            port: 631,
+        };
+        let listed = || AppEvent::PrintersListed {
+            path: PathBuf::from("/docs/report.pdf"),
+            title: "report.pdf".to_owned(),
+            result: Ok(PrinterList {
+                printers: vec![PrinterInfo {
+                    name: "Office_Laser".to_owned(),
+                    info: String::new(),
+                    is_default: true,
+                    accepting_jobs: true,
+                    state: PrinterState::Idle,
+                }],
+                host: "print.example, not encrypted".to_owned(),
+                endpoint: Some(CupsEndpoint::Tcp {
+                    host: "print.example".to_owned(),
+                    port: 631,
+                }),
+            }),
+        };
+
+        let mut tui = AppState::new(PathBuf::from("/docs"));
+        tui.windows_supported = false;
+        let _ = update(&mut tui, listed());
+        let Overlay::Confirm(confirm) = &tui.overlay else {
+            panic!("expected TUI print confirm overlay");
+        };
+        assert_eq!(
+            confirm.prompt,
+            "Print report.pdf on Office_Laser (print.example, not encrypted)? (y/n)"
+        );
+        let confirmed = update(
+            &mut tui,
+            AppEvent::Key(KeyInput::new(KeyCode::Char('y'), KeyModifiers::NONE)),
+        );
+        let [Effect::PrintViaCups { options, .. }] = confirmed.as_slice() else {
+            panic!("expected one PrintViaCups effect");
+        };
+        assert_eq!(options.endpoint, Some(endpoint.clone()));
+
+        let mut desktop = AppState::new(PathBuf::from("/docs"));
+        desktop.windows_supported = true;
+        let _ = update(&mut desktop, listed());
+        let dialog = desktop.print_dialog.as_ref().expect("dialog");
+        assert_eq!(dialog.host, "print.example, not encrypted");
+        assert_eq!(dialog.endpoint, Some(endpoint));
     }
 
     #[test]

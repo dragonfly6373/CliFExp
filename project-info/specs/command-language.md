@@ -108,7 +108,7 @@ Flags are parsed per command with `clap` (`try_parse_from`), so `-rf` is equival
 | `du [paths…]` | `-s -h -a -d N` | Apparent size. Hard links are counted once (Unix inode set). |
 | `dd` | `if= of= bs= count= skip= seek= status=none\|progress` | Regular files only (A11). `bs` suffixes `K M G`. |
 | `cp <src…> <dst>` | `-r -n -f -v -p`(preserve mtime/perm) `-i`(default on conflict → prompt) | Uses `fs_extra` / `std::fs::copy`. Records an `FsOp::Copy`. Copying a dir without `-r` is an error. |
-| `mv <src…> <dst>` | `-n -f -v -i` | `rename` first. On a cross-device error it falls back to copy+delete. Records `FsOp::Move`. |
+| `mv <src…> <dst>` | `-n -f -v -i` | `rename` first. On a cross-device error it copies to a temporary sibling of the target, verifies it, renames it over the target, then deletes the source; the destination is never removed before that. Records `FsOp::Move`. |
 | `rm <path…>` | `-r -f -v --permanent --trash` | Trash first (`delete_mode`). If the trash is unavailable, `trash_fallback` applies. **`-f` = immediate permanent delete, no prompt, not undoable.** Root guards always apply (adr/0007, adr/0017). Records `FsOp::Trash` / `DeletePermanent`. |
 | `mkdir <dir…>` | `-p -v` | Creating a dotdir on Windows sets the HIDDEN attribute. |
 | `touch <file…>` | `-c` (no create) | Creates the file or updates its mtime (`filetime` crate). Dotfile → HIDDEN on Windows. |
@@ -163,7 +163,7 @@ Shared conventions:
 Other UI commands (v1.0): `:toc`, `:page <n>`, `:export txt [path]`, `:sort <name|size|mtime|ext> [rev]`,
 `:hidden [on|off]`, `:reload`, `:help [cmd]`, `:settings [next|prev]` (T059), `:log` (session journal), `:messages` (message history),
 `:zoom <in|out|fit|width|page|10-800>`, `:rotate`, `:fullscreen` (image modal, T047; PDF Page view zoom & rotate, T129/T131), `:window [file]` (desktop image and document windows, T123).
-v1.1 (T125, T130): `:cut`, `:copy`, `:paste` (OS file clipboard on desktop, internal staged list otherwise; runs engine `cp -r`/`mv`), `:trash` (runs engine `rm` on focused item), `:search-home <query>` (streams up to 1,000 home-folder matches into the output panel with reveal-on-open links), `:print [file]` (prints the original PDF unchanged via XDG Desktop Portal `Print` on Linux desktop with a CUPS IPP fallback dialog, or direct CUPS IPP with a confirmation naming printer and host in the TUI; respects `CUPS_SERVER`).
+v1.1 (T125, T130): `:cut`, `:copy`, `:paste` (OS file clipboard on desktop, internal staged list otherwise; runs engine `cp -r`/`mv`), `:trash` (runs engine `rm --trash` on the focused item, with `-r` for a folder, so it goes to the trash even when `delete_mode = "permanent"`; the Delete key and the Move to Trash menu entries run the same command; if the trash is unavailable, `trash_fallback` applies as for `rm`, adr/0017), `:search-home <query>` (streams up to 1,000 home-folder matches into the output panel with reveal-on-open links), `:print [file]` (prints the original PDF unchanged via XDG Desktop Portal `Print` on Linux desktop with a CUPS IPP fallback dialog, or direct CUPS IPP with a confirmation naming printer and host in the TUI; respects `CUPS_SERVER`; CUPS jobs are submitted once with Create-Job + Send-Document and reconciled, never resent; `ipps://`, `https://`, port 443, an unparseable `CUPS_SERVER` and `CUPS_ENCRYPTION=Required|Always` on a remote TCP server are refused with the reason shown, see adr/0028).
 v1.5: `:mark <glob>`, `:unmark [glob]`, `:undo`, `:redo`, `:bookmark`, `:jump`, `:bookmarks`, `:yank path|content`,
 `:git diff [path]`, `:git log [path]`, `:extract [dest]`, `:sort <col>` (table viewer).
 v2.0: `:vsplit [n]` (alias `:split`), `:only`, `:jobs`, `:kill <id>`, `:diffimg`.
@@ -363,8 +363,12 @@ cursor is always shown while the panel has focus.
   links (`VirtualFs::symlink`). `-p` keeps the mtime and permissions (`VirtualFs::set_permissions`). Errors inside a tree are reported and
   the rest continues. One `FsOp::Copy { from, to }` is journaled per source that created something. `-v` prints `'src' -> 'dst'`.
 - `cp` refuses a directory without `-r` (`-r not specified; omitting directory '<x>'`), a directory into itself, and the same file.
-- `mv` renames. On `CrossesDevices` it copies the tree (links as links, attributes kept) and verifies the copied byte count against the
-  source size; it deletes the source only after a verified copy, otherwise it removes the partial copy and keeps the source. A rename
+- `mv` renames. On `CrossesDevices` it first applies the same-device rules (a directory onto a non-empty directory: `directory not empty`;
+  a directory onto a non-directory: `not a directory`; nothing is touched), then copies the tree (links as links, attributes kept) to a
+  uniquely named temporary sibling of the target and verifies the copied byte count against the source size. Only a verified copy is
+  renamed over the target, and only then is the source deleted. On any failure (copy error, cancel, size mismatch, final rename) only the
+  temporary copy is removed and source and destination stay as they were; the temporary path never reaches the journal or the messages
+  (filesystem-platform.md §8). A rename
   where source and destination are the same file (case-only rename on case-insensitive file systems) goes through a temporary name.
   It refuses moving a directory into itself and overwriting a directory with a non-directory. Journals `FsOp::Move`; `-v` prints `renamed '…' -> '…'`.
 - `mkdir` journals `FsOp::Create { kind: Dir }` for every directory it creates; `-p` creates the missing ancestors and accepts existing
