@@ -8,7 +8,7 @@
 - **Local Specs & ADRs:** project-info/INSTRUCTIONS.md, project-info/adr/0027 (unchanged),
   project-info/specs/previews-and-renderers.md (PDF page rasterizer, Desktop and TUI Page view)
 - **Depends on:** T133
-- **Status:** Done, awaiting user review
+- **Status:** Completed (2026-12-31, user approved)
 - **Touches:** `crates/clifexp-render/src/pdf_raster.rs`, `crates/clifexp-core/src/{pdf_raster.rs,preview.rs,runtime.rs,event.rs}`,
   `crates/clifexp-core/src/state/{pdf_view.rs,doc_hosts.rs,update.rs,types.rs}`, `crates/clifexp-core/tests/pdf_memory.rs`,
   `crates/clifexp/src/ui/{pdf_page_view.rs,preview.rs,central.rs,mod.rs}`, `project-info/{specs,plans,tasks}/**`
@@ -115,3 +115,5 @@ bound written in the spec.
   replace-on-open path (it refuses at the limit).
 - **Spec:** the eviction and bound paragraphs of "Texture limit and memory bound" corrected.
 - **Not covered:** the `:tabclose` command line itself is not driven by a test (it goes through `update()` like the other close paths).
+- **Closed (2026-12-31):** the user approved T134; moved to `project-info/tasks/completed/` and ticked in
+  `project-info/plans/v1.1-desktop-shell.md`. The orchestrator reran the full gate: 955 tests passed, static TUI 13.80 MiB.
