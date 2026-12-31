@@ -7,7 +7,7 @@
 - **Canonical KB Docs:** EvolusKB: none applicable. Upstream: —
 - **Local Specs & ADRs:** project-info/specs/product-scope.md §6, project-info/specs/quality-and-nfr.md; project-info/adr/0026
 - **Depends on:** T125, and the v1.0.0 tag (T065)
-- **Status:** Done, awaiting user review
+- **Status:** Completed (2026-12-31, user approved)
 - **Touches:** `Cargo.toml`, `Cargo.lock`, `crates/*/Cargo.toml`, `crates/clifexp-engine/fuzz/Cargo.lock`, `README.md`, `docs/**`, `THIRD-PARTY-NOTICES.md`, `scripts/package-release.py` (usage text), `project-info/**`
 - **Builder:** auto
 - **Reviewer:** auto
@@ -34,13 +34,13 @@ Close v1.1:
 - [x] product-scope §6 traces the v1.1 FRs to tests
 - [x] Workspace version 1.1.0 (the release workflow run, which builds and verifies the four Linux targets, is the orchestrator's: open)
 - [x] Known issue documented, not fixed: image above the GPU texture limit (README line; backlog task T135)
-- [ ] The PO approves tagging v1.1.0
+- [x] The PO approves tagging v1.1.0 (user, 2026-12-31: "release v1.1 Linux only")
 
 ## Implementation Steps
 - [x] Smoke and manual checks (partly: see ledger)
 - [x] Docs and traceability
 - [x] Version bump (the release run is the orchestrator's)
-- [ ] Ask for the release approval
+- [x] Ask for the release approval
 
 ## Session Notes & Progress Ledger
 ### 2026-12-31 (Claude Code, Sonnet 5.5)
@@ -79,3 +79,6 @@ Close v1.1:
   `scripts/smoke-tui.py` on the x86_64 musl release binary, on the host with tmux: 32/32.
 - **Changed:** the README no longer says that CI builds and tests macOS and Windows; both fail at clippy on the last `main` run.
 - **Not run:** the desktop app in a real window (no Xvfb) and the aarch64 desktop build (built by `release.yml`).
+- **Closed (2026-12-31):** the user approved T126; moved to `project-info/tasks/completed/` and ticked in
+  `project-info/plans/v1.1-desktop-shell.md`. `v1.1.0` is tagged locally on `009fa39`, not pushed. Still open in the v1.1 release
+  gate: the `release.yml` run on the four Linux targets, which starts when the tag is pushed.
