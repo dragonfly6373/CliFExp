@@ -618,6 +618,30 @@ pub(super) struct PdfPageDelivery {
     pub result: Arc<PageRenderResult>,
 }
 
+pub(super) fn held_pdf_bitmaps(state: &AppState) -> Vec<usize> {
+    let mut held = Vec::new();
+    let mut add = |view: &DocView| {
+        if let Some(pdf) = view.pdf.as_deref() {
+            held.extend(
+                pdf.rendered_pages
+                    .values()
+                    .map(|cached| Arc::as_ptr(&cached.result) as usize),
+            );
+            held.extend(pdf.thumbnails.values().map(|result| Arc::as_ptr(result) as usize));
+        }
+    };
+    for window in &state.windows.list {
+        add(&window.view);
+    }
+    for tab in &state.tabs.tabs {
+        if let TabKind::Document(doc) = &tab.kind {
+            add(&doc.view);
+        }
+    }
+    held.sort_unstable();
+    held
+}
+
 pub(super) fn pdf_page_rendered(
     state: &mut AppState,
     host: DocHost,
@@ -625,10 +649,10 @@ pub(super) fn pdf_page_rendered(
     delivery: PdfPageDelivery,
 ) -> Vec<Effect> {
     let Some((view, _)) = host_parts(state, host) else {
-        return Vec::new();
+        return vec![Effect::TrimPdfCache];
     };
     let Some(pdf) = view.pdf.as_mut() else {
-        return Vec::new();
+        return vec![Effect::TrimPdfCache];
     };
     let accepted = pdf.accept_page(
         req,
@@ -642,7 +666,7 @@ pub(super) fn pdf_page_rendered(
     if accepted {
         state.dirty = true;
     }
-    if released {
+    if released || !accepted {
         return vec![Effect::TrimPdfCache];
     }
     Vec::new()

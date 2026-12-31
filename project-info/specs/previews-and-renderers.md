@@ -270,16 +270,20 @@ PDF page rasterizer as built (T128, `clifexp_render::pdf_raster`, adr/0027):
       the scroll position changes, before the next request, and only the thumbnails within `PDF_THUMB_KEEP_MARGIN` (4) of the
       visible thumbnail range (all dropped when `CONTENTS` leaves Pages). A page re-rendered at a new zoom keeps showing its old
       bitmap until the new one arrives. Scrolling inside the band neither re-renders nor blanks a page.
-    - **Eviction.** On insert, at the start of every render request and on `Effect::TrimPdfCache` (sent when a view replaced or
-      dropped a bitmap), the cache evicts the oldest entries that nobody else holds (`Arc::strong_count == 1`) until
+    - **Eviction.** On insert, at the start of every render request and on `Effect::TrimPdfCache`, the cache evicts the oldest entries that nobody else holds (`Arc::strong_count == 1`) until
       `live_bytes() ≤ B`. An entry held elsewhere is never evicted and never counted as freed.
     - **The exact bound.** After a trim, `live_bytes() ≤ max(B, P)`, where `P` is the bytes held by views, the preview pane and
       undelivered events. Pages on screen and the prefetch band are never dropped to meet the budget, so when the visible pages
       of several windows exceed `B` the live total is `P` and nothing else. One window holds the visible pages + 2: with at
       most two pages visible that is ≤ 4 pages of `B / 4`, so one window or tab stays within `B`; with more visible pages at the
       cap, or with several windows of large pages, `P` can exceed `B`. During a zoom change a page's old bitmap (still shown) and its new one are both
-      in `P`. Between trims, bitmaps that a view released stay in the LRU until the next trim point, which follows the release.
-      Not counted: render buffers in flight (about 3 × one page cap per concurrent render: pixmap, RGBA, rotated copy), the
+      in `P`. `update()` sends `Effect::TrimPdfCache` whenever an event
+      released a bitmap that a window or tab held (compared before and after the event, so window and tab close, `:tabclose`,
+      pruning on scroll without a new request, thumbnails dropped, reload and replacement are all covered and a new path cannot
+      forget it), and when a rendered page arrives for a view that is closed or no longer wants it. Nothing is sent when nothing
+      was released. After that trim `live_bytes() ≤ max(B, P)` holds with the `P` of that moment, so closing every large window
+      returns the total to the budget without another PDF request. A bitmap the preview pane held is counted through a
+      weak reference and frees itself when the pane drops it. Not counted: render buffers in flight (about 3 × one page cap per concurrent render: pixmap, RGBA, rotated copy), the
       encoded PDF bytes and open documents, and, in the TUI, the terminal-image encoders' copies.
     - **GPU copies.** The budget does not include GPU textures. Each bitmap a view holds has at most one texture of the same or
       a smaller size (≤ limit² × 4 bytes), plus a short-lived CPU copy during the upload, so GPU memory is bounded by `P` too.

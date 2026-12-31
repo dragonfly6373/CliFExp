@@ -4,7 +4,10 @@ use std::sync::{Arc, Weak};
 use clifexp_core::event::{AppEvent, CancelToken, Effect, EffectHandler};
 use clifexp_core::input::{KeyCode, KeyInput, KeyModifiers};
 use clifexp_core::pdf_raster::PdfRasterHandler;
-use clifexp_core::state::{AppState, DocHost, DocWindowId, PdfContentsMode, PdfViewState, PdfZoom, update};
+use clifexp_core::state::{
+    Action, AppState, DocHost, DocWindowId, PdfContentsMode, PdfViewState, PdfZoom, TabId, TabKind, ViewMode,
+    update,
+};
 use clifexp_platform::meta::{Entry, EntryKind};
 use clifexp_platform::vfs::VfsRegistry;
 use clifexp_render::pdf::{PageRenderResult, PageRotation, PageSize, PdfRaster, PdfRasterDoc, RenderedPage};
@@ -103,6 +106,7 @@ struct Rig {
     rx: crossbeam_channel::Receiver<AppEvent>,
     delivered: Vec<(Weak<PageRenderResult>, usize)>,
     windows: Vec<DocWindowId>,
+    tabs: Vec<TabId>,
     _dir: tempfile::TempDir,
 }
 
@@ -129,6 +133,7 @@ impl Rig {
             rx,
             delivered: Vec::new(),
             windows: Vec::new(),
+            tabs: Vec::new(),
             _dir: dir,
         };
         for index in 0..docs.len() {
@@ -153,6 +158,45 @@ impl Rig {
         rig
     }
 
+    fn tabs(docs: &[usize], budget: usize) -> Self {
+        let mut rig = Self::new(&[], budget);
+        rig.state.windows_supported = false;
+        rig.state.viewport_size = (100, 30);
+        for (index, pages) in docs.iter().enumerate() {
+            let path = rig
+                ._dir
+                .path()
+                .canonicalize()
+                .unwrap()
+                .join(format!("tab{index}.pdf"));
+            std::fs::write(&path, format!("%PDF-1.5 pages={pages}")).unwrap();
+            rig.dispatch(AppEvent::OpenTab {
+                path,
+                canonical: None,
+            });
+            let id = rig.state.tabs.active_id();
+            rig.tabs.push(id);
+            rig.dispatch(AppEvent::SetDocView {
+                host: Some(DocHost::Tab(id)),
+                mode: ViewMode::Page,
+            });
+            rig.dispatch(AppEvent::DocTabPdfViewport {
+                id,
+                width_centipt: 30_000,
+                height_centipt: 30_000,
+                pixels_per_point_milli: 1000,
+            });
+        }
+        rig
+    }
+
+    fn tab_pdf(&self, id: TabId) -> &PdfViewState {
+        match &self.state.tabs.get(id).expect("tab").kind {
+            TabKind::Document(doc) => doc.view.pdf.as_deref().expect("pdf view"),
+            _ => panic!("not a document tab"),
+        }
+    }
+
     fn run(&mut self, effects: Vec<Effect>) {
         let mut queue: VecDeque<AppEvent> = VecDeque::new();
         let mut pending = VecDeque::from(effects);
@@ -167,13 +211,17 @@ impl Rig {
             let Some(event) = queue.pop_front() else {
                 break;
             };
-            if let AppEvent::PdfPageRendered { result, .. } = &event {
-                let weak = Arc::downgrade(result);
-                if !self.delivered.iter().any(|(known, _)| Weak::ptr_eq(known, &weak)) {
-                    self.delivered.push((weak, result.byte_len()));
-                }
-            }
+            self.record(&event);
             pending.extend(update(&mut self.state, event));
+        }
+    }
+
+    fn record(&mut self, event: &AppEvent) {
+        if let AppEvent::PdfPageRendered { result, .. } = event {
+            let weak = Arc::downgrade(result);
+            if !self.delivered.iter().any(|(known, _)| Weak::ptr_eq(known, &weak)) {
+                self.delivered.push((weak, result.byte_len()));
+            }
         }
     }
 
@@ -207,6 +255,9 @@ impl Rig {
         let mut seen: Vec<*const PageRenderResult> = Vec::new();
         let mut total = 0;
         for &id in &self.windows {
+            if self.state.windows.get(id).is_none() {
+                continue;
+            }
             let pdf = self.pdf(id);
             let pages = pdf.rendered_pages.values().map(|cached| &cached.result);
             for result in pages.chain(pdf.thumbnails.values()) {
@@ -515,4 +566,128 @@ fn the_tui_budget_bounds_a_single_page_view_while_paging_through_a_document() {
         assert!(live <= budget, "live {live} > budget {budget} at page {page}");
         assert!(view.rendered_pages.contains_key(&view.current_page));
     }
+}
+
+fn pressure_budget_windows(budget: usize) -> Rig {
+    let mut rig = Rig::new(&[10, 10, 10], budget);
+    let ids = rig.windows.clone();
+    for &id in &ids {
+        rig.open_view(id, PdfZoom::Percent(400), 600, 300);
+        rig.scroll_to(id, 1000.0);
+    }
+    rig
+}
+
+#[test]
+fn closing_windows_that_held_the_cache_over_budget_frees_it_without_another_pdf_request() {
+    let budget = 200_000;
+    let mut rig = pressure_budget_windows(budget);
+    let ids = rig.windows.clone();
+    assert!(
+        rig.held_by_views() > budget,
+        "the views alone must exceed the budget"
+    );
+    for id in ids {
+        let effects = rig.send(AppEvent::DocWindowClosed(id));
+        assert!(
+            effects
+                .iter()
+                .all(|effect| !matches!(effect, Effect::RenderPdfPages { .. }))
+        );
+        rig.run(effects);
+    }
+    let live = rig.live_bytes();
+    assert!(
+        live <= budget,
+        "live {live} > budget {budget} after every window closed"
+    );
+}
+
+#[test]
+fn closing_tui_tabs_by_event_and_by_action_frees_the_cache_without_another_pdf_request() {
+    let budget = 60_000;
+    let mut rig = Rig::tabs(&[10, 10, 10], budget);
+    let tabs = rig.tabs.clone();
+    for &id in &tabs {
+        assert!(!rig.tab_pdf(id).rendered_pages.is_empty());
+    }
+    let held: usize = tabs
+        .iter()
+        .flat_map(|&id| {
+            rig.tab_pdf(id)
+                .rendered_pages
+                .values()
+                .map(|cached| cached.result.byte_len())
+        })
+        .sum();
+    assert!(held > budget, "the tabs alone must exceed the budget: {held}");
+    rig.dispatch(AppEvent::CloseTab { id: tabs[0] });
+    rig.dispatch(AppEvent::SelectTab(tabs[1]));
+    rig.dispatch(AppEvent::Action(Action::CloseTab));
+    rig.dispatch(AppEvent::SelectTab(tabs[2]));
+    rig.dispatch(AppEvent::Action(Action::CloseTab));
+    assert_eq!(rig.state.tabs.len(), 1);
+    let live = rig.live_bytes();
+    assert!(
+        live <= budget,
+        "live {live} > budget {budget} after every tab closed"
+    );
+}
+
+#[test]
+fn a_scroll_that_only_prunes_pages_still_trims_the_cache() {
+    let budget = 200_000;
+    let mut rig = Rig::new(&[10, 10], budget);
+    let (first, second) = (rig.windows[0], rig.windows[1]);
+    rig.open_view(second, PdfZoom::Percent(400), 600, 300);
+    rig.scroll_to(second, 3884.0);
+    rig.open_view(first, PdfZoom::Percent(400), 600, 300);
+    rig.scroll_to(first, 3358.0);
+    assert!(
+        rig.held_by_views() > budget,
+        "the views alone must exceed the budget"
+    );
+    let effects = rig.send(scroll_event(first, 3884.0));
+    assert!(
+        effects
+            .iter()
+            .all(|effect| !matches!(effect, Effect::RenderPdfPages { .. })),
+        "the last scroll must need no new page"
+    );
+    rig.run(effects);
+    let held = rig.held_by_views();
+    let live = rig.live_bytes();
+    assert!(held <= budget, "the views alone must fit after the prune: {held}");
+    assert!(live <= budget, "live {live} > budget {budget}");
+}
+
+#[test]
+fn a_page_delivered_to_a_view_closed_meanwhile_does_not_leave_the_cache_over_budget() {
+    let budget = 200_000;
+    let mut rig = Rig::new(&[10, 10], budget);
+    let (first, second) = (rig.windows[0], rig.windows[1]);
+    rig.open_view(second, PdfZoom::Percent(400), 600, 300);
+    rig.scroll_to(second, 3884.0);
+    rig.open_view(first, PdfZoom::Percent(400), 600, 300);
+    rig.scroll_to(first, 3358.0);
+    let effects = rig.send(scroll_event(first, 500.0));
+    for effect in &effects {
+        let _ = rig.handler.handle(effect, &CancelToken::new(), &rig.tx);
+    }
+    let mut late = Vec::new();
+    while let Ok(event) = rig.rx.try_recv() {
+        late.push(event);
+    }
+    for event in &late {
+        rig.record(event);
+    }
+    assert!(!late.is_empty());
+    let close = rig.send(AppEvent::DocWindowClosed(first));
+    rig.run(close);
+    for event in late {
+        let effects = rig.send(event);
+        rig.run(effects);
+    }
+    let live = rig.live_bytes();
+    assert!(live <= budget, "live {live} > budget {budget}");
 }

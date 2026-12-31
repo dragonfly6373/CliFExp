@@ -80,9 +80,8 @@ bound written in the spec.
     come from reading egui / eframe 0.38.1 and from headless `Context` passes with `RawInput.max_texture_side` set.
   - The bound counts bitmaps, not the encoded PDF, open documents, render buffers in flight (about 3 × one page cap per concurrent
     render) or the terminal-image encoders' copies. GPU textures are outside the budget (spec).
-  - A bitmap that a view released stays in the LRU until the next trim point; the release itself sends `TrimPdfCache`, but a
-    window that stops delivering pages can keep a higher total until some request arrives. With several windows of large pages
-    the total is the bytes they hold (spec), not the budget.
+  - With several windows of large pages the total is the bytes they hold (spec), not the budget. (Releases on close, tab close,
+    prune-only scrolls and late deliveries were fixed in the 2026-12-31 follow-up below.)
   - Thumbnail scale changes (limit reported after the first thumbnails) do not re-render thumbnails already held; the upload guard
     reduces them.
   - The TUI image encoders were not re-measured (no RSS or `perf-replay` run); only the budget logic is tested.
@@ -97,3 +96,22 @@ bound written in the spec.
   - `crates/clifexp-core/src/state/doc_hosts.rs` `request_pdf_pages`: every scroll event re-requests all still-missing pages although a
     batch is in flight (the runtime cancels the previous batch), so a long fast scroll restarts the batch repeatedly.
 - **Next:** user review; then move the file to `completed/` and tick the plan line.
+
+### 2026-12-31 (Session 2, follow-up: trim on every release)
+- **Gap (orchestrator review of 2e44bd2):** `TrimPdfCache` was sent only when `accept_page` replaced or pruned a bitmap, so
+  window close, `CloseTab` (event and action), `:tabclose`, a prune-only scroll (empty request list), leaving the thumbnails list and
+  a page delivered to a closed view left unheld entries in the LRU above the budget until some later PDF request.
+- **Tests first, run on 2e44bd2 (all four failed):** `closing_windows_that_held_the_cache_over_budget_frees_it_without_another_pdf_request`
+  (live 580 800 > 200 000), `closing_tui_tabs_by_event_and_by_action_frees_the_cache_without_another_pdf_request`
+  (86 400 > 60 000), `a_scroll_that_only_prunes_pages_still_trims_the_cache` (242 000 > 200 000),
+  `a_page_delivered_to_a_view_closed_meanwhile_does_not_leave_the_cache_over_budget` (242 000 > 200 000). None calls trim itself;
+  they only dispatch events and run the effects `update()` returns. The unit test
+  `leaving_the_thumbnails_list_and_closing_a_pdf_tab_ask_the_worker_to_trim_the_cache` (state/update.rs) was added with the fix
+  and not run on the old code (the old code has no code path that could send the effect there).
+- **Fix, one central place:** `update()` snapshots the bitmaps held by all windows and tabs (`doc_hosts::held_pdf_bitmaps`) before and
+  after every event and appends `Effect::TrimPdfCache` when a bitmap left the set (not when nothing was released, not per tick);
+  `pdf_page_rendered` also sends it when the host is gone or the delivery is stale. The preview pane's bitmap is tracked by weak
+  reference in the cache and frees itself; Page to Text keeps the bitmaps (no release); the window registry has no
+  replace-on-open path (it refuses at the limit).
+- **Spec:** the eviction and bound paragraphs of "Texture limit and memory bound" corrected.
+- **Not covered:** the `:tabclose` command line itself is not driven by a test (it goes through `update()` like the other close paths).

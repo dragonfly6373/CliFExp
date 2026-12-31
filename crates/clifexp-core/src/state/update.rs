@@ -43,8 +43,22 @@ use crate::state::ui_commands;
 
 /// Pure state transition function: consumes an `AppEvent`, mutates `AppState`, and returns `Effect`s.
 pub fn update(state: &mut AppState, event: AppEvent) -> Vec<Effect> {
+    let held_before = doc_hosts::held_pdf_bitmaps(state);
     let mut effects = update_event(state, event);
     effects.extend(sync_image_gallery(state));
+    if !held_before.is_empty()
+        && !effects
+            .iter()
+            .any(|effect| matches!(effect, Effect::TrimPdfCache))
+    {
+        let held_after = doc_hosts::held_pdf_bitmaps(state);
+        if held_before
+            .iter()
+            .any(|ptr| held_after.binary_search(ptr).is_err())
+        {
+            effects.push(Effect::TrimPdfCache);
+        }
+    }
     effects
 }
 
@@ -6680,6 +6694,53 @@ mod tests {
             Some(Effect::LoadDir { path, .. }) if path.path == Path::new("/home/alice/docs")
         ));
         assert_eq!(state.explorer.pending_select.as_deref(), Some("architecture.pdf"));
+    }
+
+    #[test]
+    fn leaving_the_thumbnails_list_and_closing_a_pdf_tab_ask_the_worker_to_trim_the_cache() {
+        use crate::pdf_raster::PageSizePt;
+        use crate::state::{PdfContentsMode, PdfViewState};
+        use clifexp_render::pdf::{PageRenderResult, PdfOutlineItem, RenderedPage};
+
+        let bitmap = || {
+            Arc::new(PageRenderResult::Rendered(RenderedPage {
+                width: 2,
+                height: 2,
+                rgba: vec![0; 16],
+            }))
+        };
+        let mut state = new_state();
+        state.windows_supported = true;
+        let path = PathBuf::from("/tmp/a.pdf");
+        let (id, _) = state
+            .windows
+            .open(VPath::local(&path), path.clone(), ViewMode::Page, 0)
+            .expect("window");
+        let mut pdf = PdfViewState::new();
+        pdf.page_sizes = vec![PageSizePt::from_pt(100.0, 100.0); 3];
+        pdf.loading = false;
+        pdf.outline = vec![PdfOutlineItem {
+            title: "One".to_owned(),
+            page: 0,
+            level: 1,
+        }];
+        pdf.contents_mode = PdfContentsMode::Thumbnails;
+        let _ = pdf.thumbnails.insert(0, bitmap());
+        state.windows.get_mut(id).expect("window").view.pdf = Some(Box::new(pdf));
+
+        let effects = update(
+            &mut state,
+            AppEvent::DocWindowPdfContentsMode {
+                id,
+                mode: PdfContentsMode::Outline,
+            },
+        );
+        assert!(effects.contains(&Effect::TrimPdfCache), "{effects:?}");
+        assert!(
+            update(&mut state, AppEvent::Tick)
+                .iter()
+                .all(|e| *e != Effect::TrimPdfCache)
+        );
     }
 
     #[test]
