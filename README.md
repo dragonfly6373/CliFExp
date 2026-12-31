@@ -2,17 +2,18 @@
 
 [![CI](https://github.com/dragonfly6373/CliFExp/actions/workflows/ci.yml/badge.svg)](https://github.com/dragonfly6373/CliFExp/actions/workflows/ci.yml)
 
-**clifexp** (CLI File Explorer) is a fast file explorer written in pure Rust. Version 1.0 is released for **Linux**;
+**clifexp** (CLI File Explorer) is a fast file explorer written in pure Rust. Version 1.1 is released for **Linux only**;
 macOS and Windows come in a later release. It works fully
 with the mouse or the keyboard and has a command bar built in: `ls`, `cp`, `mv`, `rm`, `grep` and more run in-process,
 with no shell and no WSL.
 
 It comes as two programs on one shared core:
 
-- **`clifexp`**, the desktop app (`eframe`/`egui`): an Explorer list or grid with Git badges, a preview pane, image windows
-  and a gallery, and document windows for Markdown, HTML, PDF and source code.
+- **`clifexp`**, the desktop app (`eframe`/`egui`): an Explorer list or grid with Git badges, a preview pane, a sidebar with
+  Search Home and bookmarks, a file menu (Open With…, Cut, Copy, Paste, Move to Trash, Set as Background), image windows
+  and a gallery, and document windows for Markdown, HTML, PDF (real pages, printing) and source code.
 - **`clifexp-tui`**, the terminal companion (`ratatui`/`crossterm`): the same Explorer, command line, image modal and document
-  tabs in a terminal. On Linux it is a single static binary for SSH sessions and headless servers.
+  tabs in a terminal, with PDF pages drawn through the terminal's image protocol. On Linux it is a single static binary for SSH sessions and headless servers.
 
 ![The desktop Explorer](project-info/ui-design/png/1_explorer.png)
 
@@ -35,8 +36,9 @@ check it against `SHA256SUMS` (`sha256sum -c SHA256SUMS --ignore-missing`).
 Unpack the archive and put the binaries on your `PATH`. Every archive includes this README, both license files and
 `THIRD-PARTY-NOTICES.md`. The desktop app loads X11 or Wayland and OpenGL at run time; no other package is needed.
 
-macOS and Windows have no release archives in v1.0. The code builds and its tests run on both in CI, but the apps have not
-been checked there; building from source on them is at your own risk.
+macOS and Windows have no release archives in v1.1. The code builds and its tests run on both in CI, but the apps have not
+been checked there; building from source on them is at your own risk. The desktop features that talk to the operating system
+(file clipboard shared with other apps, Open With…, Set as Background, PDF printing) are implemented for Linux only.
 
 ### With Cargo
 
@@ -69,6 +71,32 @@ On the desktop the mouse does everything too: double-click opens, right-click sh
 
 The full lists, generated from the in-app help:
 
+### Desktop features (v1.1)
+
+| Keys | Action |
+|---|---|
+| `Ctrl+Shift+F` | Search Home: type a name and press `Enter`. The matches under your home folder stream into the output panel as links (at most 1,000; hidden folders, `.git` and `node_modules` are skipped unless hidden files are shown); `Ctrl+C` stops the search |
+| `Ctrl+X` `Ctrl+C` `Ctrl+V` | Cut, copy and paste files in the Explorer. They go through the system clipboard, so other file managers can paste what you copied and the reverse. `Ctrl+C` copies only while the file list has focus and no command is running; otherwise it cancels the job |
+| `Delete` | Move the focused entry to the trash (`:trash`) |
+| `Ctrl+P` | Print the PDF in the focused document window or Explorer row |
+| `Alt+Enter` | Properties |
+
+- **Sidebar:** the strip is `☰  clifexp  🔍`; 🔍 opens Search Home. The Bookmarks section sits between Places and Devices and
+  is read from `bookmarks.toml` in the data folder (`~/.local/share/clifexp/` on Linux). Click to go there; a missing folder is dimmed
+  with a `?`; right-click for Rename and Remove. **Add to Bookmarks** is in the Folder menu and in the right-click menu of a
+  folder. The `:bookmark` and `:jump` commands are not in v1.1.
+- **Entry menu (right-click):** Open, Open in New Window (images), Open With… (the system's app chooser), Cut, Copy,
+  Move to Trash, Set as Background (images), Print… (PDF), Add to Bookmarks (folders) and Properties. Paste is in the Folder menu. Items the system
+  cannot provide are disabled with the reason.
+- **PDF Page view:** a PDF opens as real pages in a continuous scroll (images, drawings and layout included). `v` switches between
+  Page and Text. `]` `[` change page, `+` `-` zoom, `0` cycles Fit Width and Fit Page, `R` rotates, `t` opens the outline (or page
+  thumbnails), `/` searches the text. The preview pane shows the first page. In `clifexp-tui` a PDF opens in Text view and
+  `v` switches to Page view, one page at a time, drawn through the terminal's image protocol (half blocks or ASCII
+  elsewhere).
+- **Printing:** `Ctrl+P` or `:print` sends the original PDF. On Linux it uses the desktop's print dialog (the XDG print portal);
+  when no portal answers, a small dialog prints through CUPS. `clifexp-tui` has `:print` too: it asks for confirmation and
+  names the printer, because the printer belongs to the machine that runs the program. Each job is sent once.
+
 - [Desktop reference](docs/reference-desktop.md): every key, `:` command and shell command of `clifexp`.
 - [Terminal reference](docs/reference-terminal.md): the same for `clifexp-tui`.
 - [Configuration reference](docs/configuration.md): every `config.toml` key with its default.
@@ -93,6 +121,7 @@ supported:
 - **When there is no trash** (some network and removable drives), `[general] trash_fallback` decides:
   `prompt` (default) asks `Trash unavailable on this filesystem. Permanently delete <file>? [y/N]` and keeps the file unless
   you answer `y`; `permanent` deletes with a warning; `error` deletes nothing and reports the error.
+- **`Delete`** (and Move to Trash in the menu, `:trash`) always uses the trash, as `rm --trash` does.
 - `rm --permanent` (or `delete_mode = "permanent"`) deletes permanently but still asks before a recursive delete.
   `rm --trash` always uses the trash, even together with `-f`.
 - Deleting `/`, your home folder, a drive root, or the current folder or one that contains it is refused, also with `-f`,
@@ -107,18 +136,24 @@ which saves them to that file. The [configuration reference](docs/configuration.
 
 ## Known limitations
 
-- **PDF:** text only. Images and vector drawings are not shown, a scanned page without a text layer shows "(no text on this page)" (no
-  OCR), and the reflow starts a new paragraph when a wrapped line continues with a capital letter. A PDF
-  encrypted with a password does not open.
+- **Image above the GPU texture limit:** an image larger than the graphics card's texture limit (often 2048 or 4096 px, up to 8192 px
+  after zoom) can crash the desktop app (`crates/clifexp/src/ui/image_modal.rs`, `upload`; image windows share it). Not fixed in v1.1 (task T135).
+- **PDF:** pages are drawn by `hayro`, a young pure-Rust renderer: a page it cannot draw shows a placeholder and Text view may
+  still work. Search finds text but does not highlight it on the page, and there is no OCR: a scanned page has no text in
+  Text view or search. A PDF encrypted with a password does not open. Text view reflows lines and may start a new paragraph where a wrapped line continues with a capital letter.
+- **Printing:** Linux only, through the print portal or CUPS. A remote CUPS server must be reached over plain TCP; `ipps://`,
+  `https://`, port 443 and `CUPS_ENCRYPTION=Required` are refused rather than sent unencrypted.
+- **Wayland:** the file clipboard is checked on X11. Native Wayland file-list clipboard is not implemented yet.
 - **Images in terminals:** Kitty, WezTerm and iTerm2 show real images; Windows Terminal 1.22+ and some others use sixel;
   everything else gets half-block characters. **Inside tmux** images always use half blocks. The legacy Windows console
   (conhost) with a raster font or a non-UTF-8 code page uses plain ASCII; `chcp 65001` with a TrueType font gives half
   blocks. `CLIFEXP_IMAGE_PROTOCOL` or `[image] protocol` overrides the choice.
-- **Coming in v1.5:** undo and redo, multi-selection with `$SEL`, command chaining, bookmarks, `:yank`, image pan,
-  archive peek and the table viewer for CSV, JSON and Parquet (v1.0 shows those files as text). Remote folders (SFTP, S3)
+- **Coming in v1.5:** undo and redo, multi-selection with `$SEL`, command chaining, the `:bookmark` and `:jump` commands, `:yank`, image pan,
+  archive peek and the table viewer for CSV, JSON and Parquet (v1.1 shows those files as text). Remote folders (SFTP, S3)
   come in v2.5.
-- **Tested on:** Linux X11 (desktop, including scaling under Xvfb) and terminals driven through tmux. Wayland, KDE,
-  fractional scaling, mixed-DPI monitors and other terminal emulators were not checked for v1.0.
+- **Tested on:** Linux X11 (desktop, including scaling under Xvfb; clipboard, Open With… and Set as Background on XFCE with the
+  portal) and terminals driven through tmux. Wayland, KDE, fractional scaling, mixed-DPI monitors and other terminal emulators were not
+  checked for v1.1. macOS and Windows are not supported yet.
 - Everything under `project-info/` is the project's planning and design record, not user documentation.
 
 ## Build from source

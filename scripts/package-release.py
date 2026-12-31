@@ -5,7 +5,7 @@ The archive is `<name>-<version>-<target>.tar.gz` (`.zip` for Windows targets). 
 binaries, README.md, LICENSE-MIT, LICENSE-APACHE and THIRD-PARTY-NOTICES.md (when present). `<archive>.sha256` holds
 "<hex>  <archive file name>", the format `sha256sum -c` reads.
 
-Usage: python3 -I scripts/package-release.py --name clifexp --version 1.0.0 --target x86_64-unknown-linux-musl \
+Usage: python3 -I scripts/package-release.py --name clifexp --version 1.1.0 --target x86_64-unknown-linux-musl \
            --out dist BINARY...
 """
 import argparse, hashlib, os, shutil, sys, tarfile, tempfile, zipfile

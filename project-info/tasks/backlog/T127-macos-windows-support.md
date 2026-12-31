@@ -8,7 +8,7 @@
 - **Local Specs & ADRs:** project-info/specs/quality-and-nfr.md §2 and §4, project-info/specs/product-scope.md (NFR-1, NFR-3,
   NFR-4, R1); project-info/adr/0011, project-info/adr/0014 (conhost required), project-info/adr/0019, project-info/adr/0026
 - **Depends on:** T062 (Linux part), T063; access to macOS and Windows machines
-- **Status:** Backlog (PO decisions 2026-12-25: v1.0.0 is Linux only, and the remaining Linux checks were skipped too; release placement to be confirmed by the PO)
+- **Status:** Backlog (PO decisions 2026-12-25: v1.0.0 is Linux only, and the remaining Linux checks were skipped too; user decision 2026-12-31: v1.1 is Linux only too, T127 stays open and is placed after v1.1)
 - **Builder:** auto
 - **Reviewer:** auto
 

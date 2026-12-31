@@ -56,6 +56,7 @@ entries, which gave 1.77 ms instead of 2.08 ms sequential at 1,000 entries on 12
 **v1.0.0 is released for Linux only (PO, 2026-12-25).** For v1.0 the scripted Linux matrix (`smoke-tui.py`, T062) is the
 evidence; the rest of the Linux row, the macOS and Windows rows and every item carried in T062 were skipped by the PO and
 move to T127 (v1.1 plan). CI keeps building and testing on all three OSes.
+**v1.1.0 is released for Linux only too (user, 2026-12-31).** T127 (macOS, Windows, the native Wayland file clipboard) stays open, after v1.1.
 
 Smoke checklist: launch, navigate 10k dir, filter, `cp/mv/rm` round-trip, open md/pdf/code tabs, the image modal with n/p,
 resize the terminal, kill via panic test flag (`CLIFEXP_TEST_PANIC=1` → panics after the first frame; the terminal must be restored. Debug builds only, T010), quit.
@@ -87,7 +88,7 @@ Coverage target: engine and platform crates ≥ 80% line coverage (`cargo llvm-c
     on Linux; Apple and Windows targets on macos-latest and windows-latest). Archives (`scripts/package-release.py`) hold the
     binaries, README, both licenses and THIRD-PARTY-NOTICES.md, as `.tar.gz` (`.zip` on Windows) with a `.sha256` each:
     `clifexp-tui-<v>-{x86_64,aarch64}-unknown-linux-musl` (static TUI), `clifexp-<v>-{x86_64,aarch64}-unknown-linux-gnu`
-    (desktop, built on Ubuntu 22.04 for its glibc floor). **v1.0 ships these four Linux targets only** (PO, 2026-12-25);
+    (desktop, built on Ubuntu 22.04 for its glibc floor). **v1.0 and v1.1 ship these four Linux targets only** (PO, 2026-12-25; user, 2026-12-31);
     T127 restores `clifexp-<v>-<target>` with both binaries for `{x86_64,aarch64}-apple-darwin` and
     `{x86_64,aarch64}-pc-windows-msvc` (built by T063, removed from the matrix for v1.0). `workflow_dispatch` is a dry run. A pushed `v*`
     tag (an explicit user action) must match the workspace version; it creates a **draft** release with `SHA256SUMS` that a person
