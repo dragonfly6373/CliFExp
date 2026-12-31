@@ -1735,6 +1735,7 @@ DEALINGS IN THE FONT SOFTWARE.
 
 | Crate | Version | License |
 |---|---|---|
+| ab_glyph_rasterizer | 0.1.10 | Apache-2.0 |
 | accesskit | 0.25.2 | MIT OR Apache-2.0 |
 | accesskit_atspi_common | 0.21.2 | MIT OR Apache-2.0 |
 | accesskit_consumer | 0.39.3 | MIT OR Apache-2.0 |
@@ -1748,6 +1749,8 @@ DEALINGS IN THE FONT SOFTWARE.
 | aes | 0.8.4 | MIT OR Apache-2.0 |
 | ahash | 0.8.17 | MIT OR Apache-2.0 |
 | aho-corasick | 1.1.5 | Unlicense OR MIT |
+| alloc-no-stdlib | 2.0.4 | BSD-3-Clause |
+| alloc-stdlib | 0.2.4 | BSD-3-Clause |
 | allocator-api2 | 0.2.22 | MIT OR Apache-2.0 |
 | android-activity | 0.6.2 | MIT OR Apache-2.0 |
 | android_system_properties | 0.1.7 | MIT OR Apache-2.0 |
@@ -1793,6 +1796,8 @@ DEALINGS IN THE FONT SOFTWARE.
 | block2 | 0.5.1 | MIT |
 | block2 | 0.6.2 | MIT |
 | blocking | 1.7.0 | Apache-2.0 OR MIT |
+| brotli | 8.0.4 | BSD-3-Clause AND MIT |
+| brotli-decompressor | 5.0.3 | BSD-3-Clause/MIT |
 | bstr | 1.14.0 | MIT OR Apache-2.0 |
 | bytemuck | 1.25.2 | Zlib OR Apache-2.0 OR MIT |
 | bytemuck_derive | 1.12.1 | Zlib OR Apache-2.0 OR MIT |
@@ -1925,6 +1930,15 @@ DEALINGS IN THE FONT SOFTWARE.
 | harfrust | 0.15.0 | MIT |
 | hashbrown | 0.15.5 | MIT OR Apache-2.0 |
 | hashbrown | 0.17.2 | MIT OR Apache-2.0 |
+| hayro | 0.10.0 | Apache-2.0 OR MIT |
+| hayro-ccitt | 0.6.0 | Apache-2.0 OR MIT |
+| hayro-cmap | 0.1.2 | Apache-2.0 OR MIT |
+| hayro-font | 0.6.0 | Apache-2.0 OR MIT |
+| hayro-interpret | 0.10.0 | Apache-2.0 OR MIT |
+| hayro-jbig2 | 0.5.0 | Apache-2.0 OR MIT |
+| hayro-jpeg2000 | 0.6.0 | Apache-2.0 OR MIT |
+| hayro-postscript | 0.2.0 | Apache-2.0 OR MIT |
+| hayro-syntax | 0.10.0 | Apache-2.0 OR MIT |
 | hermit-abi | 0.5.3 | MIT OR Apache-2.0 |
 | hex | 0.4.3 | MIT OR Apache-2.0 |
 | html5ever | 0.40.1 | MIT OR Apache-2.0 |
@@ -2054,9 +2068,12 @@ DEALINGS IN THE FONT SOFTWARE.
 | pest_stack_guard | 1.0.1 | MIT OR Apache-2.0 |
 | petgraph | 0.8.3 | MIT OR Apache-2.0 |
 | phf | 0.11.3 | MIT |
+| phf | 0.13.1 | MIT |
 | phf | 0.14.0 | MIT |
 | phf_shared | 0.11.3 | MIT |
+| phf_shared | 0.13.1 | MIT |
 | phf_shared | 0.14.0 | MIT |
+| pic-scale | 0.7.18 | BSD-3-Clause OR Apache-2.0 |
 | pin-project | 1.2.0 | Apache-2.0 OR MIT |
 | pin-project-lite | 0.2.19 | Apache-2.0 OR MIT |
 | piper | 0.2.5 | MIT OR Apache-2.0 |
@@ -2105,6 +2122,7 @@ DEALINGS IN THE FONT SOFTWARE.
 | rayon | 1.12.0 | MIT OR Apache-2.0 |
 | rayon-core | 1.13.0 | MIT OR Apache-2.0 |
 | read-fonts | 0.46.0 | MIT OR Apache-2.0 |
+| read-fonts | 0.47.0 | MIT OR Apache-2.0 |
 | redox_syscall | 0.4.1 | MIT |
 | redox_syscall | 0.5.18 | MIT |
 | redox_syscall | 0.9.5 | MIT |
@@ -2140,6 +2158,7 @@ DEALINGS IN THE FONT SOFTWARE.
 | simdutf8 | 0.1.5 | MIT OR Apache-2.0 |
 | siphasher | 1.0.5 | MIT OR Apache-2.0 |
 | skrifa | 0.49.0 | MIT OR Apache-2.0 |
+| skrifa | 0.50.0 | MIT OR Apache-2.0 |
 | slab | 0.4.12 | MIT |
 | slotmap | 1.1.1 | Zlib |
 | smallvec | 1.16.6 | MIT OR Apache-2.0 |
@@ -2320,6 +2339,189 @@ DEALINGS IN THE FONT SOFTWARE.
 
 ### Text 1
 
+Used by: ab_glyph_rasterizer 0.1.10 (LICENSE), allocator-api2 0.2.22 (LICENSE-APACHE), android-activity 0.6.2 (LICENSE-APACHE), anyhow 1.0.105 (LICENSE-APACHE), arboard 3.7.0 (LICENSE-APACHE.txt), async-trait 0.1.92 (LICENSE-APACHE), color 0.3.3 (LICENSE-APACHE), constant_time_eq 0.6.2 (LICENSE-APACHE), fdeflate 0.3.7 (LICENSE-APACHE), fearless_simd 1.4.0 (LICENSE-APACHE), finl_unicode 1.5.1 (LICENSE-APACHE), glifo 0.5.0 (LICENSE-APACHE), half 2.7.1 (LICENSE-APACHE), hayro 0.10.0 (LICENSE-APACHE), hayro-ccitt 0.6.0 (LICENSE-APACHE), hayro-cmap 0.1.2 (LICENSE-APACHE), hayro-font 0.6.0 (LICENSE-APACHE), hayro-interpret 0.10.0 (LICENSE-APACHE), hayro-jbig2 0.5.0 (LICENSE-APACHE), hayro-jpeg2000 0.6.0 (LICENSE-APACHE), hayro-postscript 0.2.0 (LICENSE-APACHE), hayro-syntax 0.10.0 (LICENSE-APACHE), image 0.25.10 (LICENSE-APACHE), image-webp 0.2.5 (LICENSE-APACHE), indoc 2.0.9 (LICENSE-APACHE), itoa 1.0.19 (LICENSE-APACHE), libc 0.2.191 (LICENSE-APACHE), linebender_resource_handle 0.1.1 (LICENSE-APACHE), litrs 1.1.0 (LICENSE-APACHE), miniz_oxide 0.8.9 (LICENSE-APACHE.md), miniz_oxide 0.9.1 (LICENSE-APACHE.md), naga 30.0.2 (LICENSE.APACHE), naga-types 30.0.2 (LICENSE.APACHE), num-conv 0.2.2 (LICENSE-Apache), num_enum 0.7.6 (LICENSE-APACHE), pin-project 1.2.0 (LICENSE-APACHE), pin-project-lite 0.2.19 (LICENSE-APACHE), portable-atomic 1.15.0 (LICENSE-APACHE), portable-atomic-util 0.2.8 (LICENSE-APACHE), proc-macro2 1.0.107 (LICENSE-APACHE), quote 1.0.47 (LICENSE-APACHE), rand_xoshiro 0.8.2 (LICENSE-APACHE), raw-window-handle 0.6.2 (LICENSE-APACHE.md), ref-cast 1.0.27 (LICENSE-APACHE), rustc-hash 2.1.5 (LICENSE-APACHE), rustversion 1.0.23 (LICENSE-APACHE), ryu 1.0.23 (LICENSE-APACHE), serde 1.0.230 (LICENSE-APACHE), serde_core 1.0.230 (LICENSE-APACHE), serde_ignored 0.1.14 (LICENSE-APACHE), serde_json 1.0.157 (LICENSE-APACHE), serde_repr 0.1.21 (LICENSE-APACHE), simdutf8 0.1.5 (LICENSE-Apache), syn 2.0.119 (LICENSE-APACHE), syn 3.0.10 (LICENSE-APACHE), thiserror 1.0.69 (LICENSE-APACHE), thiserror 2.0.21 (LICENSE-APACHE), time 0.3.55 (LICENSE-Apache), time-core 0.1.9 (LICENSE-Apache), typed-path 0.13.0 (LICENSE-APACHE), unicode-ident 1.0.27 (LICENSE-APACHE), utf8parse 0.2.2 (LICENSE-APACHE), vello_common 0.4.0 (LICENSE-APACHE), vello_cpu 0.4.0 (LICENSE-APACHE), wgpu 30.0.2 (LICENSE.APACHE), wgpu-core 30.0.2 (LICENSE.APACHE), wgpu-core-deps-windows-linux-android 30.0.2 (LICENSE.APACHE), wgpu-hal 30.0.2 (LICENSE.APACHE), wgpu-naga-bridge 30.0.2 (LICENSE.APACHE), wgpu-types 30.0.2 (LICENSE.APACHE).
+
+```text
+Apache License
+                           Version 2.0, January 2004
+                        http://www.apache.org/licenses/
+
+   TERMS AND CONDITIONS FOR USE, REPRODUCTION, AND DISTRIBUTION
+
+   1. Definitions.
+
+      "License" shall mean the terms and conditions for use, reproduction,
+      and distribution as defined by Sections 1 through 9 of this document.
+
+      "Licensor" shall mean the copyright owner or entity authorized by
+      the copyright owner that is granting the License.
+
+      "Legal Entity" shall mean the union of the acting entity and all
+      other entities that control, are controlled by, or are under common
+      control with that entity. For the purposes of this definition,
+      "control" means (i) the power, direct or indirect, to cause the
+      direction or management of such entity, whether by contract or
+      otherwise, or (ii) ownership of fifty percent (50%) or more of the
+      outstanding shares, or (iii) beneficial ownership of such entity.
+
+      "You" (or "Your") shall mean an individual or Legal Entity
+      exercising permissions granted by this License.
+
+      "Source" form shall mean the preferred form for making modifications,
+      including but not limited to software source code, documentation
+      source, and configuration files.
+
+      "Object" form shall mean any form resulting from mechanical
+      transformation or translation of a Source form, including but
+      not limited to compiled object code, generated documentation,
+      and conversions to other media types.
+
+      "Work" shall mean the work of authorship, whether in Source or
+      Object form, made available under the License, as indicated by a
+      copyright notice that is included in or attached to the work
+      (an example is provided in the Appendix below).
+
+      "Derivative Works" shall mean any work, whether in Source or Object
+      form, that is based on (or derived from) the Work and for which the
+      editorial revisions, annotations, elaborations, or other modifications
+      represent, as a whole, an original work of authorship. For the purposes
+      of this License, Derivative Works shall not include works that remain
+      separable from, or merely link (or bind by name) to the interfaces of,
+      the Work and Derivative Works thereof.
+
+      "Contribution" shall mean any work of authorship, including
+      the original version of the Work and any modifications or additions
+      to that Work or Derivative Works thereof, that is intentionally
+      submitted to Licensor for inclusion in the Work by the copyright owner
+      or by an individual or Legal Entity authorized to submit on behalf of
+      the copyright owner. For the purposes of this definition, "submitted"
+      means any form of electronic, verbal, or written communication sent
+      to the Licensor or its representatives, including but not limited to
+      communication on electronic mailing lists, source code control systems,
+      and issue tracking systems that are managed by, or on behalf of, the
+      Licensor for the purpose of discussing and improving the Work, but
+      excluding communication that is conspicuously marked or otherwise
+      designated in writing by the copyright owner as "Not a Contribution."
+
+      "Contributor" shall mean Licensor and any individual or Legal Entity
+      on behalf of whom a Contribution has been received by Licensor and
+      subsequently incorporated within the Work.
+
+   2. Grant of Copyright License. Subject to the terms and conditions of
+      this License, each Contributor hereby grants to You a perpetual,
+      worldwide, non-exclusive, no-charge, royalty-free, irrevocable
+      copyright license to reproduce, prepare Derivative Works of,
+      publicly display, publicly perform, sublicense, and distribute the
+      Work and such Derivative Works in Source or Object form.
+
+   3. Grant of Patent License. Subject to the terms and conditions of
+      this License, each Contributor hereby grants to You a perpetual,
+      worldwide, non-exclusive, no-charge, royalty-free, irrevocable
+      (except as stated in this section) patent license to make, have made,
+      use, offer to sell, sell, import, and otherwise transfer the Work,
+      where such license applies only to those patent claims licensable
+      by such Contributor that are necessarily infringed by their
+      Contribution(s) alone or by combination of their Contribution(s)
+      with the Work to which such Contribution(s) was submitted. If You
+      institute patent litigation against any entity (including a
+      cross-claim or counterclaim in a lawsuit) alleging that the Work
+      or a Contribution incorporated within the Work constitutes direct
+      or contributory patent infringement, then any patent licenses
+      granted to You under this License for that Work shall terminate
+      as of the date such litigation is filed.
+
+   4. Redistribution. You may reproduce and distribute copies of the
+      Work or Derivative Works thereof in any medium, with or without
+      modifications, and in Source or Object form, provided that You
+      meet the following conditions:
+
+      (a) You must give any other recipients of the Work or
+          Derivative Works a copy of this License; and
+
+      (b) You must cause any modified files to carry prominent notices
+          stating that You changed the files; and
+
+      (c) You must retain, in the Source form of any Derivative Works
+          that You distribute, all copyright, patent, trademark, and
+          attribution notices from the Source form of the Work,
+          excluding those notices that do not pertain to any part of
+          the Derivative Works; and
+
+      (d) If the Work includes a "NOTICE" text file as part of its
+          distribution, then any Derivative Works that You distribute must
+          include a readable copy of the attribution notices contained
+          within such NOTICE file, excluding those notices that do not
+          pertain to any part of the Derivative Works, in at least one
+          of the following places: within a NOTICE text file distributed
+          as part of the Derivative Works; within the Source form or
+          documentation, if provided along with the Derivative Works; or,
+          within a display generated by the Derivative Works, if and
+          wherever such third-party notices normally appear. The contents
+          of the NOTICE file are for informational purposes only and
+          do not modify the License. You may add Your own attribution
+          notices within Derivative Works that You distribute, alongside
+          or as an addendum to the NOTICE text from the Work, provided
+          that such additional attribution notices cannot be construed
+          as modifying the License.
+
+      You may add Your own copyright statement to Your modifications and
+      may provide additional or different license terms and conditions
+      for use, reproduction, or distribution of Your modifications, or
+      for any such Derivative Works as a whole, provided Your use,
+      reproduction, and distribution of the Work otherwise complies with
+      the conditions stated in this License.
+
+   5. Submission of Contributions. Unless You explicitly state otherwise,
+      any Contribution intentionally submitted for inclusion in the Work
+      by You to the Licensor shall be under the terms and conditions of
+      this License, without any additional terms or conditions.
+      Notwithstanding the above, nothing herein shall supersede or modify
+      the terms of any separate license agreement you may have executed
+      with Licensor regarding such Contributions.
+
+   6. Trademarks. This License does not grant permission to use the trade
+      names, trademarks, service marks, or product names of the Licensor,
+      except as required for reasonable and customary use in describing the
+      origin of the Work and reproducing the content of the NOTICE file.
+
+   7. Disclaimer of Warranty. Unless required by applicable law or
+      agreed to in writing, Licensor provides the Work (and each
+      Contributor provides its Contributions) on an "AS IS" BASIS,
+      WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or
+      implied, including, without limitation, any warranties or conditions
+      of TITLE, NON-INFRINGEMENT, MERCHANTABILITY, or FITNESS FOR A
+      PARTICULAR PURPOSE. You are solely responsible for determining the
+      appropriateness of using or redistributing the Work and assume any
+      risks associated with Your exercise of permissions under this License.
+
+   8. Limitation of Liability. In no event and under no legal theory,
+      whether in tort (including negligence), contract, or otherwise,
+      unless required by applicable law (such as deliberate and grossly
+      negligent acts) or agreed to in writing, shall any Contributor be
+      liable to You for damages, including any direct, indirect, special,
+      incidental, or consequential damages of any character arising as a
+      result of this License or out of the use or inability to use the
+      Work (including but not limited to damages for loss of goodwill,
+      work stoppage, computer failure or malfunction, or any and all
+      other commercial damages or losses), even if such Contributor
+      has been advised of the possibility of such damages.
+
+   9. Accepting Warranty or Additional Liability. While redistributing
+      the Work or Derivative Works thereof, You may choose to offer,
+      and charge a fee for, acceptance of support, warranty, indemnity,
+      or other liability obligations and/or rights consistent with this
+      License. However, in accepting such obligations, You may act only
+      on Your own behalf and on Your sole responsibility, not on behalf
+      of any other Contributor, and only if You agree to indemnify,
+      defend, and hold each Contributor harmless for any liability
+      incurred by, or claims asserted against, such Contributor by reason
+      of your accepting any such warranty or additional liability.
+
+   END OF TERMS AND CONDITIONS
+```
+
+### Text 2
+
 Used by: adler2 2.0.1 (LICENSE-0BSD).
 
 ```text
@@ -2337,7 +2539,7 @@ AN ACTION OF CONTRACT, NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING OUT
 OF OR IN CONNECTION WITH THE USE OR PERFORMANCE OF THIS SOFTWARE.
 ```
 
-### Text 2
+### Text 3
 
 Used by: adler2 2.0.1 (LICENSE-APACHE), proc-macro-crate 3.5.0 (LICENSE-APACHE).
 
@@ -2545,7 +2747,7 @@ See the License for the specific language governing permissions and
 limitations under the License.
 ```
 
-### Text 3
+### Text 4
 
 Used by: adler2 2.0.1 (LICENSE-MIT), allocator-api2 0.2.22 (LICENSE-MIT), anyhow 1.0.105 (LICENSE-MIT), async-channel 2.5.0 (LICENSE-MIT), async-executor 1.14.1 (LICENSE-MIT), async-io 2.7.0 (LICENSE-MIT), async-lock 3.5.0 (LICENSE-MIT), async-process 2.6.0 (LICENSE-MIT), async-recursion 1.2.0 (LICENSE-MIT), async-signal 0.2.15 (LICENSE-MIT), async-task 4.8.0 (LICENSE-MIT), async-trait 0.1.92 (LICENSE-MIT), atomic-waker 1.1.2 (LICENSE-MIT), blocking 1.7.0 (LICENSE-MIT), concurrent-queue 2.5.0 (LICENSE-MIT), ctrlc 3.5.4 (LICENSE-MIT), displaydoc 0.2.7 (LICENSE-MIT), endi 1.1.1 (LICENSE-MIT), event-listener 5.4.2 (LICENSE-MIT), event-listener-strategy 0.5.4 (LICENSE-MIT), fastrand 2.5.0 (LICENSE-MIT), finl_unicode 1.5.1 (LICENSE-MIT), futures-lite 2.7.0 (LICENSE-MIT), glow 0.17.0 (LICENSE-MIT), hermit-abi 0.5.3 (LICENSE-MIT), indoc 2.0.9 (LICENSE-MIT), itoa 1.0.19 (LICENSE-MIT), lazy_static 1.5.1 (LICENSE-MIT), linux-raw-sys 0.12.1 (LICENSE-MIT), linux-raw-sys 0.4.15 (LICENSE-MIT), minimal-lexical 0.2.1 (LICENSE-MIT), num_enum 0.7.6 (LICENSE-MIT), once_cell 1.21.4 (LICENSE-MIT), ordered-stream 0.2.1 (LICENSE-MIT), parking 2.2.1 (LICENSE-MIT), pest 2.9.7 (LICENSE-MIT), pest_derive 2.9.7 (LICENSE-MIT), pest_generator 2.9.7 (LICENSE-MIT), pest_meta 2.9.7 (LICENSE-MIT), pest_stack_guard 1.0.1 (LICENSE-MIT), pin-project 1.2.0 (LICENSE-MIT), pin-project-lite 0.2.19 (LICENSE-MIT), piper 0.2.5 (LICENSE-MIT), polling 3.12.0 (LICENSE-MIT), portable-atomic 1.15.0 (LICENSE-MIT), portable-atomic-util 0.2.8 (LICENSE-MIT), proc-macro-crate 3.5.0 (LICENSE-MIT), proc-macro2 1.0.107 (LICENSE-MIT), quote 1.0.47 (LICENSE-MIT), ref-cast 1.0.27 (LICENSE-MIT), rustc-hash 1.1.0 (LICENSE-MIT), rustc-hash 2.1.5 (LICENSE-MIT), rustix 0.38.44 (LICENSE-MIT), rustix 1.1.6 (LICENSE-MIT), rustversion 1.0.23 (LICENSE-MIT), send_wrapper 0.6.0 (LICENSE-MIT.txt), serde 1.0.230 (LICENSE-MIT), serde_core 1.0.230 (LICENSE-MIT), serde_ignored 0.1.14 (LICENSE-MIT), serde_json 1.0.157 (LICENSE-MIT), serde_repr 0.1.21 (LICENSE-MIT), simd_cesu8 1.2.1 (LICENSE-MIT), siphasher 1.0.5 (LICENSE-MIT), smol_str 0.2.2 (LICENSE-MIT), syn 2.0.119 (LICENSE-MIT), syn 3.0.10 (LICENSE-MIT), thiserror 1.0.69 (LICENSE-MIT), thiserror 2.0.21 (LICENSE-MIT), tinyvec 1.13.3 (LICENSE-MIT.md), typed-path 0.13.0 (LICENSE-MIT), unicode-ident 1.0.27 (LICENSE-MIT), wasi 0.11.1+wasi-snapshot-preview1 (LICENSE-MIT), wasip2 1.0.4+wasi-0.2.12 (LICENSE-MIT), winnow 0.7.15 (LICENSE-MIT), winnow 1.0.5 (LICENSE-MIT), wit-bindgen 0.57.1 (LICENSE-MIT), x11-dl 2.21.0 (LICENSE-MIT), zbus-lockstep 0.5.2 (LICENSE-MIT), zmij 1.0.23 (LICENSE-MIT), zvariant_utils 4.2.0 (LICENSE).
 
@@ -2575,7 +2777,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
-### Text 4
+### Text 5
 
 Used by: aes 0.8.4 (LICENSE-APACHE), ahash 0.8.17 (LICENSE-APACHE), approx 0.5.1 (LICENSE), arrayvec 0.7.9 (LICENSE-APACHE), as-raw-xcb-connection 1.0.1 (LICENSE-APACHE), async-channel 2.5.0 (LICENSE-APACHE), async-executor 1.14.1 (LICENSE-APACHE), async-io 2.7.0 (LICENSE-APACHE), async-lock 3.5.0 (LICENSE-APACHE), async-process 2.6.0 (LICENSE-APACHE), async-recursion 1.2.0 (LICENSE-APACHE), async-signal 0.2.15 (LICENSE-APACHE), async-task 4.8.0 (LICENSE-APACHE), atomic-waker 1.1.2 (LICENSE-APACHE), atspi 0.29.0 (LICENSE-APACHE2.txt), atspi-common 0.13.0 (LICENSE-APACHE2.txt), atspi-proxies 0.13.0 (LICENSE-APACHE2.txt), base64 0.22.1 (LICENSE-APACHE), base64 0.23.1 (LICENSE-APACHE), bit-set 0.10.0 (LICENSE-APACHE), bit-set 0.5.3 (LICENSE-APACHE), bit-set 0.8.0 (LICENSE-APACHE), bit-vec 0.6.3 (LICENSE-APACHE), bit-vec 0.8.0 (LICENSE-APACHE), bit-vec 0.9.1 (LICENSE-APACHE), bitflags 1.3.2 (LICENSE-APACHE), bitflags 2.13.2 (LICENSE-APACHE), block-buffer 0.10.4 (LICENSE-APACHE), block-padding 0.3.3 (LICENSE-APACHE), blocking 1.7.0 (LICENSE-APACHE), bstr 1.14.0 (LICENSE-APACHE), bytemuck 1.25.2 (LICENSE-APACHE), bytemuck_derive 1.12.1 (LICENSE-APACHE), cbc 0.1.2 (LICENSE-APACHE), cff-parser 0.2.0 (LICENSE-APACHE), cfg-if 1.0.5 (LICENSE-APACHE), cgl 0.3.2 (LICENSE-APACHE), chacha20 0.10.2 (LICENSE-APACHE), cipher 0.4.4 (LICENSE-APACHE), codespan-reporting 0.13.1 (LICENSE), concurrent-queue 2.5.0 (LICENSE-APACHE), core-foundation 0.9.4 (LICENSE-APACHE), core-foundation-sys 0.8.7 (LICENSE-APACHE), core-graphics 0.23.2 (LICENSE-APACHE), core-graphics-types 0.1.3 (LICENSE-APACHE), core_detect 1.0.0 (LICENSE-APACHE), cpufeatures 0.2.17 (LICENSE-APACHE), cpufeatures 0.3.2 (LICENSE-APACHE), critical-section 1.2.0 (LICENSE-APACHE), crossbeam-channel 0.5.17 (LICENSE-APACHE), crossbeam-deque 0.8.8 (LICENSE-APACHE), crossbeam-epoch 0.9.21 (LICENSE-APACHE), crossbeam-utils 0.8.23 (LICENSE-APACHE), crypto-common 0.1.7 (LICENSE-APACHE), digest 0.10.7 (LICENSE-APACHE), displaydoc 0.2.7 (LICENSE-APACHE), document-features 0.2.12 (LICENSE-APACHE), downcast-rs 1.2.1 (LICENSE-APACHE), either 1.19.0 (LICENSE-APACHE), encoding_rs 0.8.44 (LICENSE-APACHE), encoding_rs_io 0.1.8 (LICENSE-APACHE), equivalent 1.0.3 (LICENSE-APACHE), errno 0.3.15 (LICENSE-APACHE), euclid 0.20.14 (LICENSE-APACHE), euclid 0.22.14 (LICENSE-APACHE), event-listener 5.4.2 (LICENSE-APACHE), event-listener-strategy 0.5.4 (LICENSE-APACHE), fastrand 2.5.0 (LICENSE-APACHE), filetime 0.2.30 (LICENSE-APACHE), fixedbitset 0.4.2 (LICENSE-APACHE), fixedbitset 0.5.9 (LICENSE-APACHE), flate2 1.1.11 (LICENSE-APACHE), fnv 1.0.7 (LICENSE-APACHE), form_urlencoded 1.2.3 (LICENSE-APACHE), futures-lite 2.7.0 (LICENSE-APACHE), gethostname 1.1.0 (LICENSE), gif 0.14.2 (LICENSE-APACHE), git2 0.21.0 (LICENSE-APACHE), glow 0.17.0 (LICENSE-APACHE), hashbrown 0.15.5 (LICENSE-APACHE), hashbrown 0.17.2 (LICENSE-APACHE), hermit-abi 0.5.3 (LICENSE-APACHE), html5ever 0.40.1 (LICENSE-APACHE), idna 1.1.0 (LICENSE-APACHE), idna_adapter 1.2.2 (LICENSE-APACHE), indexmap 2.15.0 (LICENSE-APACHE), inout 0.1.4 (LICENSE-APACHE), itertools 0.14.0 (LICENSE-APACHE), itertools 0.15.0 (LICENSE-APACHE), js-sys 0.3.107 (LICENSE-APACHE), kurbo 0.13.2 (LICENSE-APACHE), lazy_static 1.5.1 (LICENSE-APACHE), libgit2-sys 0.18.9+1.9.8 (LICENSE-APACHE), libz-sys 1.1.33 (LICENSE-APACHE), linked-hash-map 0.5.6 (LICENSE-APACHE), linux-raw-sys 0.12.1 (LICENSE-APACHE), linux-raw-sys 0.4.15 (LICENSE-APACHE), lock_api 0.4.14 (LICENSE-APACHE), log 0.4.35 (LICENSE-APACHE), markup5ever 0.40.0 (LICENSE-APACHE), md-5 0.10.6 (LICENSE-APACHE), memmem 0.1.1 (LICENSE-APACHE), minimal-lexical 0.2.1 (LICENSE-APACHE), nohash-hasher 0.2.0 (LICENSE-APACHE), num-derive 0.4.2 (LICENSE-APACHE), num-traits 0.2.19 (LICENSE-APACHE), once_cell 1.21.4 (LICENSE-APACHE), ordered-stream 0.2.1 (LICENSE-APACHE), palette 0.7.7 (LICENSE-APACHE), palette_math 0.7.7 (LICENSE-APACHE), parking 2.2.1 (LICENSE-APACHE), parking_lot 0.12.5 (LICENSE-APACHE), parking_lot_core 0.9.12 (LICENSE-APACHE), peniko 0.6.1 (LICENSE-APACHE), percent-encoding 2.3.2 (LICENSE-APACHE), pest 2.9.7 (LICENSE-APACHE), pest_derive 2.9.7 (LICENSE-APACHE), pest_generator 2.9.7 (LICENSE-APACHE), pest_meta 2.9.7 (LICENSE-APACHE), petgraph 0.8.3 (LICENSE-APACHE), piper 0.2.5 (LICENSE-APACHE), plain 0.2.3 (LICENSE-APACHE), png 0.18.1 (LICENSE-APACHE), polling 3.12.0 (LICENSE-APACHE), polycool 0.4.0 (LICENSE-APACHE), psm 0.1.32 (LICENSE-APACHE), rayon 1.12.0 (LICENSE-APACHE), rayon-core 1.13.0 (LICENSE-APACHE), regex 1.13.2 (LICENSE-APACHE), regex-automata 0.4.19 (LICENSE-APACHE), regex-syntax 0.8.12 (LICENSE-APACHE), renderdoc-sys 1.1.0 (LICENSE-APACHE), rustc-hash 1.1.0 (LICENSE-APACHE), rustix 0.38.44 (LICENSE-APACHE), rustix 1.1.6 (LICENSE-APACHE), scoped-tls 1.0.1 (LICENSE-APACHE), scopeguard 1.2.0 (LICENSE-APACHE), self_cell 1.3.0 (LICENSE-APACHE), send_wrapper 0.6.0 (LICENSE-APACHE.txt), sha2 0.10.9 (LICENSE-APACHE), signal-hook 0.3.18 (LICENSE-APACHE), signal-hook-mio 0.2.5 (LICENSE-APACHE), signal-hook-registry 1.4.9 (LICENSE-APACHE), simd_cesu8 1.2.1 (LICENSE-APACHE), siphasher 1.0.5 (LICENSE-APACHE), smallvec 1.16.6 (LICENSE-APACHE), smol_str 0.2.2 (LICENSE-APACHE), stable_deref_trait 1.2.1 (LICENSE-APACHE), stacker 0.1.25 (LICENSE-APACHE), static_assertions 1.1.0 (LICENSE-APACHE), string_cache 0.11.0 (LICENSE-APACHE), tar 0.4.47 (LICENSE-APACHE), tempfile 3.27.0 (LICENSE-APACHE), tendril 0.5.1 (LICENSE-APACHE), tinyvec 1.13.3 (LICENSE-APACHE.md), ttf-parser 0.25.1 (LICENSE-APACHE), ucd-trie 0.1.8 (LICENSE-APACHE), unicase 2.10.0 (LICENSE-APACHE), unicode-bidi 0.3.18 (LICENSE-APACHE), unicode-normalization 0.1.26 (LICENSE-APACHE), unicode-properties 0.1.5 (LICENSE-APACHE), unicode-segmentation 1.14.0 (LICENSE-APACHE), unicode-truncate 2.0.1 (LICENSE-APACHE), unicode-width 0.2.3 (LICENSE-APACHE), url 2.5.9 (LICENSE-APACHE), utf8_iter 1.1.0 (LICENSE-APACHE), utf_types 1.0.0 (LICENSE-APACHE), uuid 1.29.3 (LICENSE-APACHE), wasi 0.11.1+wasi-snapshot-preview1 (LICENSE-APACHE), wasip2 1.0.4+wasi-0.2.12 (LICENSE-APACHE), wasm-bindgen 0.2.130 (LICENSE-APACHE), wasm-bindgen-futures 0.4.80 (LICENSE-APACHE), wasm-bindgen-shared 0.2.130 (LICENSE-APACHE), web-sys 0.3.107 (LICENSE-APACHE), web_atoms 0.3.0 (LICENSE-APACHE), weezl 0.1.12 (LICENSE-APACHE), wit-bindgen 0.57.1 (LICENSE-APACHE), wl-clipboard-rs 0.9.5 (LICENSE-APACHE), x11rb 0.13.2 (LICENSE-APACHE), x11rb-protocol 0.13.2 (LICENSE-APACHE), yaml-rust 0.4.5 (LICENSE-APACHE), zeroize 1.9.2 (LICENSE-APACHE), zune-core 0.5.5 (LICENSE-APACHE), zune-jpeg 0.5.17 (LICENSE-APACHE).
 
@@ -2783,7 +2985,7 @@ See the License for the specific language governing permissions and
 limitations under the License.
 ```
 
-### Text 5
+### Text 6
 
 Used by: aes 0.8.4 (LICENSE-MIT).
 
@@ -2815,7 +3017,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
-### Text 6
+### Text 7
 
 Used by: ahash 0.8.17 (LICENSE-MIT).
 
@@ -2847,7 +3049,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
-### Text 7
+### Text 8
 
 Used by: aho-corasick 1.1.5 (COPYING), byteorder 1.5.1 (COPYING), globset 0.4.22 (COPYING), ignore 0.4.35 (COPYING), jiff 1.1.1 (COPYING), jiff-core 1.1.1 (COPYING), memchr 2.8.4 (COPYING), same-file 1.0.6 (COPYING), walkdir 2.5.1 (COPYING), winapi-util 0.1.11 (COPYING).
 
@@ -2857,7 +3059,7 @@ This project is dual-licensed under the Unlicense and MIT licenses.
 You may use this code under the terms of either license.
 ```
 
-### Text 8
+### Text 9
 
 Used by: aho-corasick 1.1.5 (LICENSE-MIT), byteorder 1.5.1 (LICENSE-MIT), byteorder-lite 0.1.0 (LICENSE-MIT), encoding_rs_io 0.1.8 (LICENSE-MIT), globset 0.4.22 (LICENSE-MIT), grep-matcher 0.1.10 (LICENSE-MIT), grep-regex 0.1.15 (LICENSE-MIT), grep-searcher 0.1.18 (LICENSE-MIT), ignore 0.4.35 (LICENSE-MIT), jiff 1.1.1 (LICENSE-MIT), jiff-core 1.1.1 (LICENSE-MIT), memchr 2.8.4 (LICENSE-MIT), ucd-trie 0.1.8 (LICENSE-MIT), walkdir 2.5.1 (LICENSE-MIT).
 
@@ -2885,7 +3087,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
 ```
 
-### Text 9
+### Text 10
 
 Used by: aho-corasick 1.1.5 (UNLICENSE), byteorder 1.5.1 (UNLICENSE), byteorder-lite 0.1.0 (UNLICENSE), globset 0.4.22 (UNLICENSE), grep-matcher 0.1.10 (UNLICENSE), grep-regex 0.1.15 (UNLICENSE), grep-searcher 0.1.18 (UNLICENSE), ignore 0.4.35 (UNLICENSE), jiff 1.1.1 (UNLICENSE), jiff-core 1.1.1 (UNLICENSE), memchr 2.8.4 (UNLICENSE), same-file 1.0.6 (UNLICENSE), walkdir 2.5.1 (UNLICENSE), winapi-util 0.1.11 (UNLICENSE).
 
@@ -2916,190 +3118,26 @@ OTHER DEALINGS IN THE SOFTWARE.
 For more information, please refer to <http://unlicense.org/>
 ```
 
-### Text 10
+### Text 11
 
-Used by: allocator-api2 0.2.22 (LICENSE-APACHE), android-activity 0.6.2 (LICENSE-APACHE), anyhow 1.0.105 (LICENSE-APACHE), arboard 3.7.0 (LICENSE-APACHE.txt), async-trait 0.1.92 (LICENSE-APACHE), color 0.3.3 (LICENSE-APACHE), constant_time_eq 0.6.2 (LICENSE-APACHE), fdeflate 0.3.7 (LICENSE-APACHE), fearless_simd 1.4.0 (LICENSE-APACHE), finl_unicode 1.5.1 (LICENSE-APACHE), glifo 0.5.0 (LICENSE-APACHE), half 2.7.1 (LICENSE-APACHE), image 0.25.10 (LICENSE-APACHE), image-webp 0.2.5 (LICENSE-APACHE), indoc 2.0.9 (LICENSE-APACHE), itoa 1.0.19 (LICENSE-APACHE), libc 0.2.191 (LICENSE-APACHE), linebender_resource_handle 0.1.1 (LICENSE-APACHE), litrs 1.1.0 (LICENSE-APACHE), miniz_oxide 0.8.9 (LICENSE-APACHE.md), miniz_oxide 0.9.1 (LICENSE-APACHE.md), naga 30.0.2 (LICENSE.APACHE), naga-types 30.0.2 (LICENSE.APACHE), num-conv 0.2.2 (LICENSE-Apache), num_enum 0.7.6 (LICENSE-APACHE), pin-project 1.2.0 (LICENSE-APACHE), pin-project-lite 0.2.19 (LICENSE-APACHE), portable-atomic 1.15.0 (LICENSE-APACHE), portable-atomic-util 0.2.8 (LICENSE-APACHE), proc-macro2 1.0.107 (LICENSE-APACHE), quote 1.0.47 (LICENSE-APACHE), rand_xoshiro 0.8.2 (LICENSE-APACHE), raw-window-handle 0.6.2 (LICENSE-APACHE.md), ref-cast 1.0.27 (LICENSE-APACHE), rustc-hash 2.1.5 (LICENSE-APACHE), rustversion 1.0.23 (LICENSE-APACHE), ryu 1.0.23 (LICENSE-APACHE), serde 1.0.230 (LICENSE-APACHE), serde_core 1.0.230 (LICENSE-APACHE), serde_ignored 0.1.14 (LICENSE-APACHE), serde_json 1.0.157 (LICENSE-APACHE), serde_repr 0.1.21 (LICENSE-APACHE), simdutf8 0.1.5 (LICENSE-Apache), syn 2.0.119 (LICENSE-APACHE), syn 3.0.10 (LICENSE-APACHE), thiserror 1.0.69 (LICENSE-APACHE), thiserror 2.0.21 (LICENSE-APACHE), time 0.3.55 (LICENSE-Apache), time-core 0.1.9 (LICENSE-Apache), typed-path 0.13.0 (LICENSE-APACHE), unicode-ident 1.0.27 (LICENSE-APACHE), utf8parse 0.2.2 (LICENSE-APACHE), vello_common 0.4.0 (LICENSE-APACHE), vello_cpu 0.4.0 (LICENSE-APACHE), wgpu 30.0.2 (LICENSE.APACHE), wgpu-core 30.0.2 (LICENSE.APACHE), wgpu-core-deps-windows-linux-android 30.0.2 (LICENSE.APACHE), wgpu-hal 30.0.2 (LICENSE.APACHE), wgpu-naga-bridge 30.0.2 (LICENSE.APACHE), wgpu-types 30.0.2 (LICENSE.APACHE).
+Used by: alloc-no-stdlib 2.0.4 (LICENSE), brotli 8.0.4 (LICENSE.BSD-3-Clause), brotli-decompressor 5.0.3 (LICENSE).
 
 ```text
-Apache License
-                        Version 2.0, January 2004
-                     http://www.apache.org/licenses/
+Copyright (c) 2016 Dropbox, Inc.
+All rights reserved.
 
-TERMS AND CONDITIONS FOR USE, REPRODUCTION, AND DISTRIBUTION
+Redistribution and use in source and binary forms, with or without modification, are permitted provided that the following conditions are met:
 
-1. Definitions.
+1. Redistributions of source code must retain the above copyright notice, this list of conditions and the following disclaimer.
 
-   "License" shall mean the terms and conditions for use, reproduction,
-   and distribution as defined by Sections 1 through 9 of this document.
+2. Redistributions in binary form must reproduce the above copyright notice, this list of conditions and the following disclaimer in the documentation and/or other materials provided with the distribution.
 
-   "Licensor" shall mean the copyright owner or entity authorized by
-   the copyright owner that is granting the License.
+3. Neither the name of the copyright holder nor the names of its contributors may be used to endorse or promote products derived from this software without specific prior written permission.
 
-   "Legal Entity" shall mean the union of the acting entity and all
-   other entities that control, are controlled by, or are under common
-   control with that entity. For the purposes of this definition,
-   "control" means (i) the power, direct or indirect, to cause the
-   direction or management of such entity, whether by contract or
-   otherwise, or (ii) ownership of fifty percent (50%) or more of the
-   outstanding shares, or (iii) beneficial ownership of such entity.
-
-   "You" (or "Your") shall mean an individual or Legal Entity
-   exercising permissions granted by this License.
-
-   "Source" form shall mean the preferred form for making modifications,
-   including but not limited to software source code, documentation
-   source, and configuration files.
-
-   "Object" form shall mean any form resulting from mechanical
-   transformation or translation of a Source form, including but
-   not limited to compiled object code, generated documentation,
-   and conversions to other media types.
-
-   "Work" shall mean the work of authorship, whether in Source or
-   Object form, made available under the License, as indicated by a
-   copyright notice that is included in or attached to the work
-   (an example is provided in the Appendix below).
-
-   "Derivative Works" shall mean any work, whether in Source or Object
-   form, that is based on (or derived from) the Work and for which the
-   editorial revisions, annotations, elaborations, or other modifications
-   represent, as a whole, an original work of authorship. For the purposes
-   of this License, Derivative Works shall not include works that remain
-   separable from, or merely link (or bind by name) to the interfaces of,
-   the Work and Derivative Works thereof.
-
-   "Contribution" shall mean any work of authorship, including
-   the original version of the Work and any modifications or additions
-   to that Work or Derivative Works thereof, that is intentionally
-   submitted to Licensor for inclusion in the Work by the copyright owner
-   or by an individual or Legal Entity authorized to submit on behalf of
-   the copyright owner. For the purposes of this definition, "submitted"
-   means any form of electronic, verbal, or written communication sent
-   to the Licensor or its representatives, including but not limited to
-   communication on electronic mailing lists, source code control systems,
-   and issue tracking systems that are managed by, or on behalf of, the
-   Licensor for the purpose of discussing and improving the Work, but
-   excluding communication that is conspicuously marked or otherwise
-   designated in writing by the copyright owner as "Not a Contribution."
-
-   "Contributor" shall mean Licensor and any individual or Legal Entity
-   on behalf of whom a Contribution has been received by Licensor and
-   subsequently incorporated within the Work.
-
-2. Grant of Copyright License. Subject to the terms and conditions of
-   this License, each Contributor hereby grants to You a perpetual,
-   worldwide, non-exclusive, no-charge, royalty-free, irrevocable
-   copyright license to reproduce, prepare Derivative Works of,
-   publicly display, publicly perform, sublicense, and distribute the
-   Work and such Derivative Works in Source or Object form.
-
-3. Grant of Patent License. Subject to the terms and conditions of
-   this License, each Contributor hereby grants to You a perpetual,
-   worldwide, non-exclusive, no-charge, royalty-free, irrevocable
-   (except as stated in this section) patent license to make, have made,
-   use, offer to sell, sell, import, and otherwise transfer the Work,
-   where such license applies only to those patent claims licensable
-   by such Contributor that are necessarily infringed by their
-   Contribution(s) alone or by combination of their Contribution(s)
-   with the Work to which such Contribution(s) was submitted. If You
-   institute patent litigation against any entity (including a
-   cross-claim or counterclaim in a lawsuit) alleging that the Work
-   or a Contribution incorporated within the Work constitutes direct
-   or contributory patent infringement, then any patent licenses
-   granted to You under this License for that Work shall terminate
-   as of the date such litigation is filed.
-
-4. Redistribution. You may reproduce and distribute copies of the
-   Work or Derivative Works thereof in any medium, with or without
-   modifications, and in Source or Object form, provided that You
-   meet the following conditions:
-
-   (a) You must give any other recipients of the Work or
-       Derivative Works a copy of this License; and
-
-   (b) You must cause any modified files to carry prominent notices
-       stating that You changed the files; and
-
-   (c) You must retain, in the Source form of any Derivative Works
-       that You distribute, all copyright, patent, trademark, and
-       attribution notices from the Source form of the Work,
-       excluding those notices that do not pertain to any part of
-       the Derivative Works; and
-
-   (d) If the Work includes a "NOTICE" text file as part of its
-       distribution, then any Derivative Works that You distribute must
-       include a readable copy of the attribution notices contained
-       within such NOTICE file, excluding those notices that do not
-       pertain to any part of the Derivative Works, in at least one
-       of the following places: within a NOTICE text file distributed
-       as part of the Derivative Works; within the Source form or
-       documentation, if provided along with the Derivative Works; or,
-       within a display generated by the Derivative Works, if and
-       wherever such third-party notices normally appear. The contents
-       of the NOTICE file are for informational purposes only and
-       do not modify the License. You may add Your own attribution
-       notices within Derivative Works that You distribute, alongside
-       or as an addendum to the NOTICE text from the Work, provided
-       that such additional attribution notices cannot be construed
-       as modifying the License.
-
-   You may add Your own copyright statement to Your modifications and
-   may provide additional or different license terms and conditions
-   for use, reproduction, or distribution of Your modifications, or
-   for any such Derivative Works as a whole, provided Your use,
-   reproduction, and distribution of the Work otherwise complies with
-   the conditions stated in this License.
-
-5. Submission of Contributions. Unless You explicitly state otherwise,
-   any Contribution intentionally submitted for inclusion in the Work
-   by You to the Licensor shall be under the terms and conditions of
-   this License, without any additional terms or conditions.
-   Notwithstanding the above, nothing herein shall supersede or modify
-   the terms of any separate license agreement you may have executed
-   with Licensor regarding such Contributions.
-
-6. Trademarks. This License does not grant permission to use the trade
-   names, trademarks, service marks, or product names of the Licensor,
-   except as required for reasonable and customary use in describing the
-   origin of the Work and reproducing the content of the NOTICE file.
-
-7. Disclaimer of Warranty. Unless required by applicable law or
-   agreed to in writing, Licensor provides the Work (and each
-   Contributor provides its Contributions) on an "AS IS" BASIS,
-   WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or
-   implied, including, without limitation, any warranties or conditions
-   of TITLE, NON-INFRINGEMENT, MERCHANTABILITY, or FITNESS FOR A
-   PARTICULAR PURPOSE. You are solely responsible for determining the
-   appropriateness of using or redistributing the Work and assume any
-   risks associated with Your exercise of permissions under this License.
-
-8. Limitation of Liability. In no event and under no legal theory,
-   whether in tort (including negligence), contract, or otherwise,
-   unless required by applicable law (such as deliberate and grossly
-   negligent acts) or agreed to in writing, shall any Contributor be
-   liable to You for damages, including any direct, indirect, special,
-   incidental, or consequential damages of any character arising as a
-   result of this License or out of the use or inability to use the
-   Work (including but not limited to damages for loss of goodwill,
-   work stoppage, computer failure or malfunction, or any and all
-   other commercial damages or losses), even if such Contributor
-   has been advised of the possibility of such damages.
-
-9. Accepting Warranty or Additional Liability. While redistributing
-   the Work or Derivative Works thereof, You may choose to offer,
-   and charge a fee for, acceptance of support, warranty, indemnity,
-   or other liability obligations and/or rights consistent with this
-   License. However, in accepting such obligations, You may act only
-   on Your own behalf and on Your sole responsibility, not on behalf
-   of any other Contributor, and only if You agree to indemnify,
-   defend, and hold each Contributor harmless for any liability
-   incurred by, or claims asserted against, such Contributor by reason
-   of your accepting any such warranty or additional liability.
-
-END OF TERMS AND CONDITIONS
+THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS" AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT HOLDER OR CONTRIBUTORS BE LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 ```
 
-### Text 11
+### Text 12
 
 Used by: android-activity 0.6.2 (LICENSE).
 
@@ -3130,7 +3168,7 @@ All other code is dual-licensed under either
 at your option.
 ```
 
-### Text 12
+### Text 13
 
 Used by: android-activity 0.6.2 (LICENSE-MIT), color 0.3.3 (LICENSE-MIT), fdeflate 0.3.7 (LICENSE-MIT), half 2.7.1 (LICENSE-MIT), image 0.25.10 (LICENSE-MIT), image-webp 0.2.5 (LICENSE-MIT), linebender_resource_handle 0.1.1 (LICENSE-MIT), simdutf8 0.1.5 (LICENSE-MIT).
 
@@ -3156,7 +3194,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-### Text 13
+### Text 14
 
 Used by: android_system_properties 0.1.7 (LICENSE-APACHE).
 
@@ -3176,7 +3214,7 @@ See the License for the specific language governing permissions and
 limitations under the License.
 ```
 
-### Text 14
+### Text 15
 
 Used by: android_system_properties 0.1.7 (LICENSE-MIT).
 
@@ -3203,7 +3241,7 @@ IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN
 CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 ```
 
-### Text 15
+### Text 16
 
 Used by: anstream 1.0.1 (LICENSE-APACHE), clap 4.6.10 (LICENSE-APACHE), clap_builder 4.6.10 (LICENSE-APACHE), clap_lex 1.1.2 (LICENSE-APACHE), toml_datetime 1.1.3+spec-1.1.0 (LICENSE-APACHE), toml_edit 0.25.22+spec-1.1.0 (LICENSE-APACHE), toml_parser 1.1.7+spec-1.1.0 (LICENSE-APACHE).
 
@@ -3411,7 +3449,7 @@ Apache License
    limitations under the License.
 ```
 
-### Text 16
+### Text 17
 
 Used by: anstream 1.0.1 (LICENSE-MIT), anstyle 1.0.15 (LICENSE-MIT), anstyle-parse 1.0.1 (LICENSE-MIT), anstyle-query 1.1.6 (LICENSE-MIT), anstyle-wincon 3.0.12 (LICENSE-MIT), clap 4.6.10 (LICENSE-MIT), clap_builder 4.6.10 (LICENSE-MIT), clap_lex 1.1.2 (LICENSE-MIT), colorchoice 1.0.6 (LICENSE-MIT), is_terminal_polyfill 1.70.2 (LICENSE-MIT), once_cell_polyfill 1.70.2 (LICENSE-MIT), serde_spanned 0.6.9 (LICENSE-MIT), toml 0.8.23 (LICENSE-MIT), toml_datetime 0.6.11 (LICENSE-MIT), toml_datetime 1.1.3+spec-1.1.0 (LICENSE-MIT), toml_edit 0.22.27 (LICENSE-MIT), toml_edit 0.25.22+spec-1.1.0 (LICENSE-MIT), toml_parser 1.1.7+spec-1.1.0 (LICENSE-MIT), toml_write 0.1.2 (LICENSE-MIT).
 
@@ -3437,7 +3475,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-### Text 17
+### Text 18
 
 Used by: anstyle 1.0.15 (LICENSE-APACHE), anstyle-parse 1.0.1 (LICENSE-APACHE), anstyle-query 1.1.6 (LICENSE-APACHE), anstyle-wincon 3.0.12 (LICENSE-APACHE), colorchoice 1.0.6 (LICENSE-APACHE), crc32fast 1.5.6 (LICENSE-APACHE), dpi 0.1.2 (LICENSE), foreign-types 0.5.0 (LICENSE-APACHE), foreign-types-shared 0.3.1 (LICENSE-APACHE), hex 0.4.3 (LICENSE-APACHE), is_terminal_polyfill 1.70.2 (LICENSE-APACHE), jni-sys 0.3.1 (LICENSE-APACHE), jni-sys 0.4.1 (LICENSE-APACHE), once_cell_polyfill 1.70.2 (LICENSE-APACHE), quick-error 2.0.1 (LICENSE-APACHE), serde_spanned 0.6.9 (LICENSE-APACHE), stringprep 0.1.5 (LICENSE-APACHE), toml 0.8.23 (LICENSE-APACHE), toml_datetime 0.6.11 (LICENSE-APACHE), toml_edit 0.22.27 (LICENSE-APACHE), toml_write 0.1.2 (LICENSE-APACHE), unicode-general-category 1.1.0 (LICENSE), winapi 0.3.9 (LICENSE-APACHE), winit 0.30.13 (LICENSE).
 
@@ -3645,7 +3683,7 @@ Apache License
    limitations under the License.
 ```
 
-### Text 18
+### Text 19
 
 Used by: arboard 3.7.0 (LICENSE-MIT.txt).
 
@@ -3673,7 +3711,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-### Text 19
+### Text 20
 
 Used by: arrayvec 0.7.9 (LICENSE-MIT).
 
@@ -3705,7 +3743,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
-### Text 20
+### Text 21
 
 Used by: as-raw-xcb-connection 1.0.1 (LICENSE-MIT).
 
@@ -3737,7 +3775,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
-### Text 21
+### Text 22
 
 Used by: async-broadcast 0.7.2 (LICENSE-APACHE).
 
@@ -3934,7 +3972,7 @@ Apache License
    limitations under the License.
 ```
 
-### Text 22
+### Text 23
 
 Used by: async-broadcast 0.7.2 (LICENSE-MIT).
 
@@ -3962,7 +4000,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-### Text 23
+### Text 24
 
 Used by: atomic-waker 1.1.2 (LICENSE-THIRD-PARTY), futures-lite 2.7.0 (LICENSE-THIRD-PARTY).
 
@@ -4014,7 +4052,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
-### Text 24
+### Text 25
 
 Used by: atspi 0.29.0 (LICENSE-MIT.txt), atspi-common 0.13.0 (LICENSE-MIT.txt), atspi-proxies 0.13.0 (LICENSE-MIT.txt).
 
@@ -4040,7 +4078,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
 ```
 
-### Text 25
+### Text 26
 
 Used by: base64 0.22.1 (LICENSE-MIT).
 
@@ -4068,7 +4106,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
 ```
 
-### Text 26
+### Text 27
 
 Used by: base64 0.23.1 (LICENSE-MIT).
 
@@ -4096,7 +4134,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
 ```
 
-### Text 27
+### Text 28
 
 Used by: bincode 1.3.3 (LICENSE.md).
 
@@ -4124,7 +4162,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-### Text 28
+### Text 29
 
 Used by: bit-set 0.10.0 (LICENSE-MIT).
 
@@ -4156,7 +4194,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
-### Text 29
+### Text 30
 
 Used by: bit-set 0.5.3 (LICENSE-MIT), lock_api 0.4.14 (LICENSE-MIT), parking_lot 0.12.5 (LICENSE-MIT), parking_lot_core 0.9.12 (LICENSE-MIT).
 
@@ -4188,7 +4226,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
-### Text 30
+### Text 31
 
 Used by: bit-set 0.8.0 (LICENSE-MIT), bit-vec 0.8.0 (LICENSE-MIT), bit-vec 0.9.1 (LICENSE-MIT).
 
@@ -4220,7 +4258,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
-### Text 31
+### Text 32
 
 Used by: bit-vec 0.6.3 (LICENSE-MIT), linked-hash-map 0.5.6 (LICENSE-MIT), unicode-bidi 0.3.18 (LICENSE-MIT), unicode-normalization 0.1.26 (LICENSE-MIT), unicode-properties 0.1.5 (LICENSE-MIT), unicode-segmentation 1.14.0 (LICENSE-MIT), unicode-width 0.2.3 (LICENSE-MIT).
 
@@ -4252,7 +4290,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
-### Text 32
+### Text 33
 
 Used by: bitflags 1.3.2 (LICENSE-MIT), bitflags 2.13.2 (LICENSE-MIT), log 0.4.35 (LICENSE-MIT), memmem 0.1.1 (LICENSE-MIT), num-derive 0.4.2 (LICENSE-MIT), num-traits 0.2.19 (LICENSE-MIT), regex 1.13.2 (LICENSE-MIT), regex-automata 0.4.19 (LICENSE-MIT), regex-syntax 0.8.12 (LICENSE-MIT).
 
@@ -4284,7 +4322,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
-### Text 33
+### Text 34
 
 Used by: bitvec 1.1.1 (LICENSE.txt), wyz 0.5.1 (LICENSE.txt).
 
@@ -4312,7 +4350,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-### Text 34
+### Text 35
 
 Used by: block-buffer 0.10.4 (LICENSE-MIT), block-padding 0.3.3 (LICENSE-MIT).
 
@@ -4344,7 +4382,33 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
-### Text 35
+### Text 36
+
+Used by: brotli 8.0.4 (LICENSE.MIT).
+
+```text
+Copyright (c) 2009, 2010, 2013-2016 by the Brotli Authors.
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in
+all copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT.  IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
+THE SOFTWARE.
+```
+
+### Text 37
 
 Used by: bstr 1.14.0 (COPYING).
 
@@ -4359,7 +4423,7 @@ This project is licensed under either of
 at your option.
 ```
 
-### Text 36
+### Text 38
 
 Used by: bstr 1.14.0 (LICENSE-MIT).
 
@@ -4387,7 +4451,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
 ```
 
-### Text 37
+### Text 39
 
 Used by: bytemuck 1.25.2 (LICENSE-MIT), bytemuck_derive 1.12.1 (LICENSE-MIT).
 
@@ -4403,7 +4467,7 @@ The above copyright notice and this permission notice (including the next paragr
 THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 ```
 
-### Text 38
+### Text 40
 
 Used by: bytemuck 1.25.2 (LICENSE-ZLIB), bytemuck_derive 1.12.1 (LICENSE-ZLIB), tinyvec 1.13.3 (LICENSE-ZLIB.md).
 
@@ -4421,7 +4485,7 @@ Permission is granted to anyone to use this software for any purpose, including 
 3. This notice may not be removed or altered from any source distribution.
 ```
 
-### Text 39
+### Text 41
 
 Used by: calloop 0.13.0 (LICENSE.txt), calloop 0.14.5 (LICENSE.txt), smithay-client-toolkit 0.19.2 (LICENSE.txt), smithay-client-toolkit 0.20.0 (LICENSE.txt).
 
@@ -4447,7 +4511,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
 ```
 
-### Text 40
+### Text 42
 
 Used by: calloop-wayland-source 0.3.0 (LICENSE.txt), calloop-wayland-source 0.4.2 (LICENSE.txt), cursor-icon 1.2.0 (LICENSE-MIT), wayland-csd-frame 0.3.0 (LICENSE).
 
@@ -4473,7 +4537,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
 ```
 
-### Text 41
+### Text 43
 
 Used by: castaway 0.2.4 (LICENSE).
 
@@ -4501,7 +4565,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-### Text 42
+### Text 44
 
 Used by: cbc 0.1.2 (LICENSE-MIT).
 
@@ -4534,7 +4598,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
-### Text 43
+### Text 45
 
 Used by: cfb 0.7.3 (LICENSE).
 
@@ -4562,7 +4626,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-### Text 44
+### Text 46
 
 Used by: cff-parser 0.2.0 (LICENSE-MIT), ttf-parser 0.25.1 (LICENSE-MIT).
 
@@ -4588,7 +4652,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
 ```
 
-### Text 45
+### Text 47
 
 Used by: cfg-if 1.0.5 (LICENSE-MIT), filetime 0.2.30 (LICENSE-MIT), git2 0.21.0 (LICENSE-MIT), js-sys 0.3.107 (LICENSE-MIT), libgit2-sys 0.18.9+1.9.8 (LICENSE-MIT), scoped-tls 1.0.1 (LICENSE-MIT), stacker 0.1.25 (LICENSE-MIT), wasm-bindgen 0.2.130 (LICENSE-MIT), wasm-bindgen-futures 0.4.80 (LICENSE-MIT), wasm-bindgen-shared 0.2.130 (LICENSE-MIT), web-sys 0.3.107 (LICENSE-MIT).
 
@@ -4620,7 +4684,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
-### Text 46
+### Text 48
 
 Used by: cgl 0.3.2 (COPYING), core-graphics 0.23.2 (COPYRIGHT), euclid 0.20.14 (COPYRIGHT), euclid 0.22.14 (COPYRIGHT), unicode-normalization 0.1.26 (COPYRIGHT), unicode-properties 0.1.5 (COPYRIGHT), unicode-segmentation 1.14.0 (COPYRIGHT), unicode-truncate 2.0.1 (COPYRIGHT), unicode-width 0.2.3 (COPYRIGHT).
 
@@ -4632,7 +4696,7 @@ option. All files in the project carrying such notice may not be
 copied, modified, or distributed except according to those terms.
 ```
 
-### Text 47
+### Text 49
 
 Used by: cgl 0.3.2 (LICENSE-MIT), core-foundation 0.9.4 (LICENSE-MIT), core-foundation-sys 0.8.7 (LICENSE-MIT), core-graphics 0.23.2 (LICENSE-MIT), core-graphics-types 0.1.3 (LICENSE-MIT), euclid 0.20.14 (LICENSE-MIT), euclid 0.22.14 (LICENSE-MIT), string_cache 0.11.0 (LICENSE-MIT).
 
@@ -4664,7 +4728,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
-### Text 48
+### Text 50
 
 Used by: chacha20 0.10.2 (LICENSE-MIT).
 
@@ -4696,7 +4760,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
-### Text 49
+### Text 51
 
 Used by: cipher 0.4.4 (LICENSE-MIT).
 
@@ -4728,7 +4792,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
-### Text 50
+### Text 52
 
 Used by: color_quant 1.1.0 (LICENSE).
 
@@ -4756,7 +4820,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-### Text 51
+### Text 53
 
 Used by: compact_str 0.9.1 (LICENSE).
 
@@ -4784,7 +4848,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-### Text 52
+### Text 54
 
 Used by: constant_time_eq 0.6.2 (LICENSE-CC0).
 
@@ -4912,7 +4976,7 @@ express Statement of Purpose.
     this CC0 or use of the Work.
 ```
 
-### Text 53
+### Text 55
 
 Used by: constant_time_eq 0.6.2 (LICENSE-MIT0).
 
@@ -4933,7 +4997,7 @@ TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE
 SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 ```
 
-### Text 54
+### Text 56
 
 Used by: core_detect 1.0.0 (LICENSE-MIT).
 
@@ -4965,7 +5029,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
-### Text 55
+### Text 57
 
 Used by: cpufeatures 0.2.17 (LICENSE-MIT).
 
@@ -4997,7 +5061,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
-### Text 56
+### Text 58
 
 Used by: cpufeatures 0.3.2 (LICENSE-MIT).
 
@@ -5029,7 +5093,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
-### Text 57
+### Text 59
 
 Used by: crc32fast 1.5.6 (LICENSE-MIT).
 
@@ -5057,7 +5121,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-### Text 58
+### Text 60
 
 Used by: critical-section 1.2.0 (LICENSE-MIT).
 
@@ -5089,7 +5153,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
-### Text 59
+### Text 61
 
 Used by: crossbeam-channel 0.5.17 (LICENSE-MIT), crossbeam-deque 0.8.8 (LICENSE-MIT), crossbeam-epoch 0.9.21 (LICENSE-MIT), crossbeam-utils 0.8.23 (LICENSE-MIT).
 
@@ -5123,7 +5187,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
-### Text 60
+### Text 62
 
 Used by: crossbeam-channel 0.5.17 (LICENSE-THIRD-PARTY).
 
@@ -5723,7 +5787,7 @@ See the License for the specific language governing permissions and
 limitations under the License.
 ```
 
-### Text 61
+### Text 63
 
 Used by: crossterm 0.29.0 (LICENSE), crossterm_winapi 0.9.1 (LICENSE).
 
@@ -5751,7 +5815,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-### Text 62
+### Text 64
 
 Used by: crunchy 0.2.4 (LICENSE).
 
@@ -5779,7 +5843,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-### Text 63
+### Text 65
 
 Used by: crypto-common 0.1.7 (LICENSE-MIT).
 
@@ -5811,7 +5875,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
-### Text 64
+### Text 66
 
 Used by: csscolorparser 0.6.2 (LICENSE-APACHE).
 
@@ -6019,7 +6083,7 @@ Apache License
    limitations under the License.
 ```
 
-### Text 65
+### Text 67
 
 Used by: csscolorparser 0.6.2 (LICENSE-MIT).
 
@@ -6047,7 +6111,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-### Text 66
+### Text 68
 
 Used by: ctrlc 3.5.4 (LICENSE-APACHE).
 
@@ -6255,7 +6319,7 @@ See the License for the specific language governing permissions and
 limitations under the License.
 ```
 
-### Text 67
+### Text 69
 
 Used by: cursor-icon 1.2.0 (LICENSE-APACHE).
 
@@ -6463,7 +6527,7 @@ Apache License
    limitations under the License.
 ```
 
-### Text 68
+### Text 70
 
 Used by: cursor-icon 1.2.0 (LICENSE-ZLIB).
 
@@ -6481,7 +6545,7 @@ Permission is granted to anyone to use this software for any purpose, including 
 3. This notice may not be removed or altered from any source distribution.
 ```
 
-### Text 69
+### Text 71
 
 Used by: deltae 0.3.2 (LICENSE).
 
@@ -6508,7 +6572,7 @@ IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN
 CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 ```
 
-### Text 70
+### Text 72
 
 Used by: deranged 0.5.9 (LICENSE-Apache).
 
@@ -6716,7 +6780,7 @@ Apache License
    limitations under the License.
 ```
 
-### Text 71
+### Text 73
 
 Used by: deranged 0.5.9 (LICENSE-MIT).
 
@@ -6742,7 +6806,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-### Text 72
+### Text 74
 
 Used by: derive_more 2.1.1 (LICENSE).
 
@@ -6770,7 +6834,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-### Text 73
+### Text 75
 
 Used by: digest 0.10.7 (LICENSE-MIT).
 
@@ -6802,7 +6866,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
-### Text 74
+### Text 76
 
 Used by: directories 6.0.0 (LICENSE-APACHE), dirs-sys 0.5.0 (LICENSE-APACHE).
 
@@ -6983,7 +7047,7 @@ TERMS AND CONDITIONS FOR USE, REPRODUCTION, AND DISTRIBUTION
    of your accepting any such warranty or additional liability.
 ```
 
-### Text 75
+### Text 77
 
 Used by: directories 6.0.0 (LICENSE-MIT).
 
@@ -7009,7 +7073,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-### Text 76
+### Text 78
 
 Used by: dirs-sys 0.5.0 (LICENSE-MIT).
 
@@ -7035,7 +7099,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-### Text 77
+### Text 79
 
 Used by: dlib 0.5.3 (LICENSE.txt).
 
@@ -7061,7 +7125,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
 ```
 
-### Text 78
+### Text 80
 
 Used by: document-features 0.2.12 (LICENSE-MIT).
 
@@ -7087,7 +7151,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-### Text 79
+### Text 81
 
 Used by: downcast-rs 1.2.1 (LICENSE-MIT).
 
@@ -7119,7 +7183,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
-### Text 80
+### Text 82
 
 Used by: dpi 0.1.2 (LICENSE-LIBM-MIT).
 
@@ -7177,7 +7241,7 @@ have been licensed under extremely permissive terms.
 ------------------------------------------------------------------------------
 ```
 
-### Text 81
+### Text 83
 
 Used by: ecb 0.1.2 (LICENSE).
 
@@ -7205,7 +7269,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-### Text 82
+### Text 84
 
 Used by: either 1.19.0 (LICENSE-MIT), itertools 0.14.0 (LICENSE-MIT), itertools 0.15.0 (LICENSE-MIT), petgraph 0.8.3 (LICENSE-MIT).
 
@@ -7237,7 +7301,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
-### Text 83
+### Text 85
 
 Used by: encoding_rs 0.8.44 (COPYRIGHT).
 
@@ -7261,7 +7325,7 @@ Test code within encoding_rs is dedicated to the Public Domain when so
 designated (see the individual files for PD/CC0-dedicated sections).
 ```
 
-### Text 84
+### Text 86
 
 Used by: encoding_rs 0.8.44 (LICENSE-MIT), utf8_iter 1.1.0 (LICENSE-MIT), utf_types 1.0.0 (LICENSE-MIT).
 
@@ -7293,7 +7357,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
-### Text 85
+### Text 87
 
 Used by: encoding_rs 0.8.44 (LICENSE-WHATWG).
 
@@ -7326,7 +7390,7 @@ OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
 OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 ```
 
-### Text 86
+### Text 88
 
 Used by: encoding_rs_io 0.1.8 (COPYING).
 
@@ -7341,7 +7405,7 @@ This project is licensed under either of
 at your option.
 ```
 
-### Text 87
+### Text 89
 
 Used by: enumflags2 0.7.12 (LICENSE-APACHE).
 
@@ -7416,7 +7480,7 @@ See the License for the specific language governing permissions and
 limitations under the License.
 ```
 
-### Text 88
+### Text 90
 
 Used by: enumflags2 0.7.12 (LICENSE-MIT).
 
@@ -7448,7 +7512,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
-### Text 89
+### Text 91
 
 Used by: equivalent 1.0.3 (LICENSE-MIT).
 
@@ -7480,7 +7544,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
-### Text 90
+### Text 92
 
 Used by: errno 0.3.15 (LICENSE-MIT).
 
@@ -7512,7 +7576,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
-### Text 91
+### Text 93
 
 Used by: error-code 3.4.0 (LICENSE), ryu 1.0.23 (LICENSE-BOOST).
 
@@ -7542,7 +7606,7 @@ ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
-### Text 92
+### Text 94
 
 Used by: fancy-regex 0.11.0 (LICENSE), fancy-regex 0.16.2 (LICENSE).
 
@@ -7570,7 +7634,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
 ```
 
-### Text 93
+### Text 95
 
 Used by: fax 0.2.7 (LICENSE).
 
@@ -7584,7 +7648,7 @@ The above copyright notice and this permission notice shall be included in all c
 THE SOFTWARE IS PROVIDED “AS IS”, WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 ```
 
-### Text 94
+### Text 96
 
 Used by: fearless_simd 1.4.0 (LICENSE-MIT), kurbo 0.13.2 (LICENSE-MIT), peniko 0.6.1 (LICENSE-MIT), polycool 0.4.0 (LICENSE-MIT).
 
@@ -7616,7 +7680,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
-### Text 95
+### Text 97
 
 Used by: filedescriptor 0.8.3 (LICENSE.md), termwiz 0.23.3 (LICENSE.md).
 
@@ -7644,7 +7708,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-### Text 96
+### Text 98
 
 Used by: finl_unicode 1.5.1 (LICENSE-UNICODE), unicode-ident 1.0.27 (LICENSE-UNICODE), unicode-normalization 0.1.26 (LICENSE-UNICODE).
 
@@ -7690,7 +7754,7 @@ dealings in these Data Files or Software without prior written
 authorization of the copyright holder.
 ```
 
-### Text 97
+### Text 99
 
 Used by: fixedbitset 0.4.2 (LICENSE-MIT), fixedbitset 0.5.9 (LICENSE-MIT).
 
@@ -7722,7 +7786,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
-### Text 98
+### Text 100
 
 Used by: flate2 1.1.11 (LICENSE-MIT).
 
@@ -7754,7 +7818,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
-### Text 99
+### Text 101
 
 Used by: fnv 1.0.7 (LICENSE-MIT).
 
@@ -7786,7 +7850,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
-### Text 100
+### Text 102
 
 Used by: foldhash 0.1.5 (LICENSE), foldhash 0.2.0 (LICENSE).
 
@@ -7812,9 +7876,9 @@ the following restrictions:
 3. This notice may not be removed or altered from any source distribution.
 ```
 
-### Text 101
+### Text 103
 
-Used by: font-types 0.12.7 (LICENSE-APACHE), read-fonts 0.46.0 (LICENSE-APACHE), skrifa 0.49.0 (LICENSE-APACHE).
+Used by: font-types 0.12.7 (LICENSE-APACHE), read-fonts 0.46.0 (LICENSE-APACHE), read-fonts 0.47.0 (LICENSE-APACHE), skrifa 0.49.0 (LICENSE-APACHE), skrifa 0.50.0 (LICENSE-APACHE).
 
 ```text
 Apache License
@@ -7886,9 +7950,9 @@ See the License for the specific language governing permissions and
 limitations under the License.
 ```
 
-### Text 102
+### Text 104
 
-Used by: font-types 0.12.7 (LICENSE-MIT), read-fonts 0.46.0 (LICENSE-MIT), skrifa 0.49.0 (LICENSE-MIT).
+Used by: font-types 0.12.7 (LICENSE-MIT), read-fonts 0.46.0 (LICENSE-MIT), read-fonts 0.47.0 (LICENSE-MIT), skrifa 0.49.0 (LICENSE-MIT), skrifa 0.50.0 (LICENSE-MIT).
 
 ```text
 Copyright (c) 2019 Fontations Developers
@@ -7918,7 +7982,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
-### Text 103
+### Text 105
 
 Used by: foreign-types 0.5.0 (LICENSE-MIT), foreign-types-shared 0.3.1 (LICENSE-MIT).
 
@@ -7944,7 +8008,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-### Text 104
+### Text 106
 
 Used by: form_urlencoded 1.2.3 (LICENSE-MIT).
 
@@ -7976,7 +8040,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
-### Text 105
+### Text 107
 
 Used by: funty 2.0.0 (LICENSE.txt).
 
@@ -8004,7 +8068,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-### Text 106
+### Text 108
 
 Used by: futures-core 0.3.34 (LICENSE-APACHE), futures-io 0.3.34 (LICENSE-APACHE), futures-task 0.3.34 (LICENSE-APACHE), futures-util 0.3.34 (LICENSE-APACHE).
 
@@ -8213,7 +8277,7 @@ See the License for the specific language governing permissions and
 limitations under the License.
 ```
 
-### Text 107
+### Text 109
 
 Used by: futures-core 0.3.34 (LICENSE-MIT), futures-io 0.3.34 (LICENSE-MIT), futures-task 0.3.34 (LICENSE-MIT), futures-util 0.3.34 (LICENSE-MIT).
 
@@ -8246,7 +8310,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
-### Text 108
+### Text 110
 
 Used by: generic-array 0.14.7 (LICENSE).
 
@@ -8274,7 +8338,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-### Text 109
+### Text 111
 
 Used by: getrandom 0.2.17 (LICENSE-APACHE), getrandom 0.3.4 (LICENSE-APACHE), getrandom 0.4.4 (LICENSE-APACHE), rand_chacha 0.3.1 (LICENSE-APACHE).
 
@@ -8482,7 +8546,7 @@ See the License for the specific language governing permissions and
 limitations under the License.
 ```
 
-### Text 110
+### Text 112
 
 Used by: getrandom 0.2.17 (LICENSE-MIT).
 
@@ -8515,7 +8579,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
-### Text 111
+### Text 113
 
 Used by: getrandom 0.3.4 (LICENSE-MIT).
 
@@ -8548,7 +8612,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
-### Text 112
+### Text 114
 
 Used by: getrandom 0.4.4 (LICENSE-MIT).
 
@@ -8581,7 +8645,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
-### Text 113
+### Text 115
 
 Used by: gif 0.14.2 (LICENSE-MIT).
 
@@ -8609,7 +8673,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-### Text 114
+### Text 116
 
 Used by: glifo 0.5.0 (LICENSE-MIT).
 
@@ -8641,7 +8705,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
-### Text 115
+### Text 117
 
 Used by: glow 0.17.0 (LICENSE-ZLIB).
 
@@ -8663,7 +8727,7 @@ freely, subject to the following restrictions:
 3. This notice may not be removed or altered from any source distribution.
 ```
 
-### Text 116
+### Text 118
 
 Used by: glutin 0.32.3 (LICENSE), glutin_egl_sys 0.7.1 (LICENSE), glutin_glx_sys 0.6.1 (LICENSE), glutin_wgl_sys 0.6.1 (LICENSE).
 
@@ -8871,7 +8935,7 @@ Apache License
    limitations under the License.
 ```
 
-### Text 117
+### Text 119
 
 Used by: glutin-winit 0.5.0 (LICENSE).
 
@@ -8897,7 +8961,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-### Text 118
+### Text 120
 
 Used by: guillotiere 0.7.0 (LICENSE-APACHE).
 
@@ -8917,7 +8981,7 @@ See the License for the specific language governing permissions and
 limitations under the License.
 ```
 
-### Text 119
+### Text 121
 
 Used by: guillotiere 0.7.0 (LICENSE-MIT).
 
@@ -8944,7 +9008,7 @@ IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN
 CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 ```
 
-### Text 120
+### Text 122
 
 Used by: harfrust 0.15.0 (LICENSE).
 
@@ -8973,7 +9037,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-### Text 121
+### Text 123
 
 Used by: hashbrown 0.15.5 (LICENSE-MIT), hashbrown 0.17.2 (LICENSE-MIT).
 
@@ -9005,7 +9069,21 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
-### Text 122
+### Text 124
+
+Used by: hayro 0.10.0 (LICENSE-MIT), hayro-ccitt 0.6.0 (LICENSE-MIT), hayro-cmap 0.1.2 (LICENSE-MIT), hayro-font 0.6.0 (LICENSE-MIT), hayro-interpret 0.10.0 (LICENSE-MIT), hayro-jbig2 0.5.0 (LICENSE-MIT), hayro-jpeg2000 0.6.0 (LICENSE-MIT), hayro-postscript 0.2.0 (LICENSE-MIT), hayro-syntax 0.10.0 (LICENSE-MIT).
+
+```text
+Copyright (c) The Hayro Authors
+
+Permission is hereby granted, free of charge, to any person obtaining a copy of this software and associated documentation files (the “Software”), to deal in the Software without restriction, including without limitation the rights to use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies of the Software, and to permit persons to whom the Software is furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED “AS IS”, WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
+```
+
+### Text 125
 
 Used by: hex 0.4.3 (LICENSE-MIT).
 
@@ -9032,7 +9110,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-### Text 123
+### Text 126
 
 Used by: html5ever 0.40.1 (LICENSE-MIT), markup5ever 0.40.0 (LICENSE-MIT), web_atoms 0.3.0 (LICENSE-MIT).
 
@@ -9064,7 +9142,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
-### Text 124
+### Text 127
 
 Used by: icu_collections 2.4.0 (LICENSE), icu_locale_core 2.4.0 (LICENSE), icu_normalizer 2.4.0 (LICENSE), icu_normalizer_data 2.4.0 (LICENSE), icu_properties 2.4.0 (LICENSE), icu_properties_data 2.4.0 (LICENSE), icu_provider 2.4.0 (LICENSE), litemap 0.8.3 (LICENSE), potential_utf 0.1.6 (LICENSE), tinystr 0.8.5 (LICENSE), writeable 0.6.4 (LICENSE), yoke 0.8.4 (LICENSE), yoke-derive 0.8.4 (LICENSE), zerofrom 0.1.8 (LICENSE), zerofrom-derive 0.1.8 (LICENSE), zerotrie 0.2.5 (LICENSE), zerovec 0.11.9 (LICENSE), zerovec-derive 0.11.7 (LICENSE).
 
@@ -9117,7 +9195,7 @@ Portions of ICU4X may have been adapted from ICU4C and/or ICU4J.
 ICU 1.8.1 to ICU 57.1 © 1995-2016 International Business Machines Corporation and others.
 ```
 
-### Text 125
+### Text 128
 
 Used by: idna 1.1.0 (LICENSE-MIT), percent-encoding 2.3.2 (LICENSE-MIT), url 2.5.9 (LICENSE-MIT).
 
@@ -9149,7 +9227,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
-### Text 126
+### Text 129
 
 Used by: idna_adapter 1.2.2 (LICENSE-MIT).
 
@@ -9181,7 +9259,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
-### Text 127
+### Text 130
 
 Used by: indexmap 2.15.0 (LICENSE-MIT).
 
@@ -9213,7 +9291,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
-### Text 128
+### Text 131
 
 Used by: infer 0.19.0 (LICENSE).
 
@@ -9241,7 +9319,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-### Text 129
+### Text 132
 
 Used by: inout 0.1.4 (LICENSE-MIT).
 
@@ -9274,7 +9352,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
-### Text 130
+### Text 133
 
 Used by: jni-sys 0.3.1 (LICENSE-MIT), jni-sys 0.4.1 (LICENSE-MIT).
 
@@ -9300,7 +9378,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-### Text 131
+### Text 134
 
 Used by: kasuari 0.4.13 (LICENSE-APACHE).
 
@@ -9508,7 +9586,7 @@ Apache License
    limitations under the License.
 ```
 
-### Text 132
+### Text 135
 
 Used by: kasuari 0.4.13 (LICENSE-MIT).
 
@@ -9537,7 +9615,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-### Text 133
+### Text 136
 
 Used by: lab 0.11.0 (LICENSE).
 
@@ -9565,7 +9643,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-### Text 134
+### Text 137
 
 Used by: libc 0.2.191 (LICENSE-MIT).
 
@@ -9597,7 +9675,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
-### Text 135
+### Text 138
 
 Used by: libloading 0.8.9 (LICENSE).
 
@@ -9616,7 +9694,7 @@ NEGLIGENCE OR OTHER TORTIOUS ACTION, ARISING OUT OF OR IN CONNECTION WITH THE US
 THIS SOFTWARE.
 ```
 
-### Text 136
+### Text 139
 
 Used by: libm 0.2.16 (LICENSE.txt).
 
@@ -9881,7 +9959,7 @@ have been licensed under extremely permissive terms.
 Copyright notices are retained in src/* files where relevant.
 ```
 
-### Text 137
+### Text 140
 
 Used by: libredox 0.1.25 (LICENSE).
 
@@ -9909,7 +9987,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-### Text 138
+### Text 141
 
 Used by: libz-sys 1.1.33 (LICENSE-MIT).
 
@@ -9942,7 +10020,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
-### Text 139
+### Text 142
 
 Used by: line-clipping 0.3.8 (LICENSE-APACHE).
 
@@ -10150,7 +10228,7 @@ Apache License
    limitations under the License.
 ```
 
-### Text 140
+### Text 143
 
 Used by: line-clipping 0.3.8 (LICENSE-MIT).
 
@@ -10178,7 +10256,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-### Text 141
+### Text 144
 
 Used by: linux-raw-sys 0.12.1 (COPYRIGHT), linux-raw-sys 0.4.15 (COPYRIGHT).
 
@@ -10214,7 +10292,7 @@ is licensed under:
 at your option.
 ```
 
-### Text 142
+### Text 145
 
 Used by: linux-raw-sys 0.12.1 (LICENSE-Apache-2.0_WITH_LLVM-exception), linux-raw-sys 0.4.15 (LICENSE-Apache-2.0_WITH_LLVM-exception), rustix 0.38.44 (LICENSE-Apache-2.0_WITH_LLVM-exception), rustix 1.1.6 (LICENSE-Apache-2.0_WITH_LLVM-exception), wasi 0.11.1+wasi-snapshot-preview1 (LICENSE-Apache-2.0_WITH_LLVM-exception), wasip2 1.0.4+wasi-0.2.12 (LICENSE-Apache-2.0_WITH_LLVM-exception), wit-bindgen 0.57.1 (LICENSE-Apache-2.0_WITH_LLVM-exception).
 
@@ -10439,7 +10517,7 @@ the License, but only in their entirety and only with respect to the Combined
 Software.
 ```
 
-### Text 143
+### Text 146
 
 Used by: litrs 1.1.0 (LICENSE-MIT).
 
@@ -10471,7 +10549,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
-### Text 144
+### Text 147
 
 Used by: lopdf 0.42.0 (LICENSE), pom 1.1.0 (LICENSE).
 
@@ -10499,7 +10577,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-### Text 145
+### Text 148
 
 Used by: lru 0.18.5 (LICENSE).
 
@@ -10527,7 +10605,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-### Text 146
+### Text 149
 
 Used by: mac_address 1.2.2 (LICENSE-APACHE2.0).
 
@@ -10735,7 +10813,7 @@ Apache License
    limitations under the License.
 ```
 
-### Text 147
+### Text 150
 
 Used by: mac_address 1.2.2 (LICENSE-MIT).
 
@@ -10749,7 +10827,7 @@ The above copyright notice and this permission notice shall be included in all c
 THE SOFTWARE IS PROVIDED “AS IS”, WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 ```
 
-### Text 148
+### Text 151
 
 Used by: md-5 0.10.6 (LICENSE-MIT), sha2 0.10.9 (LICENSE-MIT).
 
@@ -10783,7 +10861,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
-### Text 149
+### Text 152
 
 Used by: memmap2 0.9.12 (LICENSE-APACHE).
 
@@ -10991,7 +11069,7 @@ See the License for the specific language governing permissions and
 limitations under the License.
 ```
 
-### Text 150
+### Text 153
 
 Used by: memmap2 0.9.12 (LICENSE-MIT).
 
@@ -11024,7 +11102,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
-### Text 151
+### Text 154
 
 Used by: memoffset 0.9.1 (LICENSE).
 
@@ -11050,7 +11128,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-### Text 152
+### Text 155
 
 Used by: minimal-lexical 0.2.1 (LICENSE.md).
 
@@ -11094,7 +11172,7 @@ THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
 OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 ```
 
-### Text 153
+### Text 156
 
 Used by: miniz_oxide 0.8.9 (LICENSE), miniz_oxide 0.8.9 (LICENSE-MIT.md), miniz_oxide 0.9.1 (LICENSE), miniz_oxide 0.9.1 (LICENSE-MIT.md).
 
@@ -11126,7 +11204,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-### Text 154
+### Text 157
 
 Used by: miniz_oxide 0.8.9 (LICENSE-ZLIB.md), miniz_oxide 0.9.1 (LICENSE-ZLIB.md).
 
@@ -11147,7 +11225,7 @@ Permission is granted to anyone to use this software for any purpose, including 
 3. This notice may not be removed or altered from any source distribution.
 ```
 
-### Text 155
+### Text 158
 
 Used by: mio 1.2.6 (LICENSE).
 
@@ -11173,9 +11251,9 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
 ```
 
-### Text 156
+### Text 159
 
-Used by: moxcms 0.8.2 (LICENSE-APACHE.md), pxfm 0.2.2 (LICENSE-APACHE.md).
+Used by: moxcms 0.8.2 (LICENSE-APACHE.md), pic-scale 0.7.18 (LICENSE-APACHE.md), pxfm 0.2.2 (LICENSE-APACHE.md).
 
 ```text
 Apache License
@@ -11381,9 +11459,9 @@ Apache License
    limitations under the License.
 ```
 
-### Text 157
+### Text 160
 
-Used by: moxcms 0.8.2 (LICENSE.md), pxfm 0.2.2 (LICENSE.md).
+Used by: moxcms 0.8.2 (LICENSE.md), pic-scale 0.7.18 (LICENSE.md), pxfm 0.2.2 (LICENSE.md).
 
 ```text
 Copyright (c) Radzivon Bartoshyk. All rights reserved.
@@ -11414,7 +11492,7 @@ OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
 OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 ```
 
-### Text 158
+### Text 161
 
 Used by: naga 30.0.2 (LICENSE.MIT), naga-types 30.0.2 (LICENSE.MIT), wgpu 30.0.2 (LICENSE.MIT), wgpu-core 30.0.2 (LICENSE.MIT), wgpu-core-deps-windows-linux-android 30.0.2 (LICENSE.MIT), wgpu-hal 30.0.2 (LICENSE.MIT), wgpu-naga-bridge 30.0.2 (LICENSE.MIT), wgpu-types 30.0.2 (LICENSE.MIT).
 
@@ -11442,7 +11520,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-### Text 159
+### Text 162
 
 Used by: new_debug_unreachable 1.0.6 (LICENSE-MIT), ordered-float 4.6.0 (LICENSE-MIT), ordered-float 5.5.1 (LICENSE-MIT).
 
@@ -11474,7 +11552,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
-### Text 160
+### Text 163
 
 Used by: nix 0.29.0 (LICENSE), nix 0.32.0 (LICENSE).
 
@@ -11502,7 +11580,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
 ```
 
-### Text 161
+### Text 164
 
 Used by: nohash-hasher 0.2.0 (LICENSE-MIT).
 
@@ -11527,7 +11605,7 @@ WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN
 CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 ```
 
-### Text 162
+### Text 165
 
 Used by: nom 7.1.3 (LICENSE), nom 8.0.0 (LICENSE).
 
@@ -11554,7 +11632,7 @@ OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION
 WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 ```
 
-### Text 163
+### Text 166
 
 Used by: nucleo-matcher 0.3.1 (LICENSE), termina 0.3.3 (LICENSE-MPL).
 
@@ -11934,7 +12012,7 @@ Exhibit B - "Incompatible With Secondary Licenses" Notice
   defined by the Mozilla Public License, v. 2.0.
 ```
 
-### Text 164
+### Text 167
 
 Used by: num-conv 0.2.2 (LICENSE-MIT).
 
@@ -11960,7 +12038,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-### Text 165
+### Text 168
 
 Used by: num_enum 0.7.6 (LICENSE-BSD).
 
@@ -11994,7 +12072,7 @@ OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
 OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 ```
 
-### Text 166
+### Text 169
 
 Used by: num_threads 0.1.8 (LICENSE-Apache).
 
@@ -12202,7 +12280,7 @@ Apache License
    limitations under the License.
 ```
 
-### Text 167
+### Text 170
 
 Used by: num_threads 0.1.8 (LICENSE-MIT).
 
@@ -12228,7 +12306,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-### Text 168
+### Text 171
 
 Used by: option-ext 0.2.0 (LICENSE.txt).
 
@@ -12608,7 +12686,7 @@ Exhibit B - "Incompatible With Secondary Licenses" Notice
   defined by the Mozilla Public License, v. 2.0.
 ```
 
-### Text 169
+### Text 172
 
 Used by: orbclient 0.3.55 (LICENSE).
 
@@ -12636,7 +12714,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-### Text 170
+### Text 173
 
 Used by: os_pipe 1.2.4 (LICENSE).
 
@@ -12662,7 +12740,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
 ```
 
-### Text 171
+### Text 174
 
 Used by: outref 0.5.2 (LICENSE).
 
@@ -12690,7 +12768,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-### Text 172
+### Text 175
 
 Used by: palette 0.7.7 (LICENSE-MIT), palette_math 0.7.7 (LICENSE_MIT).
 
@@ -12718,7 +12796,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-### Text 173
+### Text 176
 
 Used by: parking 2.2.1 (LICENSE-THIRD-PARTY).
 
@@ -12734,7 +12812,7 @@ option. All files in the project carrying such notice may not be
 copied, modified, or distributed except according to those terms.
 ```
 
-### Text 174
+### Text 177
 
 Used by: pest_stack_guard 1.0.1 (LICENSE-APACHE).
 
@@ -12942,9 +13020,9 @@ See the License for the specific language governing permissions and
 limitations under the License.
 ```
 
-### Text 175
+### Text 178
 
-Used by: phf 0.11.3 (LICENSE), phf 0.14.0 (LICENSE), phf_shared 0.11.3 (LICENSE), phf_shared 0.14.0 (LICENSE).
+Used by: phf 0.11.3 (LICENSE), phf 0.13.1 (LICENSE), phf 0.14.0 (LICENSE), phf_shared 0.11.3 (LICENSE), phf_shared 0.13.1 (LICENSE), phf_shared 0.14.0 (LICENSE).
 
 ```text
 The MIT License (MIT)
@@ -12969,7 +13047,7 @@ IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN
 CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 ```
 
-### Text 176
+### Text 179
 
 Used by: plain 0.2.3 (LICENSE-MIT).
 
@@ -13001,7 +13079,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
-### Text 177
+### Text 180
 
 Used by: plist 1.11.0 (LICENCE).
 
@@ -13027,7 +13105,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-### Text 178
+### Text 181
 
 Used by: png 0.18.1 (LICENSE-MIT).
 
@@ -13059,7 +13137,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
-### Text 179
+### Text 182
 
 Used by: postscript 0.14.1 (LICENSE.md).
 
@@ -13115,7 +13193,7 @@ CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 ```
 ````
 
-### Text 180
+### Text 183
 
 Used by: powerfmt 0.2.1 (LICENSE-Apache).
 
@@ -13323,7 +13401,7 @@ Apache License
    limitations under the License.
 ```
 
-### Text 181
+### Text 184
 
 Used by: powerfmt 0.2.1 (LICENSE-MIT).
 
@@ -13349,7 +13427,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-### Text 182
+### Text 185
 
 Used by: ppv-lite86 0.2.21 (LICENSE-APACHE).
 
@@ -13557,7 +13635,7 @@ See the License for the specific language governing permissions and
 limitations under the License.
 ```
 
-### Text 183
+### Text 186
 
 Used by: ppv-lite86 0.2.21 (LICENSE-MIT).
 
@@ -13589,7 +13667,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
-### Text 184
+### Text 187
 
 Used by: precomputed-hash 0.1.1 (LICENSE).
 
@@ -13617,7 +13695,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-### Text 185
+### Text 188
 
 Used by: psm 0.1.32 (LICENSE-MIT).
 
@@ -13640,7 +13718,7 @@ DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE,
 OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 ```
 
-### Text 186
+### Text 189
 
 Used by: pulldown-cmark 0.13.6 (LICENSE).
 
@@ -13668,7 +13746,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
 ```
 
-### Text 187
+### Text 190
 
 Used by: quick-error 2.0.1 (LICENSE-MIT).
 
@@ -13694,7 +13772,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-### Text 188
+### Text 191
 
 Used by: quick-xml 0.42.0 (LICENSE-MIT.md).
 
@@ -13724,7 +13802,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
 ```
 
-### Text 189
+### Text 192
 
 Used by: radium 0.7.0 (LICENSE.txt).
 
@@ -13752,7 +13830,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-### Text 190
+### Text 193
 
 Used by: rand 0.10.5 (COPYRIGHT).
 
@@ -13771,7 +13849,7 @@ The Rand project includes code from the Rust project
 published under these same licenses.
 ```
 
-### Text 191
+### Text 194
 
 Used by: rand 0.10.5 (LICENSE-APACHE), rand 0.8.8 (LICENSE-APACHE).
 
@@ -13954,7 +14032,7 @@ TERMS AND CONDITIONS FOR USE, REPRODUCTION, AND DISTRIBUTION
 END OF TERMS AND CONDITIONS
 ```
 
-### Text 192
+### Text 195
 
 Used by: rand 0.10.5 (LICENSE-MIT), rand 0.8.8 (LICENSE-MIT), rand_chacha 0.3.1 (LICENSE-MIT), rand_core 0.6.4 (LICENSE-MIT).
 
@@ -13987,7 +14065,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
-### Text 193
+### Text 196
 
 Used by: rand 0.8.8 (COPYRIGHT), rand_chacha 0.3.1 (COPYRIGHT), rand_core 0.6.4 (COPYRIGHT), rand_xoshiro 0.8.2 (COPYRIGHT).
 
@@ -14006,7 +14084,7 @@ The Rand project includes code from the Rust project
 published under these same licenses.
 ```
 
-### Text 194
+### Text 197
 
 Used by: rand_core 0.10.1 (COPYRIGHT).
 
@@ -14022,7 +14100,7 @@ licensed under the Apache License, Version 2.0 <LICENSE-APACHE> or
 <LICENSE-MIT> or <http://opensource.org/licenses/MIT>, at your option.
 ```
 
-### Text 195
+### Text 198
 
 Used by: rand_core 0.10.1 (LICENSE-APACHE), rand_core 0.6.4 (LICENSE-APACHE).
 
@@ -14216,7 +14294,7 @@ APPENDIX: How to apply the Apache License to your work.
    identification within third-party archives.
 ```
 
-### Text 196
+### Text 199
 
 Used by: rand_core 0.10.1 (LICENSE-MIT).
 
@@ -14248,7 +14326,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
-### Text 197
+### Text 200
 
 Used by: rand_xoshiro 0.8.2 (LICENSE-MIT).
 
@@ -14280,7 +14358,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
-### Text 198
+### Text 201
 
 Used by: rangemap 1.10.0 (LICENSE-APACHE).
 
@@ -14477,7 +14555,7 @@ Apache License
    limitations under the License.
 ```
 
-### Text 199
+### Text 202
 
 Used by: rangemap 1.10.0 (LICENSE-MIT).
 
@@ -14491,7 +14569,7 @@ The above copyright notice and this permission notice shall be included in all c
 THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 ```
 
-### Text 200
+### Text 203
 
 Used by: ratatui 0.30.2 (LICENSE), ratatui-core 0.1.2 (LICENSE), ratatui-crossterm 0.1.2 (LICENSE), ratatui-termwiz 0.1.2 (LICENSE), ratatui-widgets 0.3.2 (LICENSE).
 
@@ -14520,7 +14598,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-### Text 201
+### Text 204
 
 Used by: ratatui-image 12.0.0 (LICENSE).
 
@@ -14550,7 +14628,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-### Text 202
+### Text 205
 
 Used by: ratatui-macros 0.7.2 (LICENSE).
 
@@ -14577,7 +14655,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-### Text 203
+### Text 206
 
 Used by: raw-window-handle 0.6.2 (LICENSE-MIT.md).
 
@@ -14605,7 +14683,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-### Text 204
+### Text 207
 
 Used by: raw-window-handle 0.6.2 (LICENSE-ZLIB.md).
 
@@ -14623,7 +14701,7 @@ Permission is granted to anyone to use this software for any purpose, including 
 3. This notice may not be removed or altered from any source distribution.
 ```
 
-### Text 205
+### Text 208
 
 Used by: rayon 1.12.0 (LICENSE-MIT), rayon-core 1.13.0 (LICENSE-MIT).
 
@@ -14655,7 +14733,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
-### Text 206
+### Text 209
 
 Used by: redox_syscall 0.4.1 (LICENSE), redox_syscall 0.5.18 (LICENSE), redox_syscall 0.9.5 (LICENSE).
 
@@ -14684,7 +14762,7 @@ OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION
 WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 ```
 
-### Text 207
+### Text 210
 
 Used by: redox_users 0.5.3 (LICENSE).
 
@@ -14712,7 +14790,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-### Text 208
+### Text 211
 
 Used by: renderdoc-sys 1.1.0 (LICENSE-MIT).
 
@@ -14744,7 +14822,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
-### Text 209
+### Text 212
 
 Used by: rustix 0.38.44 (COPYRIGHT), rustix 1.1.6 (COPYRIGHT).
 
@@ -14780,7 +14858,7 @@ is licensed under:
 at your option.
 ```
 
-### Text 210
+### Text 213
 
 Used by: same-file 1.0.6 (LICENSE-MIT), winapi-util 0.1.11 (LICENSE-MIT).
 
@@ -14808,7 +14886,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
 ```
 
-### Text 211
+### Text 214
 
 Used by: scopeguard 1.2.0 (LICENSE-MIT).
 
@@ -14840,7 +14918,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
-### Text 212
+### Text 215
 
 Used by: self_cell 1.3.0 (LICENSE-GPLv2).
 
@@ -15186,7 +15264,7 @@ library.  If this is what you want to do, use the GNU Lesser General
 Public License instead of this License.
 ```
 
-### Text 213
+### Text 216
 
 Used by: signal-hook 0.3.18 (LICENSE-MIT), signal-hook-mio 0.2.5 (LICENSE-MIT), signal-hook-registry 1.4.9 (LICENSE-MIT).
 
@@ -15218,7 +15296,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
-### Text 214
+### Text 217
 
 Used by: simd-adler32 0.3.10 (LICENSE.md).
 
@@ -15246,7 +15324,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-### Text 215
+### Text 218
 
 Used by: siphasher 1.0.5 (COPYING).
 
@@ -15260,7 +15338,7 @@ http://www.apache.org/licenses/LICENSE-2.0> or the MIT license
 option.
 ```
 
-### Text 216
+### Text 219
 
 Used by: slab 0.4.12 (LICENSE).
 
@@ -15292,7 +15370,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
-### Text 217
+### Text 220
 
 Used by: slotmap 1.1.1 (LICENSE).
 
@@ -15318,7 +15396,7 @@ the following restrictions:
  3. This notice may not be removed or altered from any source distribution.
 ```
 
-### Text 218
+### Text 221
 
 Used by: smallvec 1.16.6 (LICENSE-MIT).
 
@@ -15350,7 +15428,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
-### Text 219
+### Text 222
 
 Used by: smithay-clipboard 0.7.3 (LICENSE).
 
@@ -15376,7 +15454,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
 ```
 
-### Text 220
+### Text 223
 
 Used by: stable_deref_trait 1.2.1 (LICENSE-MIT).
 
@@ -15408,7 +15486,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
-### Text 221
+### Text 224
 
 Used by: static_assertions 1.1.0 (LICENSE-MIT).
 
@@ -15436,7 +15514,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-### Text 222
+### Text 225
 
 Used by: stringprep 0.1.5 (LICENSE-MIT).
 
@@ -15462,7 +15540,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-### Text 223
+### Text 226
 
 Used by: strsim 0.11.1 (LICENSE).
 
@@ -15492,7 +15570,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-### Text 224
+### Text 227
 
 Used by: strum 0.28.0 (LICENSE).
 
@@ -15520,7 +15598,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-### Text 225
+### Text 228
 
 Used by: synstructure 0.14.0 (LICENSE).
 
@@ -15534,7 +15612,7 @@ The above copyright notice and this permission notice shall be included in all c
 THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 ```
 
-### Text 226
+### Text 229
 
 Used by: syntect 5.3.0 (LICENSE.txt).
 
@@ -15562,7 +15640,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-### Text 227
+### Text 230
 
 Used by: tap 1.0.1 (LICENSE.txt).
 
@@ -15590,7 +15668,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-### Text 228
+### Text 231
 
 Used by: tar 0.4.47 (LICENSE-MIT).
 
@@ -15622,7 +15700,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
-### Text 229
+### Text 232
 
 Used by: tempfile 3.27.0 (LICENSE-MIT).
 
@@ -15654,7 +15732,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
-### Text 230
+### Text 233
 
 Used by: tendril 0.5.1 (LICENSE-MIT).
 
@@ -15686,7 +15764,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
-### Text 231
+### Text 234
 
 Used by: termina 0.3.3 (LICENSE-MIT).
 
@@ -15712,7 +15790,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
 ```
 
-### Text 232
+### Text 235
 
 Used by: terminfo 0.9.0 (LICENSE).
 
@@ -15732,7 +15810,7 @@ DO WHAT THE FUCK YOU WANT TO PUBLIC LICENSE
   0. You just DO WHAT THE FUCK YOU WANT TO.
 ```
 
-### Text 233
+### Text 236
 
 Used by: termios 0.3.3 (LICENSE).
 
@@ -15759,7 +15837,7 @@ OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION
 WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 ```
 
-### Text 234
+### Text 237
 
 Used by: tiff 0.11.3 (LICENSE).
 
@@ -15787,7 +15865,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-### Text 235
+### Text 238
 
 Used by: time 0.3.55 (LICENSE-MIT), time-core 0.1.9 (LICENSE-MIT).
 
@@ -15813,7 +15891,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-### Text 236
+### Text 239
 
 Used by: tokio 1.55.0 (LICENSE).
 
@@ -15841,7 +15919,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-### Text 237
+### Text 240
 
 Used by: tracing 0.1.45 (LICENSE), tracing-attributes 0.1.32 (LICENSE), tracing-core 0.1.37 (LICENSE).
 
@@ -15873,7 +15951,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
-### Text 238
+### Text 241
 
 Used by: trash 5.4.2 (LICENSE.txt).
 
@@ -15896,7 +15974,7 @@ DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE,
 OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 ```
 
-### Text 239
+### Text 242
 
 Used by: tree_magic_mini 3.2.2 (LICENSE).
 
@@ -15924,7 +16002,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-### Text 240
+### Text 243
 
 Used by: type-map 0.5.1 (LICENSE-APACHE).
 
@@ -16336,7 +16414,7 @@ limitations under the License.
    limitations under the License.
 ```
 
-### Text 241
+### Text 244
 
 Used by: type-map 0.5.1 (LICENSE-MIT).
 
@@ -16422,7 +16500,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
-### Text 242
+### Text 245
 
 Used by: typenum 1.20.1 (LICENSE).
 
@@ -16430,7 +16508,7 @@ Used by: typenum 1.20.1 (LICENSE).
 MIT OR Apache-2.0
 ```
 
-### Text 243
+### Text 246
 
 Used by: typenum 1.20.1 (LICENSE-APACHE).
 
@@ -16638,7 +16716,7 @@ See the License for the specific language governing permissions and
 limitations under the License.
 ```
 
-### Text 244
+### Text 247
 
 Used by: typenum 1.20.1 (LICENSE-MIT).
 
@@ -16666,7 +16744,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-### Text 245
+### Text 248
 
 Used by: uds_windows 1.2.1 (LICENSE).
 
@@ -16694,7 +16772,7 @@ MIT License
     SOFTWARE
 ```
 
-### Text 246
+### Text 249
 
 Used by: unicase 2.10.0 (LICENSE-MIT).
 
@@ -16720,7 +16798,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
 ```
 
-### Text 247
+### Text 250
 
 Used by: unicode-bidi 0.3.18 (COPYRIGHT).
 
@@ -16735,7 +16813,7 @@ carrying such notice may not be copied, modified, or distributed except
 according to those terms.
 ```
 
-### Text 248
+### Text 251
 
 Used by: unicode-properties 0.1.5 (LICENSE-UNICODE).
 
@@ -16781,7 +16859,7 @@ dealings in these Data Files or Software without prior written
 authorization of the copyright holder.
 ```
 
-### Text 249
+### Text 252
 
 Used by: unicode-truncate 2.0.1 (LICENSE-MIT).
 
@@ -16813,7 +16891,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
-### Text 250
+### Text 253
 
 Used by: urlencoding 2.1.3 (LICENSE).
 
@@ -16840,7 +16918,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
 ```
 
-### Text 251
+### Text 254
 
 Used by: utf8_iter 1.1.0 (COPYRIGHT).
 
@@ -16889,7 +16967,7 @@ licensed under the Apache License, Version 2.0 <LICENSE-APACHE> or
 <LICENSE-MIT> or <http://opensource.org/licenses/MIT>, at your option.
 ```
 
-### Text 252
+### Text 255
 
 Used by: utf8parse 0.2.2 (LICENSE-MIT).
 
@@ -16921,7 +16999,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
-### Text 253
+### Text 256
 
 Used by: utf_types 1.0.0 (COPYRIGHT).
 
@@ -16948,7 +17026,7 @@ Test code is dedicated to the Public Domain when so designated (see
 the individual files for PD/CC0-dedicated sections).
 ```
 
-### Text 254
+### Text 257
 
 Used by: uuid 1.29.3 (LICENSE-MIT).
 
@@ -16981,7 +17059,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
-### Text 255
+### Text 258
 
 Used by: vello_common 0.4.0 (LICENSE-MIT), vello_cpu 0.4.0 (LICENSE-MIT).
 
@@ -17013,7 +17091,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
-### Text 256
+### Text 259
 
 Used by: wayland-backend 0.3.17 (LICENSE.txt), wayland-client 0.31.15 (LICENSE.txt), wayland-cursor 0.31.14 (LICENSE.txt), wayland-protocols 0.32.13 (LICENSE.txt), wayland-protocols-experimental 20250721.0.1 (LICENSE.txt), wayland-protocols-misc 0.3.12 (LICENSE.txt), wayland-protocols-plasma 0.3.12 (LICENSE.txt), wayland-protocols-wlr 0.3.12 (LICENSE.txt), wayland-sys 0.31.11 (LICENSE.txt).
 
@@ -17039,7 +17117,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
 ```
 
-### Text 257
+### Text 260
 
 Used by: web-time 1.1.0 (LICENSE-APACHE).
 
@@ -17247,7 +17325,7 @@ Apache License
    limitations under the License.
 ```
 
-### Text 258
+### Text 261
 
 Used by: web-time 1.1.0 (LICENSE-MIT).
 
@@ -17275,7 +17353,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-### Text 259
+### Text 262
 
 Used by: webbrowser 1.2.8 (LICENSE-APACHE).
 
@@ -17472,7 +17550,7 @@ See the License for the specific language governing permissions and
 limitations under the License.
 ```
 
-### Text 260
+### Text 263
 
 Used by: webbrowser 1.2.8 (LICENSE-MIT).
 
@@ -17506,7 +17584,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
-### Text 261
+### Text 264
 
 Used by: weezl 0.1.12 (LICENSE-MIT).
 
@@ -17534,7 +17612,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-### Text 262
+### Text 265
 
 Used by: wezterm-bidi 0.2.3 (LICENSE.md).
 
@@ -17599,7 +17677,7 @@ use or other dealings in these Data Files or Software without prior
 written authorization of the copyright holder.
 ```
 
-### Text 263
+### Text 266
 
 Used by: wezterm-blob-leases 0.1.1 (LICENSE.md).
 
@@ -17627,7 +17705,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-### Text 264
+### Text 267
 
 Used by: wezterm-color-types 0.3.0 (LICENSE.md).
 
@@ -17653,7 +17731,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-### Text 265
+### Text 268
 
 Used by: wezterm-dynamic 0.2.1 (LICENSE.md).
 
@@ -17681,7 +17759,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-### Text 266
+### Text 269
 
 Used by: wide 1.8.0 (LICENSE-APACHE.txt).
 
@@ -17889,7 +17967,7 @@ Apache License
    limitations under the License.
 ```
 
-### Text 267
+### Text 270
 
 Used by: wide 1.8.0 (LICENSE-MIT.txt).
 
@@ -17917,7 +17995,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-### Text 268
+### Text 271
 
 Used by: wide 1.8.0 (LICENSE-ZLIB.txt).
 
@@ -17941,7 +18019,7 @@ misrepresented as being the original software.
 3. This notice may not be removed or altered from any source distribution.
 ```
 
-### Text 269
+### Text 272
 
 Used by: winapi 0.3.9 (LICENSE-MIT).
 
@@ -17967,7 +18045,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-### Text 270
+### Text 273
 
 Used by: windows 0.58.0 (license-apache-2.0), windows 0.62.2 (license-apache-2.0), windows-collections 0.3.2 (license-apache-2.0), windows-core 0.58.0 (license-apache-2.0), windows-core 0.62.2 (license-apache-2.0), windows-future 0.3.2 (license-apache-2.0), windows-link 0.100.0 (license-apache-2.0), windows-link 0.101.0 (license-apache-2.0), windows-link 0.2.1 (license-apache-2.0), windows-numerics 0.3.1 (license-apache-2.0), windows-result 0.2.0 (license-apache-2.0), windows-result 0.4.1 (license-apache-2.0), windows-strings 0.1.0 (license-apache-2.0), windows-strings 0.5.1 (license-apache-2.0), windows-sys 0.101.0 (license-apache-2.0), windows-sys 0.52.0 (license-apache-2.0), windows-sys 0.59.0 (license-apache-2.0), windows-sys 0.61.2 (license-apache-2.0), windows-targets 0.52.6 (license-apache-2.0), windows-threading 0.2.1 (license-apache-2.0), windows_aarch64_gnullvm 0.52.6 (license-apache-2.0), windows_aarch64_msvc 0.52.6 (license-apache-2.0), windows_i686_gnu 0.52.6 (license-apache-2.0), windows_i686_gnullvm 0.52.6 (license-apache-2.0), windows_i686_msvc 0.52.6 (license-apache-2.0), windows_x86_64_gnu 0.52.6 (license-apache-2.0), windows_x86_64_gnullvm 0.52.6 (license-apache-2.0), windows_x86_64_msvc 0.52.6 (license-apache-2.0).
 
@@ -18175,7 +18253,7 @@ Apache License
    limitations under the License.
 ```
 
-### Text 271
+### Text 274
 
 Used by: windows 0.58.0 (license-mit), windows 0.62.2 (license-mit), windows-collections 0.3.2 (license-mit), windows-core 0.58.0 (license-mit), windows-core 0.62.2 (license-mit), windows-future 0.3.2 (license-mit), windows-link 0.100.0 (license-mit), windows-link 0.101.0 (license-mit), windows-link 0.2.1 (license-mit), windows-numerics 0.3.1 (license-mit), windows-result 0.2.0 (license-mit), windows-result 0.4.1 (license-mit), windows-strings 0.1.0 (license-mit), windows-strings 0.5.1 (license-mit), windows-sys 0.101.0 (license-mit), windows-sys 0.52.0 (license-mit), windows-sys 0.59.0 (license-mit), windows-sys 0.61.2 (license-mit), windows-targets 0.52.6 (license-mit), windows-threading 0.2.1 (license-mit), windows_aarch64_gnullvm 0.52.6 (license-mit), windows_aarch64_msvc 0.52.6 (license-mit), windows_i686_gnu 0.52.6 (license-mit), windows_i686_gnullvm 0.52.6 (license-mit), windows_i686_msvc 0.52.6 (license-mit), windows_x86_64_gnu 0.52.6 (license-mit), windows_x86_64_gnullvm 0.52.6 (license-mit), windows_x86_64_msvc 0.52.6 (license-mit).
 
@@ -18203,7 +18281,7 @@ MIT License
     SOFTWARE
 ```
 
-### Text 272
+### Text 275
 
 Used by: wl-clipboard-rs 0.9.5 (LICENSE-MIT).
 
@@ -18235,7 +18313,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
-### Text 273
+### Text 276
 
 Used by: x11rb 0.13.2 (LICENSE-MIT), x11rb-protocol 0.13.2 (LICENSE-MIT).
 
@@ -18267,7 +18345,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
-### Text 274
+### Text 277
 
 Used by: xcursor 0.3.12 (LICENSE).
 
@@ -18295,7 +18373,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-### Text 275
+### Text 278
 
 Used by: xkbcommon-dl 0.4.2 (LICENSE).
 
@@ -18323,7 +18401,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-### Text 276
+### Text 279
 
 Used by: xkeysym 0.2.1 (LICENSE-APACHE).
 
@@ -18531,7 +18609,7 @@ Apache License
    limitations under the License.
 ```
 
-### Text 277
+### Text 280
 
 Used by: xkeysym 0.2.1 (LICENSE-MIT).
 
@@ -18557,7 +18635,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-### Text 278
+### Text 281
 
 Used by: xkeysym 0.2.1 (LICENSE-ZLIB).
 
@@ -18575,7 +18653,7 @@ Permission is granted to anyone to use this software for any purpose, including 
 3. This notice may not be removed or altered from any source distribution.
 ```
 
-### Text 279
+### Text 282
 
 Used by: yaml-rust 0.4.5 (LICENSE-MIT).
 
@@ -18603,7 +18681,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-### Text 280
+### Text 283
 
 Used by: zbus 5.19.0 (LICENSE), zbus_macros 5.19.0 (LICENSE), zbus_names 4.3.5 (LICENSE), zbus_xml 5.2.1 (LICENSE), zvariant 5.15.1 (LICENSE), zvariant_derive 5.15.1 (LICENSE).
 
@@ -18635,7 +18713,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
-### Text 281
+### Text 284
 
 Used by: zcheapstr 1.4.0 (LICENSE).
 
@@ -18667,7 +18745,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
-### Text 282
+### Text 285
 
 Used by: zerocopy 0.8.66 (LICENSE-APACHE), zerocopy-derive 0.8.66 (LICENSE-APACHE).
 
@@ -18875,7 +18953,7 @@ Apache License
    limitations under the License.
 ```
 
-### Text 283
+### Text 286
 
 Used by: zerocopy 0.8.66 (LICENSE-BSD), zerocopy-derive 0.8.66 (LICENSE-BSD).
 
@@ -18906,7 +18984,7 @@ THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
 OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 ```
 
-### Text 284
+### Text 287
 
 Used by: zerocopy 0.8.66 (LICENSE-MIT), zerocopy-derive 0.8.66 (LICENSE-MIT).
 
@@ -18938,7 +19016,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
-### Text 285
+### Text 288
 
 Used by: zeroize 1.9.2 (LICENSE-MIT).
 
@@ -18970,7 +19048,7 @@ IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER
 DEALINGS IN THE SOFTWARE.
 ```
 
-### Text 286
+### Text 289
 
 Used by: zip 9.10.1 (LICENSE).
 
@@ -18998,7 +19076,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-### Text 287
+### Text 290
 
 Used by: zlib-rs 0.6.10 (LICENSE).
 
@@ -19024,7 +19102,7 @@ freely, subject to the following restrictions:
 3. This notice may not be removed or altered from any source distribution.
 ```
 
-### Text 288
+### Text 291
 
 Used by: zune-core 0.5.5 (LICENSE-MIT), zune-jpeg 0.5.17 (LICENSE-MIT).
 
@@ -19052,7 +19130,7 @@ OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 ```
 
-### Text 289
+### Text 292
 
 Used by: zune-core 0.5.5 (LICENSE-ZLIB), zune-jpeg 0.5.17 (LICENSE-ZLIB).
 
@@ -19092,6 +19170,7 @@ text of each license applies (the MIT and Apache-2.0 texts are in LICENSE-MIT an
 - accesskit_windows 0.35.3 (MIT OR Apache-2.0), copyright The AccessKit contributors
 - accesskit_winit 0.34.3 (Apache-2.0), copyright The AccessKit contributors
 - adobe-cmap-parser 0.4.1 (MIT), copyright Jeff Muizelaar <jmuizelaar@mozilla.com>
+- alloc-stdlib 0.2.4 (BSD-3-Clause), copyright Daniel Reiter Horn <danielrh@dropbox.com>
 - base64-simd 0.8.0 (MIT), copyright the authors
 - block2 0.5.1 (MIT), copyright Steven Sheldon, Mads Marquart <mads@marquart.dk>
 - block2 0.6.2 (MIT), copyright Mads Marquart <mads@marquart.dk>
